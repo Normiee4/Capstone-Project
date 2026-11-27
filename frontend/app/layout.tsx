@@ -1,15 +1,27 @@
-import { Geist, Geist_Mono, Inter } from "next/font/google"
-
+import type { Metadata } from "next"
+import { Inter, IBM_Plex_Mono } from "next/font/google"
 import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"
-import { cn } from "@/lib/utils";
+import { WorkspaceProvider } from "@/lib/workspace/store"
+import { AppShell } from "@/components/shell/AppShell"
+import { cn } from "@/lib/utils"
 
-const inter = Inter({subsets:['latin'],variable:'--font-sans'})
-
-const fontMono = Geist_Mono({
+const inter = Inter({
   subsets: ["latin"],
+  variable: "--font-sans",
+})
+
+const ibmPlexMono = IBM_Plex_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
   variable: "--font-mono",
 })
+
+export const metadata: Metadata = {
+  title: "iFixz Workspace — Centralized Digital Workspace",
+  description:
+    "Enterprise centralized workspace for ETL data pipelines, module registry, inventory operations, and backups.",
+}
 
 export default function RootLayout({
   children,
@@ -20,10 +32,14 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={cn("antialiased", fontMono.variable, "font-sans", inter.variable)}
+      className={cn("antialiased", inter.variable, ibmPlexMono.variable, "font-sans")}
     >
       <body>
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <WorkspaceProvider>
+            <AppShell>{children}</AppShell>
+          </WorkspaceProvider>
+        </ThemeProvider>
       </body>
     </html>
   )
