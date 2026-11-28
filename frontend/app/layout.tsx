@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { Inter, IBM_Plex_Mono } from "next/font/google"
 import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"
+import { QueryProvider } from "@/components/query-provider"
 import { WorkspaceProvider } from "@/lib/workspace/store"
 import { AppShell } from "@/components/shell/AppShell"
 import { cn } from "@/lib/utils"
@@ -35,11 +36,13 @@ export default function RootLayout({
       className={cn("antialiased", inter.variable, ibmPlexMono.variable, "font-sans")}
     >
       <body>
-        <ThemeProvider>
-          <WorkspaceProvider>
-            <AppShell>{children}</AppShell>
-          </WorkspaceProvider>
-        </ThemeProvider>
+        <QueryProvider>
+          <ThemeProvider>
+            <WorkspaceProvider>
+              <AppShell>{children}</AppShell>
+            </WorkspaceProvider>
+          </ThemeProvider>
+        </QueryProvider>
       </body>
     </html>
   )

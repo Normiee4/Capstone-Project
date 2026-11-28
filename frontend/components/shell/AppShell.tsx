@@ -21,8 +21,10 @@ import {
   ChevronRight,
   PanelLeft,
   ShieldCheck,
+  LogOut,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { useUiStore } from "@/lib/stores/ui-store"
 import { ROLES } from "@/lib/workspace/seed"
 import { fmtInt } from "@/lib/workspace/format"
 import { useWorkspace } from "@/lib/workspace/store"
@@ -76,6 +78,8 @@ function getPageMeta(pathname: string, moduleName?: string) {
   }
 }
 
+const AUTH_ROUTES = new Set(["/login", "/forgot-password", "/reset-password"])
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const { resolvedTheme, setTheme } = useTheme()
@@ -91,8 +95,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     dismissToast,
   } = useWorkspace()
 
+  const isAuthRoute = AUTH_ROUTES.has(pathname)
+  const collapsed = useUiStore((s) => s.sidebarCollapsed)
+  const toggleSidebar = useUiStore((s) => s.toggleSidebar)
+
   const [navOpen, setNavOpen] = React.useState(false)
-  const [collapsed, setCollapsed] = React.useState(false)
   const [menuOpen, setMenuOpen] = React.useState(false)
   const menuRef = React.useRef<HTMLDivElement>(null)
 
@@ -115,11 +122,61 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     : undefined
   const meta = getPageMeta(pathname, currentModule?.name)
 
+  const toastStack = (
+    <div
+      role="status"
+      aria-live="polite"
+      className="pointer-events-none fixed bottom-4 right-4 z-50 flex w-full max-w-sm flex-col gap-2"
+    >
+      {toasts.map((t) => (
+        <div
+          key={t.id}
+          className="pointer-events-auto flex items-start gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xl"
+        >
+          <AlertTriangle
+            className={cn(
+              "mt-0.5 size-4 shrink-0",
+              t.tone === "ok" && "text-success-text",
+              t.tone === "warn" && "text-warn-text",
+              t.tone === "danger" && "text-danger-text",
+              t.tone === "info" && "text-signal"
+            )}
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold text-foreground">{t.title}</p>
+            {t.detail ? (
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                {t.detail}
+              </p>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            onClick={() => dismissToast(t.id)}
+            aria-label="Dismiss notification"
+            className="text-muted-foreground hover:text-foreground"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      ))}
+    </div>
+  )
+
+  if (isAuthRoute) {
+    return (
+      <>
+        {children}
+        {toastStack}
+      </>
+    )
+  }
+
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-signal focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-[#001923]"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-signal focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-sidebar-primary-foreground"
       >
         Skip to main content
       </a>
@@ -150,7 +207,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         >
           <div
             aria-hidden="true"
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-signal text-xs font-bold text-[#001923]"
+            className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-signal text-xs font-bold text-sidebar-primary-foreground"
           >
             iF
           </div>
@@ -288,7 +345,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="hidden px-3 lg:block">
           <button
             type="button"
-            onClick={() => setCollapsed((c) => !c)}
+            onClick={toggleSidebar}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             aria-expanded={!collapsed}
             className={cn(
@@ -460,6 +517,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       <RotateCcw className="size-3.5 text-muted-foreground" />
                       <span>Reset workspace to empty</span>
                     </button>
+                    <Link
+                      href="/login"
+                      onClick={() => setMenuOpen(false)}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-foreground-2 transition-colors hover:bg-surface-warm"
+                    >
+                      <LogOut className="size-3.5 text-muted-foreground" />
+                      <span>Sign in page</span>
+                    </Link>
                   </div>
                 </div>
               )}
@@ -486,45 +551,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </main>
       </div>
 
-      {/* Live Toast Stack */}
-      <div
-        role="status"
-        aria-live="polite"
-        className="pointer-events-none fixed bottom-4 right-4 z-50 flex w-full max-w-sm flex-col gap-2"
-      >
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            className="pointer-events-auto flex items-start gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xl"
-          >
-            <AlertTriangle
-              className={cn(
-                "mt-0.5 size-4 shrink-0",
-                t.tone === "ok" && "text-success-text",
-                t.tone === "warn" && "text-warn-text",
-                t.tone === "danger" && "text-danger-text",
-                t.tone === "info" && "text-signal"
-              )}
-            />
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-foreground">{t.title}</p>
-              {t.detail ? (
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  {t.detail}
-                </p>
-              ) : null}
-            </div>
-            <button
-              type="button"
-              onClick={() => dismissToast(t.id)}
-              aria-label="Dismiss notification"
-              className="text-muted-foreground hover:text-foreground"
-            >
-              <X className="size-3.5" />
-            </button>
-          </div>
-        ))}
-      </div>
+      {toastStack}
     </div>
   )
 }
