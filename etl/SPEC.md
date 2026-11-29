@@ -67,7 +67,7 @@
 2. **Clean (`src/clean/cleaner.py`, `normalizers.py`):** Normalizes nulls, IDs, fuzzy enum typos (`match_canonical()`), currency, multi-format dates, and free-text item descriptions (`parse_item_description()`), then deduplicates exact and PK duplicates.
 3. **Transform (`src/transform/bam.py`):** Resolves cross-table links (`PO -> Deal`, `Invoice -> Deal`) and builds append-only `bam_stage_events` + `bam_deal_summary` projections.
 4. **Validate (`src/validate/validator.py`):** Runs stage-ordered schema, math (`total == quantity * unitPrice`), enum, and FK checks; quarantines failures to `rejection_ledger` and re-projects clean outputs.
-5. **Load / Output (`src/load/loader.py`):** Exports `output/clean/*.csv`, `output/ledger/rejection_ledger.csv`, and loads SQLite (`output/bam_warehouse.db`). *(Planned: HTTP response / callback payload to Laravel.)*
+5. **Load / Output (`src/load/loader.py`):** Exports `output/clean/*.csv`, `output/ledger/rejection_ledger.csv`, and loads SQLite (`output/bam_warehouse.db`). *(Planned: generate structured JSON outputs—`clean_tables`, `inferred_schema` preserving native column names, and `rejection_ledger`—both as `output/json/*.json` artifacts and as HTTP response/callback payloads for Laravel.)*
 
 ### 5.2 Data Models & Schema
 Defined in [`src/schemas/models.py`](file:///C:/Users/Norman/projects/Capstone-Project/etl/src/schemas/models.py) using Pydantic v2:
@@ -111,8 +111,12 @@ Defined in [`src/schemas/models.py`](file:///C:/Users/Norman/projects/Capstone-P
   ```python
   def run_pipeline(config: ETLConfig | None = None) -> PipelineResult:
   ```
-* **Planned External Service Contract:**
-  * `POST /etl/run` (multipart CSV upload + `module`, `run_id`) → returns `200 OK` JSON with `clean_tables`, `rejection_ledger`, and `load_summary`.
+* **Planned External Service & JSON Output Contract:**
+  * `POST /etl/run` (multipart CSV upload + `module`, `run_id`) → returns `200 OK` JSON with:
+    * `clean_tables`: cleaned records preserving native column names for flexible `module_records` storage.
+    * `inferred_schema`: detected column names, inferred types, and candidate `record_key` fields for Module Registry setup.
+    * `rejection_ledger`: quarantined rows with `source_row`, `error_category`, `field_name`, and `reason`.
+    * `load_summary`: row counts and artifact paths (including generated `output/json/*.json` files).
 * **Error Contract:** Missing required files/columns fail fast with structured error details; row-level validation failures are quarantined to `rejection_ledger` without halting valid rows.
 
 ---

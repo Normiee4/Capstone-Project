@@ -34,6 +34,11 @@ def test_end_to_end_pipeline_on_raw_data(tmp_path: Path) -> None:
     valid_deal_ids = set(result.valid_tables["deals"]["dealId"])
     assert set(events["deal_id"]).issubset(valid_deal_ids)
 
+    # Deals with recorded payments must have a non-null paid_amount (falls back to amount when paidAmount is null)
+    paid_deals = result.bam_deal_summary[result.bam_deal_summary["payment_id"].notna()]
+    assert not paid_deals.empty
+    assert paid_deals["paid_amount"].notna().all()
+
     # Re-loading the same validated dataset must be append-only (0 new stage events inserted)
     second_load = load_all(
         {

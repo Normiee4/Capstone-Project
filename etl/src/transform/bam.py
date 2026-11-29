@@ -202,6 +202,8 @@ def _build_deal_summary(
             if not deal_id:
                 continue
             paid = _to_json_safe(p_row.get("paidAmount"))
+            if paid is None:
+                paid = _to_json_safe(p_row.get("amount"))
             unpaid = _to_json_safe(p_row.get("unpaidAmount"))
             if paid is not None:
                 paid_by_deal[deal_id] = round(paid_by_deal.get(deal_id, 0.0) + float(paid), 2)
