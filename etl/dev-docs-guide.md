@@ -2,7 +2,7 @@
 
 ## Architecture Overview
 
-The pipeline follows a 5-stage modular design:
+The ETL pipeline operates as an **independent external Python service** separate from the Laravel backend. It runs a 5-stage modular design to clean, transform, validate, and load incoming migration CSVs or external integration payloads (with the 7 Deal-to-Cash BAM tables serving as the reference/test suite):
 
 ```text
 raw_data/*.csv
