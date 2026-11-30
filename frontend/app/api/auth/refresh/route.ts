@@ -1,0 +1,6 @@
+import { NextRequest } from "next/server"
+import { proxyToLaravel } from "@/lib/server/laravel-proxy"
+
+export async function POST(request: NextRequest) {
+  return proxyToLaravel(request, "/auth/refresh")
+}
