@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\ModuleController;
+use App\Http\Controllers\ModuleRecordController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
@@ -21,5 +23,23 @@ Route::prefix('v1')->group(function () {
         Route::put('/users/{user}', [UserController::class, 'update'])->middleware('can:users.update,user');
         Route::delete('/users/{user}', [UserController::class, 'destroy'])->middleware('can:users.delete,user');
         Route::post('/users/{user}/password-reset', [UserController::class, 'sendPasswordReset'])->middleware('can:users.reset_password,user');
+
+        // Module Registry
+        Route::get('/modules', [ModuleController::class, 'index']);
+        Route::get('/modules/overview', [ModuleController::class, 'overview'])->middleware('can:monitoring.view');
+        Route::post('/modules', [ModuleController::class, 'store'])->middleware('can:modules.manage');
+        Route::get('/modules/{module}', [ModuleController::class, 'show']);
+        Route::put('/modules/{module}', [ModuleController::class, 'update'])->middleware('can:modules.manage');
+        Route::patch('/modules/{module}/status', [ModuleController::class, 'updateStatus'])->middleware('can:modules.manage');
+        Route::delete('/modules/{module}', [ModuleController::class, 'destroy'])->middleware('can:modules.manage');
+
+        Route::put('/modules/{module}/pipeline-rules', [ModuleController::class, 'updatePipelineRules'])->middleware('can:modules.manage');
+        Route::post('/modules/{module}/pipeline/validate', [ModuleController::class, 'validatePipeline'])->middleware('can:pipeline.run,module');
+        Route::post('/modules/{module}/import', [ModuleController::class, 'import']);
+
+        Route::get('/modules/{module}/records', [ModuleRecordController::class, 'index'])->middleware('can:records.view');
+        Route::post('/modules/{module}/records', [ModuleRecordController::class, 'store'])->middleware('can:records.create');
+        Route::put('/modules/{module}/records/{record}', [ModuleRecordController::class, 'update'])->middleware('can:records.update,record');
+        Route::patch('/modules/{module}/records/{record}/archive', [ModuleRecordController::class, 'archive'])->middleware('can:records.archive,record');
     });
 });

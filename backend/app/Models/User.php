@@ -89,7 +89,12 @@ class User extends Authenticatable
         }
 
         if ($grant->scope === 'own') {
-            return (int) $this->getKey() === (int) $target->getKey();
+            if ($target instanceof self) {
+                return (int) $this->getKey() === (int) $target->getKey();
+            }
+
+            return $target->assigned_to !== null
+                && (int) $this->getKey() === (int) $target->assigned_to;
         }
 
         return $this->department_id !== null
