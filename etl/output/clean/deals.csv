@@ -1,0 +1,33 @@
+dealId,orderNumber,clientId,items,status,itemName,quantity,unitPrice
+D-1020,ORD-2026-1020,C003,Toner Cartridge - 5 units,Agreed,Toner Cartridge,5.0,2300.0
+D-1037,ORD-2026-1037,C005,4x Laptop 15in i7 (52000 each),Negotiation,Laptop 15in i7,4.0,52000.0
+D-1024,ORD-0226-1024,C005,"Laptop 15in i7 x6 @ P52,000",Agreed,Laptop 15in i7,6.0,52000.0
+D-1005,ORD-2026-1005,C004,5x Toner Cartridge (2300 each),Negotiation,Toner Cartridge,5.0,2300.0
+D-1035,ORD-2026-1035,C002,8x 24in Monitor (7800 each),Negotiation,24in Monitor,8.0,7800.0
+D-1012,ORD-2026-1012,C003,4 pcs Inkjet Printer @ 6500,Agreed,Inkjet Printer,4.0,6500.0
+D-1049,ORD-2026-1049,C004,"UPS 650VA x2 @ P3,200",Agreed,UPS 650VA,2.0,3200.0
+D-1048,ORD-2026-1048,C003,Wireless Mouse - 4 units,Agreed,Wireless Mouse,4.0,450.0
+D-1031,ORD-2026-0131,C003,,Agreed,,,
+D-1016,ORD-2026-1016,C006,Toner Cartridge - 3 units,Agreed,Toner Cartridge,3.0,2300.0
+D-1040,ORD-2026-1040,C006,1 pcs Laptop 14in i5 @ 38000,Agreed,Laptop 14in i5,1.0,38000.0
+D-1029,ORD-2026-1029,C003,5x Router AC1200 (2900 each),Agreed,Router AC1200,5.0,2900.0
+D-1019,ORD-2026-1019,C001,7 pcs Router AC1200 @ 2900,Agreed,Router AC1200,7.0,2900.0
+D-1007,ORD-2026-1007,C005,3 pcs Router AC1200 @ 2900,Agreed,Router AC1200,3.0,2900.0
+D-1032,ORD-2026-1032,C006,UPS 650VA - 5 units,Agreed,UPS 650VA,5.0,3200.0
+D-1003,ORD-2026-1003,C005,Inkjet Printer - 2 units,Agreed,Inkjet Printer,2.0,6500.0
+D-1026,ORD-2026-1026,C005,"Toner Cartridge x5 @ P2,300",Agreed,Toner Cartridge,5.0,2300.0
+D-1027,ORD-2026-1027,C002,,Agreed,,,
+D-1036,ORD-2026-1036,C002,,Agreed,,,
+D-1046,ORD-2026-1046,C002,"UPS 650VA x1 @ P3,200",Agreed,UPS 650VA,1.0,3200.0
+D-1050,ORD-2026-1050,C005,4x Laptop 14in i5 (38000 each),Agreed,Laptop 14in i5,4.0,38000.0
+D-1038,ORD-2026-1038,C001,6x Laptop 14in i5 (38000 each),Agreed,Laptop 14in i5,6.0,38000.0
+D-1042,ORD-2026-1042,C002,10x Laptop 14in i5 (38000 each),Agreed,Laptop 14in i5,10.0,38000.0
+D-1011,ORD-2026-1011,C003,1x Router AC1200 (2900 each),Negotiation,Router AC1200,1.0,2900.0
+D-1028,ORD-2026-1028,C002,"UPS 650VA x10 @ P3,200",Negotiation,UPS 650VA,10.0,3200.0
+D-1018,ORD-2026-1018,C006,7 pcs UPS 650VA @ 3200,Negotiation,UPS 650VA,7.0,3200.0
+D-1013,ORD-2026-1013,C006,3 pcs 24in Monitor @ 7800,Agreed,24in Monitor,3.0,7800.0
+D-1002,ORD-0226-1002,C004,"24in Monitor x1 @ P7,800",Agreed,24in Monitor,1.0,7800.0
+D-1043,ORD-2026-1043,C001,7x Inkjet Printer (6500 each),Agreed,Inkjet Printer,7.0,6500.0
+D-1023,ORD-2026-1023,C003,5x Router AC1200 (2900 each),Agreed,Router AC1200,5.0,2900.0
+D-1033,ORD-20261-033,C002,,Agreed,,,
+D-1017,ORD-2026-1017,C006,1 pcs Laptop 14in i5 @ 38000,Agreed,Laptop 14in i5,1.0,38000.0

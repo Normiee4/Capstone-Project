@@ -1,0 +1,25 @@
+deliveryId,invoiceNumber,scheduleDate,slot,address,status
+DLV-1031,SI-2026-1031,2026-10-06,PM,"1031 Sample St., Mandaluyong City",Scheduled
+DLV-1007,SI-2026-1007,,PM,"1007 Sample St., Mandaluyong City",Delivered
+DLV-1019,SI-2026-1019,2026-09-17,PM,"1019 Sample St., Mandaluyong City",Scheduled
+DLV-1027,SI-2026-1027,2026-09-10,PM,"1027 Sample St., Mandaluyong City",Scheduled
+DLV-1002,SI-2026-1002,2026-10-20,,"1002 Sample St., Mandaluyong City",Delivered
+DLV-1003,SI-2026-1003,2026-10-31,AM,"1003 Sample St., Mandaluyong City",Scheduled
+DLV-1012,SI-2026-1012,2026-09-28,,"1012 Sample St., Mandaluyong City",Scheduled
+DLV-1028,SI-2026-1028,2026-10-10,AM,"1028 Sample St., Mandaluyong City",Delivered
+DLV-1029,SI-2026-1029,2026-09-01,PM,"1029 Sample St., Mandaluyong City",Delivered
+DLV-1016,SI-2026-1016,2026-09-20,PM,"1016 Sample St., Mandaluyong City",Delivered
+DLV-1018,SI-2026-1018,2026-10-28,,"1018 Sample St., Mandaluyong City",Delivered
+DLV-1032,SI-2026-1032,2026-09-12,PM,"1032 Sample St., Mandaluyong City",Scheduled
+DLV-1024,SI-2026-1024,2026-10-04,AM,"1024 Sample St., Mandaluyong City",Scheduled
+DLV-1037,SI-2026-1037,2026-09-20,AM,"1037 Sample St., Mandaluyong City",Scheduled
+DLV-1035,SI-2026-1035,2026-09-15,AM,"1035 Sample St., Mandaluyong City",Scheduled
+DLV-1043,SI-2026-1043,2026-10-05,PM,"1043 Sample St., Mandaluyong City",Scheduled
+DLV-1020,SI-2026-1020,2026-09-23,AM,"1020 Sample St., Mandaluyong City",Scheduled
+DLV-1005,SI-2026-1005,2026-10-18,PM,"1005 Sample St., Mandaluyong City",Delivered
+DLV-1049,SI-2026-1049,2026-09-26,AM,"1049 Sample St., Mandaluyong City",Scheduled
+DLV-1038,SI-2026-1038,2026-09-26,PM,"1038 Sample St., Mandaluyong City",Scheduled
+DLV-1050,SI-2026-1050,2026-10-08,PM,"1050 Sample St., Mandaluyong City",Scheduled
+DLV-1040,SI-2026-1040,2026-09-01,AM,"1040 Sample St., Mandaluyong City",Delivered
+DLV-1017,SI-2026-1017,2026-10-25,,"1017 Sample St., Mandaluyong City",
+DLV-1042,SI-2026-1042,2026-10-24,AM,,Delivered
