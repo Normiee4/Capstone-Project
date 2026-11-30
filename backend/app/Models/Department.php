@@ -40,8 +40,8 @@ class Department extends Model
         return $this->hasMany(User::class, 'department_id', 'department_id');
     }
 
-    // public function modules(): HasMany
-    // {
-    //     return $this->hasMany(Module::class, 'department_id');
-    // }
+    public function modules()
+    {
+        return $this->hasMany(Module::class, 'department_id', 'department_id');
+    }
 }

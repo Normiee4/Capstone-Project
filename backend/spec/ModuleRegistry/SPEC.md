@@ -1,6 +1,6 @@
-# Module Registry Specification
+# Module Registry Specification (v1)
 
-- **Status:** `Draft`
+- **Status:** `Implemented`
 - **Module / Domain:** `ModuleRegistry` (Zentra iPaaS)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -10,42 +10,88 @@
 
 - **Problem:** Ifixz has scattered standalone systems for inventory, CRM, accounting, sales, and operations.
 - **Solution:** Build an integration platform as a service (iPaaS) where Ifixz can integrate external systems via API or Webhook, and/or create pocketed native systems inside the software and migrate their existing data via file imports.
-- **Use Case:** Integrate external systems or create pocketed native systems inside Zentra iPaaS, paired with an Integration Hub to monitor the connection status of integrated external software/systems.
+- **Use Case:** Register native or external modules inside Zentra iPaaS, define their record schemas and pipeline validation rules, ingest migrated records (JSON or CSV), and surface role-scoped overview dashboards and integration hub status.
 
 ---
 
 ## 2. User Stories
 
-1. **View Module Status:** As a `super_admin`, I should see which modules are active and which are inactive.
-2. **Register Modules:** As a `super_admin`, I will be the one to create active modules by registering them in the Module Registry.
-3. **Module Workspace & Migrated Data:** I expect the Module Registry to provide an overview dashboard per employee and a management page for its records, using the data migrated during file import when registering a module.
-4. **Department Head Dashboard:** As a `dept_head`, my dashboard overview should display whole-department statistics and KPI metrics.
-5. **Employee Dashboard:** As an `employee`, my dashboard overview should display my tasks, my bandwidth, and my performance.
-6. **Module Registration Fields & Schema:** As a `super_admin`, when registering a module I should be able to configure:
-   - **Module Name**
-   - **Address Key** (unique identifier/slug)
-   - **Owning Department**
-   - **Aggregate Record** (main record to track, e.g., Purchasing Dept = `PO Number` / Purchase Order Number ID)
-   - **Description**
-   - **Integration Type (`native` | `external`):**
-     - `native`: Created inside Zentra iPaaS.
-     - `external`: Connected via API or Webhook.
-   - **Schema & Data Ingestion:** Either import a file to match company records schema (processed through an ETL pipeline) or define the schema manually by specifying fields and their types:
-     - `int` -> number
-     - `amount` -> float / decimal
-     - `text` -> string / varchar
-     - `date` -> date
-     - `status` -> enum (predefined allowed values)
-7. **Pipeline Rules Validation:** As a `super_admin`, after a module is created I should be able to define pipeline validation rules for it, and have a pipeline tool available in my workspace account.
+1. **View Module Status (`super_admin`):** See both `active` and `inactive` modules across all departments, including external connection status.
+2. **Register Modules (`super_admin`):** Create modules in the Module Registry with metadata, integration type (`native` | `external`), field schema, and optional initial data import.
+3. **Module Workspace & Migrated Data:** Provide an overview dashboard and a records management API per module backed by data migrated during registration or subsequent imports.
+4. **Department Head Dashboard (`dept_head`):** Overview endpoint returns whole-department statistics and KPI metrics for modules belonging to the user's department.
+5. **Employee Dashboard (`employee`):** Overview endpoint returns personal tasks, bandwidth, and performance metrics for their department's module(s) and own records.
+6. **Module Registration Fields & Schema (`super_admin`):**
+   - `name` (Module Name)
+   - `address_key` (unique slug/identifier, e.g. `purchasing-po`)
+   - `department_id` (Owning Department)
+   - `aggregate_record` (main record identifier label, e.g. `PO Number`)
+   - `description` (nullable text)
+   - `type`: `native` (created inside Zentra) | `external` (connected via API or Webhook, with `connection_config` & `connection_status`)
+   - `status`: `active` | `inactive` (default `active`)
+   - `fields` schema definitions:
+     - `field_name` (string, unique per module)
+     - `field_type`: `int` | `amount` | `text` | `date` | `status`
+     - `is_required` (boolean, default `false`)
+     - `enum_options` (JSON array of allowed values; required when `field_type === 'status'`)
+7. **Pipeline Rules Validation (`super_admin`):** Define validation rules per module (`required`, `min`, `max`, `regex`, `in`) and run/validate incoming records through the pipeline.
 
 ---
 
-## 3. Data Model & Schema (Planned)
+## 3. Data Model & Schema
 
-### Core Entities
-- **`modules`**: Stores registered module metadata (`name`, `address_key`, `department_id`, `aggregate_record`, `description`, `type` [`native` | `external`], `status` [`active` | `inactive`], connection config/status for external integrations).
-- **`module_schemas` / `module_fields`**: Stores user-defined or ETL-inferred field definitions (`field_name`, `field_type` [`int` | `amount` | `text` | `date` | `status`], enum options when `status`).
-- **`pipeline_rules`**: Stores validation rules attached to a module for ETL/file import and record ingestion.
+### `modules`
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `module_id` | `bigint` | PK, auto-increment | |
+| `department_id` | `foreignId` | FK -> `departments.department_id`, cascade on delete | Owning department |
+| `name` | `string(150)` | required | Display name |
+| `address_key` | `string(100)` | unique | URL-safe identifier / slug |
+| `aggregate_record` | `string(150)` | required | Main tracked record label |
+| `description` | `text` | nullable | |
+| `type` | `enum('native', 'external')` | default `'native'` | |
+| `status` | `enum('active', 'inactive')` | default `'active'` | |
+| `connection_status` | `enum('connected', 'disconnected', 'pending', 'n/a')` | default `'n/a'` | Integration Hub status (`n/a` for `native`) |
+| `connection_config` | `json` | nullable | Mode (`api`\|`webhook`), endpoint URL, etc. |
+| `created_by` | `foreignId` | nullable, FK -> `users.id`, null on delete | |
+| `timestamps` | | | |
+
+### `module_fields`
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `field_id` | `bigint` | PK, auto-increment | |
+| `module_id` | `foreignId` | FK -> `modules.module_id`, cascade on delete | |
+| `field_name` | `string(100)` | unique with `module_id` | |
+| `field_type` | `enum('int', 'amount', 'text', 'date', 'status')` | required | |
+| `is_required` | `boolean` | default `false` | |
+| `enum_options` | `json` | nullable | Allowed values when `field_type === 'status'` |
+| `sort_order` | `unsignedInteger` | default `0` | |
+| `timestamps` | | | |
+
+### `module_pipeline_rules`
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `rule_id` | `bigint` | PK, auto-increment | |
+| `module_id` | `foreignId` | FK -> `modules.module_id`, cascade on delete | |
+| `field_name` | `string(100)` | required | Target field in module schema |
+| `rule_type` | `enum('required', 'min', 'max', 'regex', 'in')` | required | |
+| `rule_value` | `string` | nullable | Threshold, pattern, or comma-separated list |
+| `error_message` | `string` | nullable | Custom validation failure message |
+| `is_active` | `boolean` | default `true` | |
+| `timestamps` | | | |
+
+### `module_records`
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `record_id` | `bigint` | PK, auto-increment | |
+| `module_id` | `foreignId` | FK -> `modules.module_id`, cascade on delete | |
+| `department_id` | `foreignId` | FK -> `departments.department_id`, cascade on delete | Mirrors owning module's department |
+| `assigned_to` | `foreignId` | nullable, FK -> `users.id`, null on delete | Owner/assignee for `employee` `own` scope |
+| `aggregate_key` | `string(150)` | nullable, index | Value of the module's aggregate record (e.g. `PO-1001`) |
+| `status` | `enum('open', 'in_progress', 'completed', 'approved', 'archived')` | default `'open'` | Workflow status for KPIs |
+| `payload` | `json` | required | Dynamic fields matching `module_fields` |
+| `source` | `enum('manual', 'import', 'api', 'webhook')` | default `'manual'` | Origin of record |
+| `timestamps` | | | |
 
 ---
 
@@ -53,35 +99,58 @@
 
 | Role | Capabilities | Scope |
 | --- | --- | --- |
-| `super_admin` | Create, edit, activate/deactivate, and delete modules; define pipeline validation rules per module | `all` |
-| `dept_head` | View whole-scope KPI metrics and stats for their department; view their department's module | `department` |
-| `employee` | View their own module only; access their own personal KPIs to track | `own` / `department` |
+| `super_admin` | Full CRUD on modules (`modules.manage`), activate/deactivate modules, configure pipeline rules (`pipeline.run`), view Integration Hub & all overview stats (`monitoring.view`), manage all module records (`records.*`) | `all` |
+| `dept_head` | View department modules (`monitoring.view`), view department KPI overview, view/create/update/approve department module records, run pipeline validation on department modules (`pipeline.run`) | `department` |
+| `employee` | View active modules in their department (`monitoring.view`), view personal KPI/tasks/bandwidth/performance overview, view/create/update own assigned records (`records.*` with `own` scope) | `department` / `own` |
 
 ---
 
-## 5. Implementation Plan
+## 5. API Endpoints & Contracts (`/api/v1`, `auth:sanctum` + `user.active`)
 
-Build incrementally by layer:
-1. **Data Layer:** Define the data model for creating, activating/deactivating, and editing modules. Create migrations and factories for Module Registry.
-2. **Application Layer:** Implement services for module registration, ETL/file import schema matching, and pipeline validation rules.
-3. **Middleware & Authorization:** Add middleware and gates for permissions and authorization (`modules.manage`, `pipeline.run`, `monitoring.view`, `records.*`).
-4. **Client / HTTP Layer:** Create `Controller`, `FormRequest`, and `Resource` classes, and register `/api/v1/...` routes.
+### Module Registry & Overview
+| Method | Endpoint | Authorization | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/modules` | Authenticated | List modules (`super_admin`: all active/inactive; `dept_head`/`employee`: own department modules; optional `?status=active\|inactive` filter) |
+| `GET` | `/api/v1/modules/overview` | `can:monitoring.view` | Role-aware dashboard KPIs (`super_admin`: module & integration hub counts; `dept_head`: department totals & completion rate; `employee`: personal tasks, bandwidth, performance) |
+| `POST` | `/api/v1/modules` | `can:modules.manage` | Register module with fields schema and optional `records` array or CSV `import_file` (`201`) |
+| `GET` | `/api/v1/modules/{module}` | Authenticated + dept check | Show module with `fields`, `pipeline_rules`, and `department` |
+| `PUT` | `/api/v1/modules/{module}` | `can:modules.manage` | Update module metadata, connection config, and/or replace `fields` schema |
+| `PATCH` | `/api/v1/modules/{module}/status` | `can:modules.manage` | Activate or deactivate module (`status`: `active` \| `inactive`) |
+| `DELETE` | `/api/v1/modules/{module}` | `can:modules.manage` | Delete module |
+
+### Pipeline Validation & Data Import
+| Method | Endpoint | Authorization | Purpose |
+| --- | --- | --- | --- |
+| `PUT` | `/api/v1/modules/{module}/pipeline-rules` | `can:modules.manage` | Define/replace pipeline validation rules for a module |
+| `POST` | `/api/v1/modules/{module}/pipeline/validate` | `can:pipeline.run` + dept check | Validate a batch of `records` against module field types & active pipeline rules without persisting (`200` with `valid_count`, `invalid_count`, `errors`) |
+| `POST` | `/api/v1/modules/{module}/import` | `can:modules.manage` or (`can:records.create` + dept check) | Import `records` JSON array or CSV `import_file` through schema + pipeline validation into `module_records` (`201` on success, `422` with row-level errors if invalid) |
+
+### Module Records Management
+| Method | Endpoint | Authorization | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/modules/{module}/records` | `can:records.view` + scope | Paginated records (`super_admin`: all; `dept_head`: module in own dept; `employee`: `assigned_to === user.id`) |
+| `POST` | `/api/v1/modules/{module}/records` | `can:records.create` + dept check | Create single record validated against module schema + pipeline rules (`201`) |
+| `PUT` | `/api/v1/modules/{module}/records/{record}` | `can:records.update` + scope | Update record payload/status (`employee` restricted to own assigned records) |
+| `PATCH` | `/api/v1/modules/{module}/records/{record}/archive` | `can:records.archive` + scope | Archive a record (`status = 'archived'`) |
 
 ---
 
 ## 6. Rules & Methodology
 
-- **20/80 Principle:** For initial implementation, keep it simple—do the 20% of work that delivers 80% of the expected outcome.
+- **20/80 Principle:** Keep v1 simple—store dynamic module records as validated JSON payloads with schema & pipeline rule definitions in relational tables rather than dynamically generating SQL tables per module.
 - **SDD -> TDD Order:**
-  1. Write the spec documentation first.
-  2. Write tests matching the spec.
-  3. Implement the code last.
+  1. Finalize this `SPEC.md`.
+  2. Write failing feature tests covering module registration, RBAC scoping, pipeline validation, file/JSON import, record management, and role-based overview dashboards.
+  3. Implement migrations, models, services, requests, resources, controllers, and routes until all tests pass.
 
 ---
 
 ## 7. Verification & Test Cases
 
-### Audit & Test Loop
-- Audit all implemented tasks against this `SPEC.md`.
-- Run the test suite (`php artisan test`).
-- If there are errors or spec drift, loop back, audit the tasks and implementation efficiently, and focus only on root causes before re-verifying.
+- [x] `super_admin` can register `native` and `external` modules with typed fields (`int`, `amount`, `text`, `date`, `status` with `enum_options`), list active/inactive modules, update, toggle status, and delete.
+- [x] `dept_head` and `employee` cannot create, update, toggle status, delete modules, or edit pipeline rules (`403`), and can only view modules in their own department.
+- [x] Pipeline validation rules (`required`, `min`, `max`, `regex`, `in`) and field types (`int`, `amount`, `text`, `date`, `status`) reject invalid records with structured row/field errors and accept valid ones.
+- [x] CSV file import and JSON bulk import migrate records into `module_records` with `source = 'import'`.
+- [x] Module records respect `super_admin` (`all`), `dept_head` (`department`), and `employee` (`own`) scopes.
+- [x] `/api/v1/modules/overview` returns role-appropriate KPIs for `super_admin`, `dept_head`, and `employee`.
+- [x] Run `php artisan test` with zero failures.
