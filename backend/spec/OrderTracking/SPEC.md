@@ -1,0 +1,570 @@
+# Order Tracking Specification
+
+- **Status:** `Draft`
+- **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
+- **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
+
+> **Reading guide.** Sections 1-8 follow `backend/spec/TEMPLATE.md`. Section 3A (**Stage Specifications**) is an addition to the template: one block per stage, taken from the team's Deal-to-Cash diagram. Every item in the diagram is a **requirement**, not a note. Items not yet answered by iFixz are in Section 9 (**Open Items**) with a default for dev to build against.
+
+---
+
+## 1. Problem & Solution
+
+- **Problem:** The earlier Order Tracking was a simple view: attached files and a few deal details, built on sample data. After the latest meeting with iFixz, the real Operations workflow is known: what each stage's employees enter, what they do, and the checks that must pass before a deal moves on. The Operations process currently lives in Bitrix24 plus an older system used for PO and RR.
+- **Solution:** Order Tracking becomes the working system for the Operations department. A deal won in Bitrix24 is imported automatically and moves through six Operations stages (Accounting, Purchasing, Inventory, Invoice, Delivery, Collection). Each stage has its own form, its own **Chain of Responsibility (CoR)** checks that stop at the first failure, and its own responsible employees. Employees can act only on their assigned stage and can only view other stages. Every change is written to an append-only history. Zentra mirrors Bitrix24 during the transition and **writes status, fields and files back to Bitrix24**.
+- **Use Case:** A Sales employee wins a deal in the Bitrix24 Deal CRM. Zentra imports it, Accounting validates and approves it, Purchasing issues POs, Inventory receives items against POs (with serial numbers), Invoice issues the sales invoice, Delivery schedules and confirms delivery, and Collection records payments until the balance is zero. Sales, Operations employees and heads can follow progress according to their role.
+
+### Scope
+
+| In scope | Out of scope (for this spec) |
+| --- | --- |
+| All 7 stages: Lead CRM (import), Accounting, Purchasing, Inventory, Invoice, Delivery, Collection | Client records (Zentra keeps only a Bitrix24 client reference) |
+| Per-stage CoR checks, per-stage status, append-only history | The Bitrix24 columns outside the 7 stages (Technical, RMA, Sales & Tech Fee, etc.) and `JO#` cards |
+| Automatic import from Bitrix24 and write-back to Bitrix24 | PO document layout and what "generate" outputs (deferred; stage movement comes first) |
+| Role/stage-based access, including Sales read-only progress view | Admin editor for lookup lists (later; fixed defaults ship first) |
+| Dashboards per stage (Inventory, Delivery, Collection) | Where the Python ETL runs long term (lead dev decision; see Section 9) |
+
+### Architecture Decisions (settled)
+
+- **Per-stage CoR runs in the application layer (Laravel)** when a user submits a stage form. It is **not** part of the ETL. The ETL (`etl/SPEC.md`) stays for bulk file imports and migrations, and "Laravel remains the source of truth".
+- **Unit tracked:** `deal_number` identifies a deal and everything attached to it (PO, RR, DR, SI, payments). Serial numbers are tracked **only in Inventory**, each tied to its deal.
+- **Per-stage status:** every stage keeps its own status. The deal's overall status is **derived** from the stage statuses (not a single "current stage").
+- **Append-only history:** history rows are never edited or deleted. A correction is a new event.
+- **Zentra wins on totals.** Zentra computes totals automatically. If a figure in Bitrix24 differs, Zentra's value is the correct one.
+- **Behavior and data rules are technology-neutral;** section 6 notes how they map onto Laravel.
+- `prototype/document.md` is outdated for this module; where it says Zentra must not write back to an external source system, **this spec overrides it**.
+
+---
+
+## 2. User Stories
+
+1. As a **Sales employee**, I want to see the progress of the deals I won while Operations processes them so that I can answer clients without asking Operations.
+2. As a **stage employee** (Accounting, Purchasing, Inventory, Invoice, Delivery or Collection), I want to work on deals in my assigned stage and only view deals in other stages so that responsibility stays clear.
+3. As a **stage employee**, I want the system to run my stage's CoR checks and stop at the first failure with a clear reason so that wrong data never moves to the next stage.
+4. As an **Accounting employee**, I want deal details validated and totals computed automatically (cost plus VAT, 2307 withholding, government withholding) so that I stop computing them by hand.
+5. As an **approver**, I want a validate-then-approve step in Accounting so that no deal goes to Purchasing unapproved.
+6. As a **Purchasing employee**, I want to turn a deal's items into one or more POs (customer order or stock allocation) so that each PO shows which deal it belongs to.
+7. As an **Inventory employee**, I want to enter a PO number and have the receiving report autofilled, receive items partially, and record serial numbers so that stock and history stay accurate per deal and PO.
+8. As an **Invoice employee**, I want a sales invoice generated from the deal's approved profile with gross, VAT and net computed so that invoices match what Accounting approved.
+9. As a **Delivery employee / crew**, I want to schedule an AM or PM slot, see items, payment type and address, and confirm delivery (including COD collection) so that deliveries are tracked per deal.
+10. As a **Collection employee**, I want to record multiple payments per deal and see paid, unpaid, due date and 2307 status so that a deal is closed only when fully paid.
+11. As a **department head**, I want to see tracking for all stages and approve the whole process so that I can supervise Operations.
+12. As **Operations staff, a department head or a super admin**, I want to be notified when a deal fails import so that I can fix it and retry it.
+13. As a **super admin / dept head**, I want to see who validated, approved or changed what and when so that the process is auditable.
+
+---
+
+## 3. Data Model & Schema
+
+Types follow the existing specs (`bigint` PKs, `foreignId`, `enum`). Money columns are `decimal(15,2)`. All tables have `timestamps` unless stated otherwise. All text compared against Bitrix24 values must be **sanitized** first (see Rules).
+
+### Entities / Tables
+
+#### `deals`
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `deal_id` | `bigint` | PK, auto-increment | |
+| `deal_number` | `string(100)` | unique | Bitrix24 deal title, usually `Deal # <n>`. A won lead creates a deal titled like `Lead #1999`. |
+| `bitrix_deal_id` | `string(50)` | unique, nullable | Bitrix24 internal id (for write-back) |
+| `bitrix_client_ref` | `string(100)` | | Reference only; client data lives in Bitrix24 |
+| `sales_owner_user_id` | `foreignId` | nullable, FK -> `users.id` | Sales employee who won the deal. Used for Sales visibility. |
+| `status` | `enum('active','completed','cancelled')` | default `'active'` | Derived from stages; `completed` when Collection closes the deal |
+| `imported_at` | `timestamp` | | |
+
+#### `deal_items`
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `deal_item_id` | `bigint` | PK | |
+| `deal_id` | `foreignId` | FK -> `deals.deal_id`, cascade | |
+| `product_name` | `string(255)` | required | |
+| `quantity` | `unsignedInteger` | > 0 | |
+| `unit_price` | `decimal(15,2)` | > 0 | Selling price to the client, typed manually in Bitrix24 |
+
+#### `deal_stages`
+One row per deal and stage. This is the per-stage status.
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `deal_stage_id` | `bigint` | PK | |
+| `deal_id` | `foreignId` | FK -> `deals.deal_id`, cascade | |
+| `stage` | `enum('lead_crm','accounting','purchasing','inventory','invoice','delivery','collection')` | unique with `deal_id` | |
+| `status` | `enum('not_started','in_progress','partial','done','returned')` | default `'not_started'` | `partial` = some items/amounts processed |
+| `started_at`, `completed_at` | `timestamp` | nullable | |
+
+#### `stage_events` (append-only history)
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `event_id` | `bigint` | PK | No updates or deletes |
+| `deal_id` | `foreignId` | FK -> `deals.deal_id` | |
+| `stage` | `string(30)` | | |
+| `event_type` | `string(60)` | | e.g. `deal.imported`, `check.failed`, `review.validated`, `review.approved`, `review.returned`, `po.generated`, `rr.generated`, `invoice.issued`, `delivery.confirmed`, `payment.recorded`, `bitrix.write_back`, `bitrix.inbound_change` |
+| `actor_user_id` | `foreignId` | nullable | `null` for system events |
+| `payload` | `json` | nullable | Before/after values, failed check name, reason |
+| `created_at` | `timestamp` | | |
+
+#### `import_failures`
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `import_failure_id` | `bigint` | PK | |
+| `bitrix_deal_id` | `string(50)` | | |
+| `deal_number` | `string(100)` | nullable | |
+| `failed_check` | `string(60)` | | First failed Lead CRM check, e.g. `DuplicateDeal` |
+| `reason` | `text` | | |
+| `status` | `enum('needs_fixing','resolved')` | default `'needs_fixing'` | |
+| `attempts` | `unsignedInteger` | default `1` | |
+| `last_attempt_at` | `timestamp` | | |
+
+#### `deal_reviews` (Accounting)
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `deal_review_id` | `bigint` | PK | |
+| `deal_id` | `foreignId` | unique, FK -> `deals.deal_id` | |
+| `payment_mode_id` | `foreignId` | FK -> `payment_modes` | |
+| `payment_term_id` | `foreignId` | nullable, FK -> `payment_terms` | Must fit the mode |
+| `vat_type_id` | `foreignId` | FK -> `vat_types` | inclusive / zero-rated / exempt |
+| `withholding_2307_rate_id` | `foreignId` | nullable, FK -> `withholding_rates` | |
+| `is_government` | `boolean` | default `false` | Triggers extra VAT withholding |
+| `subtotal`, `vat_amount`, `withholding_amount`, `total` | `decimal(15,2)` | computed by system | |
+| `unpaid_balance_warning` | `decimal(15,2)` | nullable | Client's unpaid balance in Zentra and Bitrix24 (warn, do not block) |
+| `validated_by`, `approved_by` | `foreignId` | nullable, FK -> `users.id` | Two separate fields; may be the same user (see Open Items) |
+| `validated_at`, `approved_at` | `timestamp` | nullable | |
+| `return_reason` | `text` | nullable | |
+
+#### `purchase_orders` and `purchase_order_items`
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `po_id` | `bigint` | PK | |
+| `po_number` | `string(100)` | unique | Generated in the old system today; who generates it in Zentra is open |
+| `deal_id` | `foreignId` | nullable, FK -> `deals.deal_id` | Required unless `source_type = restock` |
+| `supplier_id` / `supplier_name` | `string` | nullable | Required when buying |
+| `source_type` | `enum('customer_order','restock','reserved')` | | `reserved` = stock allocation |
+| `status` | `enum('draft','generated','partially_received','received')` | default `'draft'` | |
+| `long_description` | `text` | nullable | |
+
+`purchase_order_items`: `po_item_id` (PK), `po_id` (FK), `deal_item_id` (FK, nullable for restock), `product_name`, `quantity` (> 0), `unit_cost` (`decimal`, required).
+Several POs per deal are allowed.
+
+#### `receiving_reports`, `receiving_report_items`, `item_serials`
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `rr_id` | `bigint` | PK | |
+| `rr_number` | `string(100)` | unique | |
+| `po_id` | `foreignId` | FK -> `purchase_orders.po_id` | PO number entered by user autofills the RR |
+| `dr_number` | `string(100)` | nullable | Delivery receipt; required when marked "if needed" |
+| `status` | `enum('partial','complete')` | | Partial RR is allowed |
+| `long_description` | `text` | nullable | |
+
+`receiving_report_items`: `rr_item_id`, `rr_id`, `po_item_id`, `quantity_received` (cannot exceed the open quantity on the PO item).
+`item_serials`: `serial_id`, `serial_number` (**unique**), `rr_item_id`, `deal_id` (the deal the unit is attached to), `po_id`. Item history per deal/PO is built from this table plus `stage_events`. No manual "add item" in Inventory: only confirmed PO items add stock.
+
+#### `sales_invoices`
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `invoice_id` | `bigint` | PK | |
+| `invoice_number` | `string(100)` | unique | |
+| `deal_id` | `foreignId` | FK -> `deals.deal_id` | |
+| `vat_type_id`, `withholding_2307_rate_id` | `foreignId` | | Must equal the approved profile |
+| `gross`, `vat_amount`, `net`, `total`, `gross_profit` | `decimal(15,2)` | computed | |
+| `status` | `enum('draft','issued')` | default `'draft'` | |
+
+An invoice may be missing for deliveries made with only a DR ("partial: has DR but no SI"). See Open Items for whether Delivery requires an SI.
+
+#### `deliveries`
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `delivery_id` | `bigint` | PK | |
+| `deal_id` | `foreignId` | FK | |
+| `invoice_id` | `foreignId` | nullable, FK | |
+| `schedule_date` | `date` | | |
+| `slot` | `enum('AM','PM')` | | |
+| `address` | `text` | required | |
+| `personnel` | `json` | | Delivery staff assigned |
+| `cod_collected_amount` | `decimal(15,2)` | nullable | Required for COD |
+| `status` | `enum('scheduled','delivered','partial')` | default `'scheduled'` | |
+
+#### `payments`
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `payment_id` | `bigint` | PK | Several payments per deal |
+| `invoice_id` | `foreignId` | FK -> `sales_invoices` | Required |
+| `amount` | `decimal(15,2)` | > 0, <= balance | |
+| `method` | `foreignId` | FK -> `payment_modes` | |
+| `reference_no` | `string(100)` | nullable, unique when method is check/transfer | |
+| `paid_at` | `date` | | |
+| `due_date` | `date` | nullable | From credit terms; flag if overdue |
+| `has_2307` | `boolean` | default `false` | Certificate received when tax was withheld |
+| `applied_taxes` | `json` | nullable | |
+| `salesman` | `string` | nullable | |
+| `status` | `enum('recorded','verified')` | default `'recorded'` | |
+
+Derived per deal (not stored as columns on `payments`): `paid_amount`, `unpaid_amount`, `latest_payment_date`.
+
+#### Lookup tables (fixed defaults now, admin editor later)
+`payment_modes`, `payment_terms`, `vat_types`, `withholding_rates`, each with `id`, `name`, `is_active`. Seed defaults from what iFixz uses today: cash/COD, check, bank transfer, terms (7 days, 30 days, ...). Exact values come from iFixz (see Open Items).
+
+#### `stage_assignments`
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `id` | `bigint` | PK | |
+| `user_id` | `foreignId` | FK -> `users.id` | |
+| `stage` | `enum(...)` | unique with `user_id` | Employee may act on this stage |
+
+### Relationships
+- `Deal` hasMany `DealItem`, `DealStage`, `StageEvent`, `PurchaseOrder`, `SalesInvoice`, `Delivery`; hasOne `DealReview`; belongsTo `User` (`sales_owner_user_id`).
+- `PurchaseOrder` belongsTo `Deal` (nullable); hasMany `PurchaseOrderItem`, `ReceivingReport`.
+- `ReceivingReport` hasMany `ReceivingReportItem`; `ReceivingReportItem` hasMany `ItemSerial`.
+- `SalesInvoice` belongsTo `Deal`; hasMany `Payment`, `Delivery`.
+- `User` belongsToMany stages through `StageAssignment`.
+
+---
+
+## 3A. Stage Specifications (addition to the template)
+
+Each stage has **What happens** (behavior), **CoR checks** (run in order; stop at the first failure and return that check's name and reason) and a **class** (attributes and behaviors). IDs are `OT-<stage>-<n>` so tests can reference them. Moving to the next stage means the stage's status becomes `done` (or `partial` where noted) and the next stage becomes `in_progress`.
+
+**Stage flow:** Lead CRM -> Accounting -> Purchasing -> Inventory -> Invoice -> Delivery -> Collection.
+
+### Stage 1 - Lead CRM (class `Deal`)
+
+**What happens**
+- OT-LC-01: The deal comes from the Bitrix24 **Deal CRM**. A won lead in the Lead CRM creates a deal titled like `Lead #1999`, and Zentra imports it as any other deal.
+- OT-LC-02: The deal number (Bitrix24 title) is how every deal, PO, item, RR and document is tied together.
+- OT-LC-03: A deal has many items (product name, quantity, manually typed selling price).
+- OT-LC-04: Sales employees can view progress of the deals **they won** that Operations is processing.
+- OT-LC-05: Import is **automatic** when the deal reaches the Bitrix24 stage **"Deal won"**. The stage name is compared after sanitizing (see Rules).
+
+**CoR (stops at first failure)**
+1. `RequiredFields` - order number, client reference and items present.
+2. `DuplicateDeal` - the deal is not already imported.
+3. `DealStage` - the deal reached the agreed CRM stage ("Deal won").
+4. `ClientRecord` - the client exists **in Bitrix24** (Zentra keeps only the reference; it does not create clients).
+5. `ItemLines` - quantity and price are above zero.
+
+**Class `Deal`:** `dealId`, `orderNumber`, `clientId`, `items`, `status`. **Behaviors:** `receive()`, `validate()`, `reject()`.
+
+**Rejection handling:**
+- A deal that fails a check is stored in `import_failures` with `status = needs_fixing`.
+- Operations employees, department heads and super admins are **notified** (urgent).
+- The system **retries automatically** (one retry at a time, never concurrent) and anyone with access can **retry manually**. If it fails again: stays `needs_fixing`, notify again, fix, retry.
+
+### Stage 2 - Accounting (class `DealReview`)
+
+**What happens**
+- OT-AC-01: Validate deal details.
+- OT-AC-02: Check the client's unpaid deals in **both** Zentra and Bitrix24. **Warn, do not block.** The approver decides.
+- OT-AC-03: Auto-compute cost plus tax from the deal's selling prices.
+- OT-AC-04: Assign 2307 withholding, payment terms and payment mode.
+- OT-AC-05: **Validation** (Sir Don's role) then **approval** (Sir Kai's role) are separate steps recorded separately (`validated_by`, `approved_by`).
+- OT-AC-06: "Request PO" means **moving the deal to Purchasing**. It is triggered by approval (no separate manual process).
+- OT-AC-07: Items can be added to a deal after approval (client orders more). Handling of re-approval is open (Section 9).
+
+**CoR (stops at first failure)**
+1. `DealDetails` - client, items and prices complete.
+2. `UnpaidBalance` - previous unpaid deals: **warning only**.
+3. `PaymentMode` - mode is selected.
+4. `PaymentTerms` - terms fit the mode.
+5. `VatType` - inclusive, zero-rated or exempt.
+6. `Withholding2307` - applies, and which rate.
+7. `Government` - extra VAT withholding.
+8. `TotalComputation` - cost and tax add up.
+
+**Class `DealReview`:** `dealId`, `terms`, `paymentMode`, `taxProfile`, `total`, `validatedBy`, `approvedBy`. **Behaviors:** `computeTotals()`, `validate()`, `approve()`, `returnDeal()`, `requestPo()`.
+
+### Stage 3 - Purchasing (class `PurchaseOrder`)
+
+**What happens**
+- OT-PU-01: List the deal's items for the PO. (The employee mostly **confirms** that item quantities from the deal are correct.)
+- OT-PU-02: Add items to the PO (including items beyond the deal's list if the client added more before the PO is finalized).
+- OT-PU-03: Source status: `customer_order`, `restock` or `reserved` (stock allocation). iFixz currently uses mainly `customer_order` and `reserved`.
+- OT-PU-04: Set a supplier if needed. iFixz issues POs even when stock exists, so a PO may exist without a purchase from a supplier.
+- OT-PU-05: A PO shows which deal it is for.
+- OT-PU-06: Preview, then generate the PO.
+- OT-PU-07: A deal may have **several POs** (for example items from different suppliers).
+
+**CoR (stops at first failure)**
+1. `DealApproved` - validated and approved in Accounting.
+2. `HasItems` - at least one PO item.
+3. `ItemQuantity` - above zero and matches the request (the deal's items and quantities).
+4. `SourceType` - customer order, restock or reserved.
+5. `DealLink` - required unless restock.
+6. `Supplier` - set when buying.
+7. `ItemPrice` - unit cost is set.
+8. `DuplicatePo` - item not already on a PO (handling of re-orders/cancellations is open).
+
+**Class `PurchaseOrder`:** `poNumber`, `dealId`, `supplierId`, `items`, `sourceType`, `status`, `longDescription`. **Behaviors:** `addItem()`, `setSource()`, `preview()`, `generate()`. **Note:** "generate" must at least create the PO record and move the deal forward; document output is deferred.
+
+### Stage 4 - Inventory (class `ReceivingReport`)
+
+**What happens**
+- OT-IN-01: Check item availability against the PO; mark the receipt complete or incomplete.
+- OT-IN-02: Arrange delivered items and attach the **DR** (delivery receipt).
+- OT-IN-03: Only confirmed PO items add stock. **No manual add item.**
+- OT-IN-04: Entering a PO number autofills the RR.
+- OT-IN-05: **Partial RR is allowed.**
+- OT-IN-06: Preview, then generate the RR.
+- OT-IN-07: Item history with serial number (S/N) per deal and per PO.
+- OT-IN-08: Reservation figures on the Inventory dashboard.
+
+**CoR (stops at first failure)**
+1. `PoExists` - PO number is valid.
+2. `PoOpen` - PO not yet fully received.
+3. `ItemOnPo` - received item is listed on the PO.
+4. `Quantity` - not more than ordered.
+5. `SerialNumber` - present for serialized items.
+6. `SerialUnique` - not already recorded.
+7. `DeliveryReceipt` - attached if needed.
+8. `Completeness` - mark complete or partial.
+
+**Class `ReceivingReport`:** `rrNumber`, `poNumber`, `drNumber`, `items`, `serialNumbers`, `status`, `longDescription`, `history`. **Behaviors:** `matchPo()`, `markComplete()`, `generate()`, `updateStock()`.
+
+**Stage status:** `partial` while at least one PO item is still open, `done` when all PO items for the deal are received.
+
+### Stage 5 - Invoice (class `SalesInvoice`)
+
+**What happens**
+- OT-IV-01: Validate payment type and terms.
+- OT-IV-02: Apply the VAT type (inclusive, zero-rated, government) and withholding from the approved profile.
+- OT-IV-03: Compute gross, VAT and net.
+- OT-IV-04: Generate the sales invoice (SI) from the deal.
+- OT-IV-05: **Partial:** a delivery can exist with a DR but no SI.
+- OT-IV-06: The employee assigned to the Invoicing stage invoices. (iFixz's current invoicer is JD; no separate role.)
+
+**CoR (stops at first failure)**
+1. `DealApproved` - approval still valid.
+2. `ItemsReceived` - covered by an RR or reserved.
+3. `NotInvoiced` - no double invoicing.
+4. `PaymentTerms` - confirmed.
+5. `VatType` - same as the approved profile.
+6. `Withholding` - same as the approved profile.
+7. `TotalComputation` - gross, VAT, net add up.
+
+**Class `SalesInvoice`:** `invoiceNumber`, `dealId`, `items`, `vatType`, `withholding`, `total`, `grossProfit`. **Behaviors:** `computeTax()`, `computeProfit()`, `preview()`, `issue()`.
+
+### Stage 6 - Delivery (class `Delivery`)
+
+**What happens**
+- OT-DL-01: Validate the schedule: **AM or PM** slot (set by AM or PM, per the diagram).
+- OT-DL-02: The delivery crew sees items, payment type and address.
+- OT-DL-03: Confirm the delivery status of items (partial deliveries allowed, using the DR).
+- OT-DL-04: **COD:** confirm the payment was collected. For other payment modes, follow what Accounting set.
+- OT-DL-05: Walk-in handling: to be confirmed (Section 9).
+- OT-DL-06: Delivery dashboard.
+
+**CoR (stops at first failure)**
+1. `InvoiceIssued` - SI exists (DR-only case is open).
+2. `ItemsAvailable` - in stock for this deal.
+3. `Schedule` - date and AM or PM set.
+4. `Address` - delivery address present.
+5. `Personnel` - delivery staff assigned.
+6. `SerialMatch` - units match the record.
+7. `CodAmount` - collected amount recorded if COD.
+8. `Confirmation` - delivered items marked.
+
+**Class `Delivery`:** `deliveryId`, `invoiceNumber`, `scheduleDate`, `slot (AM/PM)`, `address`, `status`. **Behaviors:** `schedule()`, `confirm()`, `collectCod()`.
+
+### Stage 7 - Collection (class `Payment`)
+
+**What happens**
+- OT-CO-01: Multiple payments per deal; record the type, amount and date of each.
+- OT-CO-02: Show latest payment date, due date and unpaid amount.
+- OT-CO-03: Payment history is **hidden until opened** (collapsed in the UI).
+- OT-CO-04: Show amount, paid and unpaid.
+- OT-CO-05: Track 2307 certificate and applied taxes.
+- OT-CO-06: Show salesman and credit terms.
+- OT-CO-07: Collection dashboard.
+- OT-CO-08: `closeDeal()` completes the deal when the balance is zero.
+
+**CoR (stops at first failure)**
+1. `InvoiceExists` - payment links to an SI.
+2. `PaymentMode` - method is recorded.
+3. `PaymentDetails` - amount and date present.
+4. `Reference` - check or transfer number is unique.
+5. `AmountLimit` - not above the balance.
+6. `Certificate2307` - received if tax was withheld.
+7. `TermsDueDate` - flag if overdue.
+8. `Verification` - payment is confirmed.
+
+**Class `Payment`:** `paymentId`, `invoiceNumber`, `amount`, `method`, `paidAt`, `dueDate`, `has2307`, `paidAmount`, `unpaidAmount`, `latestPaymentDate`, `appliedTaxes`, `salesman`, `creditTerms`. **Behaviors:** `record()`, `verify()`, `getBalance()`, `closeDeal()`.
+
+---
+
+## 4. Roles, Permissions & Authorization
+
+### Actors
+Super Admin, Department Head and Department Employee (the three platform roles). Sir Don and Sir Kai are **Super Admin and Department Head at the same time**. Both may have separate logins with the same role; the system records who validated and who approved. Sales employees get a Zentra login to view progress.
+
+### Proposed actions (new; depend on a change to Auth, see Guardrails)
+
+| Role | Action | Scope | Notes |
+| --- | --- | --- | --- |
+| `super_admin` | `tracking.view`, `tracking.act`, `tracking.approve_process`, `tracking.import.retry` | `all` | Includes Sir Don / Sir Kai when they act as heads |
+| `dept_head` | `tracking.view` | `all` | All department heads see tracking of all stages |
+| `dept_head` | `tracking.approve_process`, `tracking.import.retry` | `all` | Approves the whole process (records passed through the stages) |
+| `dept_head` | `tracking.act`, `tracking.stage.approve` | `all stages` | Per-user module and permission limits are set by the dept head (Open Items) |
+| `employee` (stage staff) | `tracking.view` | `department` | View deals in other stages read-only |
+| `employee` (stage staff) | `tracking.act`, `tracking.stage.approve` | `own` (assigned stage) | Act and approve **only** their assigned stage's responsibility |
+| `employee` (Sales) | `tracking.view` | `own` | Only deals where `sales_owner_user_id` is the user; progress view only |
+
+### Guardrails
+- **Stage guard:** an action on stage S is allowed only if the user has `tracking.act` for S (a row in `stage_assignments`, or a head/admin role) **and** the deal's stage S is `in_progress` or `partial`. Otherwise `403`.
+- **Prior-stage guard:** a stage can start only when the previous stage is `done` (or `partial` where the diagram allows partial flow, e.g. Inventory -> Invoice by DR). Otherwise `422` with the failing check.
+- **Read-only guard:** a user can view other stages' deals but never act on them.
+- **Sales guard:** Sales employees see only their own won deals and never any action endpoint.
+- **Approval guard:** Accounting `validate` and `approve` are separate calls; both are recorded with the user id. Whether the same user may do both is open.
+- **Auth conflict to resolve with the lead dev:** the seeded matrix in `Auth/SPEC.md` gives `dept_head` no `records.*` actions and only `employee` has `records.approve` (own scope). The "employee assigned to a stage" concept and per-user module permissions do not exist yet. This spec adds the `tracking.*` actions and `stage_assignments`; Auth must be updated first (`Auth/SPEC.md` rule: change the spec, then tests, then code).
+
+---
+
+## 5. API Endpoints & Contracts
+
+Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` plus the gate shown. Stage-action routes also run the stage guard in Section 4. Every successful write appends a `stage_events` row and queues a Bitrix24 write-back.
+
+| Method | Endpoint | Auth / Middleware | Request | Response |
+| --- | --- | --- | --- | --- |
+| `GET` | `/deals` | `can:tracking.view` | Query: `stage`, `status`, `q` (deal number), `page` | `200` paginated deals with per-stage status, scoped by role |
+| `GET` | `/deals/{deal}` | `can:tracking.view,deal` | | `200` deal, items, `deal_stages`, derived overall status |
+| `GET` | `/deals/{deal}/timeline` | `can:tracking.view,deal` | | `200` `stage_events` in order (history) |
+| `POST` | `/deals/{deal}/accounting/validate` | `can:tracking.act` + stage guard | `payment_mode_id`, `payment_term_id`, `vat_type_id`, `withholding_2307_rate_id`, `is_government` | `200` review with computed totals, or `422` with failed check |
+| `POST` | `/deals/{deal}/accounting/approve` | `can:tracking.stage.approve` | | `200`; moves deal to Purchasing |
+| `POST` | `/deals/{deal}/accounting/return` | `can:tracking.stage.approve` | `reason` | `200`; status `returned` |
+| `POST` | `/deals/{deal}/purchase-orders` | `can:tracking.act` + stage guard | `source_type`, `supplier_name`, `items[]` | `201` draft PO, or `422` with failed check |
+| `POST` | `/purchase-orders/{po}/items` | `can:tracking.act` | `product_name`, `quantity`, `unit_cost` | `200` |
+| `GET` | `/purchase-orders/{po}/preview` | `can:tracking.view` | | `200` preview |
+| `POST` | `/purchase-orders/{po}/generate` | `can:tracking.act` | | `200`; PO `generated` |
+| `GET` | `/purchase-orders/lookup/{po_number}` | `can:tracking.act` | | `200` PO with open items (RR autofill) |
+| `POST` | `/receiving-reports` | `can:tracking.act` + stage guard | `po_number`, `dr_number`, `items[]{po_item_id, quantity, serials[]}` | `201` RR (partial or complete), or `422` |
+| `POST` | `/deals/{deal}/invoice/preview` | `can:tracking.act` | | `200` computed gross, VAT, net, gross profit |
+| `POST` | `/deals/{deal}/invoice/issue` | `can:tracking.act` + stage guard | | `201` sales invoice, or `422` |
+| `POST` | `/deals/{deal}/deliveries` | `can:tracking.act` + stage guard | `schedule_date`, `slot`, `address`, `personnel[]` | `201` |
+| `POST` | `/deliveries/{delivery}/confirm` | `can:tracking.act` | `delivered_items[]`, `cod_collected_amount` | `200` |
+| `POST` | `/invoices/{invoice}/payments` | `can:tracking.act` + stage guard | `amount`, `method`, `paid_at`, `reference_no`, `has_2307` | `201`, or `422` |
+| `POST` | `/payments/{payment}/verify` | `can:tracking.act` | | `200` |
+| `GET` | `/invoices/{invoice}/balance` | `can:tracking.view` | | `200` paid, unpaid, latest payment date, due date |
+| `GET` | `/dashboards/{stage}` | `can:tracking.view` | `stage` in `inventory`, `delivery`, `collection` | `200` stage figures (Inventory includes reservation figures) |
+| `GET` | `/import-failures` | `can:tracking.import.retry` | Query: `status` | `200` |
+| `POST` | `/import-failures/{failure}/retry` | `can:tracking.import.retry` | | `200` (re-runs Lead CRM checks) or `422` (fails again, notify) |
+| `GET` | `/lookups/{type}` | `can:tracking.view` | `type` in `payment-modes`, `payment-terms`, `vat-types`, `withholding-rates` | `200` |
+
+### Bitrix24 integration contract
+- **Inbound:** automatic. When a deal reaches "Deal won" (sanitized comparison), Zentra imports it and runs the Lead CRM checks. Edits made in Bitrix24 directly are reflected in Zentra (expected during parallel testing) and logged as `bitrix.inbound_change`.
+- **Outbound (write-back):** stage status, fields and files are written to Bitrix24. Each write-back is logged as `bitrix.write_back`; a failed write-back does not roll back the Zentra change and must be retried.
+- **Conflicts:** Zentra's computed totals win. The trigger mechanism (webhook or polling) is an implementation choice (Open Items).
+
+---
+
+## 6. Implementation Plan
+
+Build incrementally by layer, in this order of value (20/80): first make a deal move through the stages correctly, then dashboards and polish.
+
+1. **Data Layer:** Migrations for the tables in Section 3, models, relationships, factories and seeders (lookup defaults, `stage_assignments` sample data).
+2. **Application Layer:**
+   - `DealImportService` (sanitize, Lead CRM CoR, `import_failures`, retry).
+   - A shared CoR base (`Handler` chain: each handler returns pass or `(check, reason)`), with one chain per stage (Section 3A).
+   - Stage services: `AccountingService`, `PurchasingService`, `InventoryService`, `InvoiceService`, `DeliveryService`, `CollectionService`.
+   - `StageStatusService` (per-stage status and derived overall status).
+   - `TrackingEventService` (append-only `stage_events`; extends or reuses `AuditService`).
+   - `BitrixSyncService` (inbound import and write-back), notifications for failed imports.
+3. **Middleware & Authorization:** `tracking.*` actions in `App\Support\Action`, gates, policies, stage guard and prior-stage guard.
+4. **Client / HTTP Layer:** FormRequests, API Resources, controllers, routes, per Section 5. Dashboards last.
+
+**Laravel mapping notes**
+- Per-stage checks live in the application layer, **not** in the ETL.
+- Whether the ETL stays a separate Python service or moves into Laravel is a lead dev decision and does not block this module.
+- The Module Registry (`aggregate_record`) is not used for the seven stages. Order Tracking is one built-in feature with seven stages, and the deal number is its aggregate identifier (confirm with the lead dev).
+
+---
+
+## 7. Rules & Methodology
+
+- **20/80 Principle:** Keep the first version simple. A deal must move stage to stage correctly before anything else (document layouts, admin editors, PO duplicate edge cases are later).
+- **SDD -> TDD Order:**
+  1. Write and finalize this `SPEC.md` first.
+  2. Write failing feature/unit tests matching the spec (use the requirement IDs `OT-*` and the CoR check names).
+  3. Implement the code until all tests pass.
+- **Sanitize before comparing.** Any Bitrix24 value used for matching or filtering (stage names such as "Deal won", payment terms, remarks) must first have invisible characters removed (zero-width characters `U+200B`-`U+200D`, `U+2060`, `U+FEFF`, non-breaking spaces), whitespace collapsed and trimmed, and be compared case-insensitively.
+- **CoR rule:** checks run in the listed order; the first failure stops the chain, returns the check name and reason and writes a `check.failed` event.
+- **Append-only history:** `stage_events` rows are never updated or deleted.
+- **Zentra totals win** over Bitrix24 totals.
+- **Lookup lists:** fixed defaults now (seeded); an admin editor is a later feature and both Super Admin and Dept Head are expected to use it.
+- Any change to auth, roles or permissions must update `Auth/SPEC.md` first.
+
+---
+
+## 8. Verification & Test Cases
+
+### Acceptance Criteria / Test Checklist
+- [ ] Happy path: a "Deal won" deal imports and passes through all 6 Operations stages to a closed deal.
+- [ ] Validation & error handling: each stage's CoR stops at the first failing check and returns its name.
+- [ ] Authorization / role-scope boundaries verified (`401` / `403`).
+- [ ] History is append-only and every stage action produces a `stage_events` row.
+- [ ] Bitrix24 write-back is queued for every stage change and failures are retried.
+
+**Given / When / Then**
+
+| ID | Given | When | Then |
+| --- | --- | --- | --- |
+| AC-01 | A deal in Bitrix24 reaches `Deal won` with zero-width characters in the stage name | Import runs | The stage name is sanitized, the deal is imported |
+| AC-02 | A deal whose number already exists | Import runs | Chain stops at `DuplicateDeal`, `import_failures` row `needs_fixing`, Operations/heads/super admins notified |
+| AC-03 | A rejected deal fixed in Bitrix24 | Auto or manual retry runs | Deal imports and failure becomes `resolved`; if it fails again it stays `needs_fixing` and notifies again |
+| AC-04 | An item with quantity 0 | Import runs | Chain stops at `ItemLines` |
+| AC-05 | A client with an unpaid balance in Zentra or Bitrix24 | Accounting validates | A warning is returned and approval is still possible |
+| AC-06 | A deal with VAT type, 2307 rate and government flag set | Accounting computes | Totals are computed by the system, and totals differing from Bitrix24 are kept as Zentra's |
+| AC-07 | Validation done, not approved | Purchasing tries to create a PO | `422`, chain stops at `DealApproved` |
+| AC-08 | A deal approved | Approve is called | Accounting `done`, Purchasing `in_progress`, event `review.approved` with `approved_by` |
+| AC-09 | A deal with items from two suppliers | Two POs are created | Both POs are linked to the deal; a PO for the same item twice stops at `DuplicatePo` |
+| AC-10 | A PO with 10 units | An RR receives 4 units | RR is `partial`, Inventory `partial`, PO `partially_received`; receiving more than the open 6 stops at `Quantity` |
+| AC-11 | A serialized item | Same serial recorded twice | Second stops at `SerialUnique` |
+| AC-12 | Inventory partially received | Invoice employee issues an invoice | Allowed only for items covered by an RR or reserved (`ItemsReceived`) |
+| AC-13 | An invoice already issued for the deal's items | Issue is called again | Stops at `NotInvoiced` |
+| AC-14 | Invoice VAT type differs from the approved profile | Issue is called | Stops at `VatType` |
+| AC-15 | COD delivery | Confirm without a collected amount | Stops at `CodAmount` |
+| AC-16 | An invoice with balance 1,000 | Payment of 1,200 is recorded | Stops at `AmountLimit` |
+| AC-17 | Several payments on a deal | The last one clears the balance | Collection `done` and deal `completed` (`closeDeal()`) |
+| AC-18 | A user not assigned to Purchasing | Calls a Purchasing action | `403`; the same user can still `GET` the deal |
+| AC-19 | A Sales employee | Lists deals | Only deals where they are `sales_owner_user_id`, and every action endpoint returns `403` |
+| AC-20 | Any stage action | Completed | A `stage_events` row exists and cannot be updated or deleted |
+
+### Existing Test Suites to extend
+- `tests/Feature/IAM/UserAuthorizationTest.php` (new `tracking.*` actions)
+
+### New Test Suites (proposed)
+- `tests/Feature/OrderTracking/DealImportTest.php`
+- `tests/Feature/OrderTracking/AccountingStageTest.php`
+- `tests/Feature/OrderTracking/PurchasingStageTest.php`
+- `tests/Feature/OrderTracking/InventoryStageTest.php`
+- `tests/Feature/OrderTracking/InvoiceStageTest.php`
+- `tests/Feature/OrderTracking/DeliveryStageTest.php`
+- `tests/Feature/OrderTracking/CollectionStageTest.php`
+- `tests/Feature/OrderTracking/TrackingAuthorizationTest.php`
+- `tests/Unit/OrderTracking/ChainOfResponsibilityTest.php`
+- `tests/Unit/OrderTracking/SanitizeTest.php`
+
+### Audit Loop
+- Audit all tasks against this spec and run the test suite (`php artisan test`).
+- If tests fail or behavior drifts from the spec, loop back, diagnose root causes efficiently, and re-verify.
+
+---
+
+## 9. Open Items
+
+Not blockers. Dev builds against the **default** shown. The full question list for iFixz (split by stage and by employee/head) is kept separately.
+
+| # | Item | Default for dev | Who decides |
+| --- | --- | --- | --- |
+| 1 | Official module name (replacing "BAM") | `Order Tracking` | Team |
+| 2 | Per-user module/permission limits by dept head and `stage_assignments` need an Auth change | Build `stage_assignments` as in Section 3; sync with `Auth/SPEC.md` | Lead dev |
+| 3 | Separate logins for Sir Don and Sir Kai with the same role; can one person validate and approve | Allow it, but record both fields | Lead dev / iFixz |
+| 4 | How Zentra knows the Sales employee who won the deal (Bitrix24 assigned person matched to a Zentra user) | Match by `sales_owner_user_id` set at import; unmatched = no Sales visibility | Lead dev |
+| 5 | Malformed or missing deal title (not `Deal # n`) and duplicate titles | Reject at `RequiredFields` / `DuplicateDeal` | iFixz |
+| 6 | Which Bitrix24 field holds the client's unpaid balance | Warn from Zentra data only until confirmed | iFixz (friend) |
+| 7 | `returnDeal()`: returns to Sales or to Accounting, reason required | Return to Accounting with a required reason | iFixz |
+| 8 | Adding items after approval: re-validation/approval, new PO vs edit | New PO for new items; no re-approval of the whole deal until confirmed | iFixz |
+| 9 | PO number format and who generates it (old system today) | Accept a typed PO number; unique per PO | iFixz / Lead dev |
+| 10 | Restock POs (no deal) in Order Tracking | Allowed with `source_type = restock`; not shown in deal views | iFixz |
+| 11 | Unit cost: buying cost vs selling price, and which one the invoice and gross profit use | `unit_cost` on PO; invoice uses the deal's selling price | iFixz |
+| 12 | What "generate PO" outputs; PO duplicates, edits and cancellation after generation | Record only, moves the deal forward | Team |
+| 13 | Does Delivery need an SI, or is a DR enough | Require SI; allow DR-only only after iFixz confirms | iFixz |
+| 14 | Walk-in handling in Delivery | Not implemented | iFixz |
+| 15 | Exact lookup values: payment modes, terms, 2307 rates, government withholding | Seed the values currently used (cash/COD, check, terms 7 days, 30 days) | iFixz |
+| 16 | Bitrix24 trigger mechanism (webhook or polling) and retry interval/limit | Polling plus manual retry; one retry at a time | Lead dev |
+| 17 | Python ETL vs Laravel for the ETL | No dependency from Order Tracking | Lead dev |
+| 18 | The "PO #" on Bitrix24 cards may be the client's PO, not iFixz's | Store as client reference only | iFixz |
