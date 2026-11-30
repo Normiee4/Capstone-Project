@@ -1,0 +1,54 @@
+poNumber,dealId,supplierId,items,sourceType,status,longDescription
+PO-2026-1050,D-1050,S-003,4x Laptop 14in i5 (38000 each),Customer Order,  Generated ,Laptop 14in i5
+PO-2026-1008,D-1008,S-002,Wireless Mouse - -2 units,Customer Order,Received,wireless mouse
+PO-2026-1007,D-1007,s-003,3 pcs Router AC1200 @ 2900,Customer Order,Partially Received,router ac1200
+PO-2026-1003,D-1003,S-001,Inkjet Printer - 2 units,Reserved,Generated,Inkjet Printer
+PO-2026-1049,D-1049,S-003,"UPS 650VA x2 @ P3,200",Reserved,Partially Received,UPS 650VA
+PO-2026-1026,D-1026,-,"Toner Cartridge x5 @ P2,300",Reserved,Generated,Toner Cartridge
+PO-2026-1027,D-1027,S-003,Wireless Mouse - 2 units,Restock,Generated,  Wireless Mouse 
+PO-2026-1016,D-1016,S-001,Toner Cartridge - 3 units,Reserved,Received,Toner Cartridge
+PO-2026-1046,D-1046,,"UPS 650VA x1 @ P3,200",RESTOCK,Received,UPS 650VA
+PO-2026-1029,D-1029,S-003,5x Router AC1200 (2900 each),Reserved,Partially Received,Router AC1200
+PO-2026-1023,D-1023,S-002,5x Router AC1200 (2900 each),Customer Order,Generated,Router AC1200
+PO-2026-1030,D-1030,S-001,"Toner Cartridge x9 @ P2,300",customer order,Geenrated,Toner Cartridge
+PO-2026-1009,D-1009,  S-003 ,8x Inkjet Printer (6500 each),Rseerved,Received,Inkjet Printer
+PO-2026-1048,D-1048,S-003,Wireless Mouse - 4 units,Restock,Generated,Wireless Mouse
+PO-2026-1049,D-1049,S-003,"UPS 650VA x2 @ P3,200",Reserved,Partially Received,UPS 650VA
+PO-2026-1032,D-1032,  S-003 ,UPS 650VA - 5 units,null,Partially Received,UP S650VA
+PO-2026-1014,D-1014,S-002,null,Restock,Received,Laptop 14in i5
+PO-2026-1020,D-1020,S-001,Toner Cartridge - 5 units,,Generated,Toner Cartridge
+PO-2026-1037,D-1037,S-001,4x Laptop 15in i7 (52000 each),Csutomer Order,Received,Laptop 15in i7
+PO-2026-1043,D-1043,S-002,7x Inkjet Printer (6500 each),Customer Order,Received,Inkjet Printer
+PO-2026-1031,D-1031,S-001,2X TONER CARTRIDGE (2300 EACH),Reserved,GENERATED,Toner Cartridge
+PO-2026-1017,D-1017,S-002,1 pcs Laptop 14in i5 @ 38000,Restock,null,Laptop 14in i5
+PO-2026-1038,D-1038,S-001,6x Laptop 14in i5 (38000 each),RESTOCK,  Generated ,Laptop 14in i5
+PO-2026-1028,D-1028,S-001,"UPS 650VA x10 @ P3,200",Restock,Generated,UPS 650VA
+PO-2026-1045,D-1045,S-001,two pcs Laptop 15in i7 @ 52000,Customer Order,generated,Laptop 15in i7
+PO-2026-1024,D-1024,S-001,,Reserved,Partially Received,Laptop 15in i7
+PO-2026-1018,D-1018,S-002,7 pcs UPS 650VA @ 3200,Customer Order,Received,UPS 650VA
+PO-2026-1042,D-1042,S-003,N/A,Restock,Generated,Laptop 14in i5
+PO-2026-1022,D-10022,S-001,3x Wireless Mouse (450 each),Customer Order,Generated,Wireless Mouse
+PO-2026-1013,D-1013,S-002,null,RESERVED,Generated,24in monitor
+PO-2026-1015,D-1015,S-003,-2 pcs Inkjet Printer @ 6500,,Genertaed,Inkjet Printer
+PO-2026-1019,D-1019,S-001,7 pcs Router AC1200 @ 2900,Customer Order,null,Router AC1200
+PO-2026-1004,D-10004,S-003,9 pcs Inkjet Printer @ 6500,reserved,Received,Inkjet Printer
+PO-2026-1041,D-1041,S-002,"24in Monitor x10 @ P7,800",Customer Order,Generated,24in Monitor
+PO-2026-1035,D-1035,S-001,8x 24in Monitor (7800 each),RESTOCK,Partially Received,24in monitor
+PO-2026-1039,D-1039,S-003,7x 24in Monitor (7800 each),Retsock,Received,  24in Monitor 
+PO-2026-1044,D-1044,S0-01,-2 pcs Inkjet Printer @ 6500,Restock,Partially Received,Inkjet Printer
+PO-2026-1006,D-1006,S0-02,"Toner Cartridge x-2 @ P2,300",Customer Order,null,Toner Cartridge
+PO-2026-1036,D-1036,S-002,null,Customer Order,Received,Router AC1200
+PO-2026-1002,D-1002,S-002,"24in Monitor x1 @ P7,800",CUSTOMER ORDER,Generated,
+PO-2026-1005,D-1005,S-002,5x Toner Cartridge (2300 each),Reserved,Generated,Toner Cartridge
+PO-2026-1001,D-1001,S-003,3 pcs 24in Monitor @ 7800,CUSTOMER ORDER,received,24in Monitor
+PO-2026-1025,D-1025,S-002,UPS 650VA - 0 units,Customer Order,Generated,UPS 650VA
+PO-2026-1047,D-1047,  S-001 ,8x Laptop 15in i7 (52000 each),Reserved,PARTIALLY RECEIVED,Laptop 15in i7
+PO-2026-1046,D-1046,,"UPS 650VA x1 @ P3,200",RESTOCK,Received,UPS 650VA
+PO-2026-1021,D-1021,S-001,"24in Monitor x7 @ P7,800",Restock,Received,24in Monitor
+PO-2026-1033,D-1033,S-003,9 pcs Toner Cartridge @ 2300,Reserved,Partially Received,Toner Cartridge
+PO-2026-1040,D-1040,  S-003 ,,Customer Order,Received,Laptop 14in i5
+PO-2026-1011,D-1011,S-003,1x Router AC1200 (2900 each),,,Router AC1200
+PO-2026-1034,D-1034,S-002,Inkjet Printer - 2 units,Reserved,GENERATED,Inkjet Prinetr
+PO-2026-1010,D-1010,N/A,2x UPS 650VA (3200 each),Reserved,Generated,UPS 650VA
+PO-2026-1012,D-1012,S-003,4 pcs Inkjet Printer @ 6500,Restock,Partially Received,Inkjet Printer
+PO-2026-1007,D-1007,s-003,3 pcs Router AC1200 @ 2900,Customer Order,Partially Received,router ac1200

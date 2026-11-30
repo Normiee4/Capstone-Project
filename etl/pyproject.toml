@@ -1,0 +1,22 @@
+[project]
+name = "bam-etl"
+version = "0.1.0"
+description = "Deal-to-Cash Business Activity Monitoring (BAM) ETL Pipeline"
+requires-python = ">=3.11"
+dependencies = [
+    "pandas>=2.2.0",
+    "pydantic>=2.7.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+bam-etl = "src.main:main"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-v"
