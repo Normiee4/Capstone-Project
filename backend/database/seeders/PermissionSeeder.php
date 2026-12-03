@@ -35,6 +35,12 @@ class PermissionSeeder extends Seeder
                 Action::RECORDS_UPDATE => 'all',
                 Action::RECORDS_ARCHIVE => 'all',
                 Action::RECORDS_APPROVE => 'all',
+                Action::TRACKING_VIEW => 'all',
+                Action::TRACKING_ACT => 'all',
+                Action::TRACKING_STAGE_APPROVE => 'all',
+                Action::TRACKING_APPROVE_PROCESS => 'all',
+                Action::TRACKING_IMPORT_RETRY => 'all',
+                Action::TRACKING_ASSIGN => 'all',
             ],
             'dept_head' => [
                 Action::USERS_VIEW => 'department',
@@ -49,6 +55,12 @@ class PermissionSeeder extends Seeder
                 Action::RECORDS_UPDATE => 'department',
                 Action::RECORDS_ARCHIVE => 'department',
                 Action::RECORDS_APPROVE => 'department',
+                Action::TRACKING_VIEW => 'all',
+                Action::TRACKING_ACT => 'all',
+                Action::TRACKING_STAGE_APPROVE => 'all',
+                Action::TRACKING_APPROVE_PROCESS => 'all',
+                Action::TRACKING_IMPORT_RETRY => 'all',
+                Action::TRACKING_ASSIGN => 'department',
             ],
             'employee' => [
                 Action::MONITORING_VIEW => 'department',
@@ -57,6 +69,9 @@ class PermissionSeeder extends Seeder
                 Action::RECORDS_UPDATE => 'own',
                 Action::RECORDS_ARCHIVE => 'own',
                 Action::RECORDS_APPROVE => 'own',
+                Action::TRACKING_VIEW => 'own',
+                Action::TRACKING_ACT => 'own',
+                Action::TRACKING_STAGE_APPROVE => 'own',
             ],
         ];
 

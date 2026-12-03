@@ -54,6 +54,19 @@ final class Action
 
     public const RECORDS_APPROVE = 'records.approve';
 
+    // Order Tracking
+    public const TRACKING_VIEW = 'tracking.view';
+
+    public const TRACKING_ACT = 'tracking.act';
+
+    public const TRACKING_STAGE_APPROVE = 'tracking.stage.approve';
+
+    public const TRACKING_APPROVE_PROCESS = 'tracking.approve_process';
+
+    public const TRACKING_IMPORT_RETRY = 'tracking.import.retry';
+
+    public const TRACKING_ASSIGN = 'tracking.assign';
+
     /**
      * @return list<string>
      */
@@ -80,6 +93,12 @@ final class Action
             self::RECORDS_UPDATE,
             self::RECORDS_ARCHIVE,
             self::RECORDS_APPROVE,
+            self::TRACKING_VIEW,
+            self::TRACKING_ACT,
+            self::TRACKING_STAGE_APPROVE,
+            self::TRACKING_APPROVE_PROCESS,
+            self::TRACKING_IMPORT_RETRY,
+            self::TRACKING_ASSIGN,
         ];
     }
 }
