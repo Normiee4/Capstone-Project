@@ -34,6 +34,13 @@
 - **Behavior and data rules are technology-neutral;** section 6 notes how they map onto Laravel.
 - `prototype/document.md` is outdated for this module; where it says Zentra must not write back to an external source system, **this spec overrides it**.
 
+### Confirmed by iFixz (answers received Dec 2026)
+
+- **Payment terms come in two lists:** supplier terms (used on POs) and client terms (used on deals and Accounting). Exact values are in Section 3 (lookup tables).
+- **A deal can have several POs.** Example: Deal #52837 carries four supplier PO numbers (`PO00022108`, `PO00022109`, `PO00022177`, `PO00022237`) in one Bitrix24 "Supplier PO Number" field, next to "PO Created Date" and "Supplier Name".
+- **A generated (approved) PO cannot be changed.** To change it, Purchasing issues a new PO (a "re-PO") that replaces it.
+- **Unit cost is what iFixz paid the supplier.** Sales gives the selling price, with the margin already included, and **the selling price is what goes on the invoice**.
+
 ---
 
 ## 2. User Stories
@@ -133,15 +140,17 @@ One row per deal and stage. This is the per-stage status.
 | Column | Type | Constraints / Default | Notes |
 | --- | --- | --- | --- |
 | `po_id` | `bigint` | PK | |
-| `po_number` | `string(100)` | unique | Generated in the old system today; who generates it in Zentra is open |
+| `po_number` | `string(100)` | unique | Generated in the old system today; who generates it in Zentra is open. Observed format: `PO` + 8 digits (e.g. `PO00022108`); do not hard-enforce it |
 | `deal_id` | `foreignId` | nullable, FK -> `deals.deal_id` | Required unless `source_type = restock` |
 | `supplier_id` / `supplier_name` | `string` | nullable | Required when buying |
 | `source_type` | `enum('customer_order','restock','reserved')` | | `reserved` = stock allocation |
-| `status` | `enum('draft','generated','partially_received','received')` | default `'draft'` | |
+| `status` | `enum('draft','generated','partially_received','received','superseded')` | default `'draft'` | A `generated` PO is locked: no edits. `superseded` = replaced by a re-PO |
+| `payment_term_id` | `foreignId` | nullable, FK -> `payment_terms` (type `supplier`) | Supplier terms, e.g. "30 DAYS PDC" |
+| `replaces_po_id` | `foreignId` | nullable, FK -> `purchase_orders.po_id` | Set on a re-PO; points to the PO it replaces |
 | `long_description` | `text` | nullable | |
 
-`purchase_order_items`: `po_item_id` (PK), `po_id` (FK), `deal_item_id` (FK, nullable for restock), `product_name`, `quantity` (> 0), `unit_cost` (`decimal`, required).
-Several POs per deal are allowed.
+`purchase_order_items`: `po_item_id` (PK), `po_id` (FK), `deal_item_id` (FK, nullable for restock), `product_name`, `quantity` (> 0), `unit_cost` (`decimal`, required; the **price paid to the supplier**, not the selling price).
+Several POs per deal are allowed (confirmed by iFixz).
 
 #### `receiving_reports`, `receiving_report_items`, `item_serials`
 | Column | Type | Constraints / Default | Notes |
@@ -199,7 +208,21 @@ An invoice may be missing for deliveries made with only a DR ("partial: has DR b
 Derived per deal (not stored as columns on `payments`): `paid_amount`, `unpaid_amount`, `latest_payment_date`.
 
 #### Lookup tables (fixed defaults now, admin editor later)
-`payment_modes`, `payment_terms`, `vat_types`, `withholding_rates`, each with `id`, `name`, `is_active`. Seed defaults from what iFixz uses today: cash/COD, check, bank transfer, terms (7 days, 30 days, ...). Exact values come from iFixz (see Open Items).
+`payment_modes`, `payment_terms`, `vat_types`, `withholding_rates`, each with `id`, `name`, `is_active`. `payment_terms` also has `type` (`supplier` or `client`) and `days` (nullable integer, used to compute due dates; `null` for COD and split terms).
+
+**Seed `payment_terms` (confirmed by iFixz):**
+
+| Supplier terms (`type = supplier`, used on POs) | Client terms (`type = client`, used on deals) |
+| --- | --- |
+| COD | CASH/COD |
+| 7 DAYS PDC | 7 DAYS TERMS |
+| 15 DAYS PDC | 15 DAYS TERMS |
+| 30 DAYS PDC | 30 DAYS TERMS |
+| 30 DAYS TERMS | 45 DAYS TERMS |
+| 50% CASH | 60 DAYS TERMS |
+| 50% - 30DAYS | |
+
+(PDC = post-dated check.) Still unconfirmed and seeded with sensible defaults only: `payment_modes` (cash, check, bank transfer), `vat_types` (inclusive, zero-rated, exempt) and `withholding_rates` (see Open Items).
 
 #### `stage_assignments`
 | Column | Type | Constraints / Default | Notes |
@@ -278,7 +301,10 @@ Each stage has **What happens** (behavior), **CoR checks** (run in order; stop a
 - OT-PU-04: Set a supplier if needed. iFixz issues POs even when stock exists, so a PO may exist without a purchase from a supplier.
 - OT-PU-05: A PO shows which deal it is for.
 - OT-PU-06: Preview, then generate the PO.
-- OT-PU-07: A deal may have **several POs** (for example items from different suppliers).
+- OT-PU-07: A deal may have **several POs** (for example items from different suppliers). Confirmed by iFixz (Deal #52837 has four).
+- OT-PU-08: A **generated PO is locked.** To change it, the employee creates a **re-PO**: a new PO copying the old one's items with `replaces_po_id` set. When the re-PO is generated, the old PO becomes `superseded`.
+- OT-PU-09: `unit_cost` on a PO item is the supplier buying price. It is never the price shown to the client.
+- OT-PU-10: A PO carries **supplier terms** (see the seeded supplier list); the deal carries **client terms**.
 
 **CoR (stops at first failure)**
 1. `DealApproved` - validated and approved in Accounting.
@@ -288,7 +314,8 @@ Each stage has **What happens** (behavior), **CoR checks** (run in order; stop a
 5. `DealLink` - required unless restock.
 6. `Supplier` - set when buying.
 7. `ItemPrice` - unit cost is set.
-8. `DuplicatePo` - item not already on a PO (handling of re-orders/cancellations is open).
+8. `DuplicatePo` - item not already on an **active** PO (a `superseded` PO does not count, so a re-PO is allowed).
+9. `PoLocked` - applies when editing: a `generated` PO cannot be changed (the employee must create a re-PO).
 
 **Class `PurchaseOrder`:** `poNumber`, `dealId`, `supplierId`, `items`, `sourceType`, `status`, `longDescription`. **Behaviors:** `addItem()`, `setSource()`, `preview()`, `generate()`. **Note:** "generate" must at least create the PO record and move the deal forward; document output is deferred.
 
@@ -327,6 +354,8 @@ Each stage has **What happens** (behavior), **CoR checks** (run in order; stop a
 - OT-IV-04: Generate the sales invoice (SI) from the deal.
 - OT-IV-05: **Partial:** a delivery can exist with a DR but no SI.
 - OT-IV-06: The employee assigned to the Invoicing stage invoices. (iFixz's current invoicer is JD; no separate role.)
+- OT-IV-07: The invoice uses the **selling price** from the deal (set by Sales, margin included), never the PO `unit_cost`.
+- OT-IV-08: Gross profit (default, not yet confirmed) = selling-price total minus PO `unit_cost` total.
 
 **CoR (stops at first failure)**
 1. `DealApproved` - approval still valid.
@@ -427,9 +456,10 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `POST` | `/deals/{deal}/accounting/approve` | `can:tracking.stage.approve` | | `200`; moves deal to Purchasing |
 | `POST` | `/deals/{deal}/accounting/return` | `can:tracking.stage.approve` | `reason` | `200`; status `returned` |
 | `POST` | `/deals/{deal}/purchase-orders` | `can:tracking.act` + stage guard | `source_type`, `supplier_name`, `items[]` | `201` draft PO, or `422` with failed check |
-| `POST` | `/purchase-orders/{po}/items` | `can:tracking.act` | `product_name`, `quantity`, `unit_cost` | `200` |
+| `POST` | `/purchase-orders/{po}/items` | `can:tracking.act` | `product_name`, `quantity`, `unit_cost` | `200`, or `422` (`PoLocked`) if the PO is already `generated` |
 | `GET` | `/purchase-orders/{po}/preview` | `can:tracking.view` | | `200` preview |
-| `POST` | `/purchase-orders/{po}/generate` | `can:tracking.act` | | `200`; PO `generated` |
+| `POST` | `/purchase-orders/{po}/generate` | `can:tracking.act` | | `200`; PO `generated` and locked. If it has `replaces_po_id`, the old PO becomes `superseded` |
+| `POST` | `/purchase-orders/{po}/re-po` | `can:tracking.act` + stage guard | | `201` new draft PO copying the items, with `replaces_po_id` set. `422` if the PO is not `generated` |
 | `GET` | `/purchase-orders/lookup/{po_number}` | `can:tracking.act` | | `200` PO with open items (RR autofill) |
 | `POST` | `/receiving-reports` | `can:tracking.act` + stage guard | `po_number`, `dr_number`, `items[]{po_item_id, quantity, serials[]}` | `201` RR (partial or complete), or `422` |
 | `POST` | `/deals/{deal}/invoice/preview` | `can:tracking.act` | | `200` computed gross, VAT, net, gross profit |
@@ -442,11 +472,12 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `GET` | `/dashboards/{stage}` | `can:tracking.view` | `stage` in `inventory`, `delivery`, `collection` | `200` stage figures (Inventory includes reservation figures) |
 | `GET` | `/import-failures` | `can:tracking.import.retry` | Query: `status` | `200` |
 | `POST` | `/import-failures/{failure}/retry` | `can:tracking.import.retry` | | `200` (re-runs Lead CRM checks) or `422` (fails again, notify) |
-| `GET` | `/lookups/{type}` | `can:tracking.view` | `type` in `payment-modes`, `payment-terms`, `vat-types`, `withholding-rates` | `200` |
+| `GET` | `/lookups/{type}` | `can:tracking.view` | `type` in `payment-modes`, `payment-terms`, `vat-types`, `withholding-rates`. For `payment-terms`, query `kind=supplier` or `kind=client` | `200` |
 
 ### Bitrix24 integration contract
 - **Inbound:** automatic. When a deal reaches "Deal won" (sanitized comparison), Zentra imports it and runs the Lead CRM checks. Edits made in Bitrix24 directly are reflected in Zentra (expected during parallel testing) and logged as `bitrix.inbound_change`.
 - **Outbound (write-back):** stage status, fields and files are written to Bitrix24. Each write-back is logged as `bitrix.write_back`; a failed write-back does not roll back the Zentra change and must be retried.
+- **PO write-back:** generated POs are written to the Bitrix24 fields iFixz already uses: "Supplier PO Number" (holds several values), "PO Created Date" and "Supplier Name". The "TPC Amount" field is empty on Deal #52837 and its meaning is unconfirmed, so it is not written until iFixz explains it. Stage changes also appear in the Bitrix24 deal timeline today ("Stage changed: Purchasing -> Inventory"); write-back should keep the stage in step.
 - **Conflicts:** Zentra's computed totals win. The trigger mechanism (webhook or polling) is an implementation choice (Open Items).
 
 ---
@@ -510,7 +541,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-06 | A deal with VAT type, 2307 rate and government flag set | Accounting computes | Totals are computed by the system, and totals differing from Bitrix24 are kept as Zentra's |
 | AC-07 | Validation done, not approved | Purchasing tries to create a PO | `422`, chain stops at `DealApproved` |
 | AC-08 | A deal approved | Approve is called | Accounting `done`, Purchasing `in_progress`, event `review.approved` with `approved_by` |
-| AC-09 | A deal with items from two suppliers | Two POs are created | Both POs are linked to the deal; a PO for the same item twice stops at `DuplicatePo` |
+| AC-09 | A deal with items from two suppliers | Two POs are created | Both POs are linked to the deal; the same item on a second active PO stops at `DuplicatePo` |
 | AC-10 | A PO with 10 units | An RR receives 4 units | RR is `partial`, Inventory `partial`, PO `partially_received`; receiving more than the open 6 stops at `Quantity` |
 | AC-11 | A serialized item | Same serial recorded twice | Second stops at `SerialUnique` |
 | AC-12 | Inventory partially received | Invoice employee issues an invoice | Allowed only for items covered by an RR or reserved (`ItemsReceived`) |
@@ -522,6 +553,10 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-18 | A user not assigned to Purchasing | Calls a Purchasing action | `403`; the same user can still `GET` the deal |
 | AC-19 | A Sales employee | Lists deals | Only deals where they are `sales_owner_user_id`, and every action endpoint returns `403` |
 | AC-20 | Any stage action | Completed | A `stage_events` row exists and cannot be updated or deleted |
+| AC-21 | A `generated` PO | Someone adds or edits an item on it | `422` `PoLocked`; the PO is unchanged |
+| AC-22 | A `generated` PO | `re-PO` is called and the new PO is generated | The new PO has `replaces_po_id`, the old PO becomes `superseded`, and the same items no longer trigger `DuplicatePo` |
+| AC-23 | An invoice for a deal whose PO `unit_cost` is 8,000 and selling price is 10,000 | Invoice previews | The invoice uses 10,000; gross profit is 2,000 |
+| AC-24 | The seeded lookups | `GET /lookups/payment-terms?kind=supplier` and `kind=client` | Each returns only its own list (7 supplier terms, 6 client terms) |
 
 ### Existing Test Suites to extend
 - `tests/Feature/IAM/UserAuthorizationTest.php` (new `tracking.*` actions)
@@ -546,7 +581,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 
 ## 9. Open Items
 
-Not blockers. Dev builds against the **default** shown. The full question list for iFixz (split by stage and by employee/head) is kept separately.
+Not blockers. Dev builds against the **default** shown. The full question list for iFixz (split by stage and by employee/head) is kept separately. Items marked **Resolved** were answered by iFixz in Dec 2026; items marked **Waiting** have been asked and not yet answered.
 
 | # | Item | Default for dev | Who decides |
 | --- | --- | --- | --- |
@@ -557,14 +592,15 @@ Not blockers. Dev builds against the **default** shown. The full question list f
 | 5 | Malformed or missing deal title (not `Deal # n`) and duplicate titles | Reject at `RequiredFields` / `DuplicateDeal` | iFixz |
 | 6 | Which Bitrix24 field holds the client's unpaid balance | Warn from Zentra data only until confirmed | iFixz (friend) |
 | 7 | `returnDeal()`: returns to Sales or to Accounting, reason required | Return to Accounting with a required reason | iFixz |
-| 8 | Adding items after approval: re-validation/approval, new PO vs edit | New PO for new items; no re-approval of the whole deal until confirmed | iFixz |
-| 9 | PO number format and who generates it (old system today) | Accept a typed PO number; unique per PO | iFixz / Lead dev |
-| 10 | Restock POs (no deal) in Order Tracking | Allowed with `source_type = restock`; not shown in deal views | iFixz |
-| 11 | Unit cost: buying cost vs selling price, and which one the invoice and gross profit use | `unit_cost` on PO; invoice uses the deal's selling price | iFixz |
-| 12 | What "generate PO" outputs; PO duplicates, edits and cancellation after generation | Record only, moves the deal forward | Team |
+| 8 | Adding items after approval: re-validation/approval of the deal | New PO for new items (**PO side resolved**: generated POs are locked, changes are re-POs); no re-approval of the whole deal until confirmed | iFixz |
+| 9 | Who generates the PO number (old system today). Observed format is `PO` + 8 digits | Accept a typed PO number; unique per PO; do not hard-enforce the pattern | iFixz / Lead dev |
+| 10 | **Waiting:** Restock POs (no deal) in Order Tracking, and why stock-allocation POs are issued when stock exists | Allowed with `source_type = restock` / `reserved`; not shown in deal views | iFixz |
+| 11 | **Resolved:** `unit_cost` is the supplier buying price; the invoice uses the selling price from Sales (margin included). The gross profit formula itself was not stated | Gross profit = selling-price total minus `unit_cost` total | Team |
+| 12 | What "generate PO" outputs; PO cancellation (not only re-PO); re-PO of a PO that already has receipts | "Generate" records the PO and moves the deal forward. **Edits after generation resolved** (locked, re-PO). Cancellation and re-PO with receipts: block the re-PO until iFixz answers | Team / iFixz |
 | 13 | Does Delivery need an SI, or is a DR enough | Require SI; allow DR-only only after iFixz confirms | iFixz |
 | 14 | Walk-in handling in Delivery | Not implemented | iFixz |
-| 15 | Exact lookup values: payment modes, terms, 2307 rates, government withholding | Seed the values currently used (cash/COD, check, terms 7 days, 30 days) | iFixz |
+| 15 | **Partly resolved:** payment terms lists are confirmed and seeded. Still open: payment modes, VAT types, 2307 rates, government withholding | Seed cash/COD, check, bank transfer; VAT inclusive, zero-rated, exempt; rates entered by an admin later | iFixz |
 | 16 | Bitrix24 trigger mechanism (webhook or polling) and retry interval/limit | Polling plus manual retry; one retry at a time | Lead dev |
 | 17 | Python ETL vs Laravel for the ETL | No dependency from Order Tracking | Lead dev |
-| 18 | The "PO #" on Bitrix24 cards may be the client's PO, not iFixz's | Store as client reference only | iFixz |
+| 18 | Supplier POs live in the "Supplier PO Number" field (several values per deal). The separate "PO #" on the deal card is still unconfirmed and likely the client's PO | Treat the card "PO #" as a client reference only; write supplier POs to "Supplier PO Number" | iFixz |
+| 19 | Is the rule one PO per supplier, or one PO per group of items? iFixz pointed to Deal #52837 (four PO numbers) rather than stating a rule | Allow several POs per deal and enforce no rule beyond `DuplicatePo` | iFixz |
