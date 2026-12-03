@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\ScopeResolvable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -86,6 +87,28 @@ class User extends Authenticatable
 
         if ($grant->scope === 'all' || $target === null) {
             return true;
+        }
+
+        if ($action === \App\Support\Action::TRACKING_ASSIGN && $target instanceof self) {
+            $targetRole = $target->role;
+            if ($targetRole === null || $targetRole->role_name !== 'employee') {
+                return false;
+            }
+
+            if ($grant->scope === 'department') {
+                return $this->department_id !== null
+                    && $this->department_id === $target->department_id;
+            }
+
+            if ($grant->scope === 'own') {
+                return (int) $this->getKey() === (int) $target->getKey();
+            }
+
+            return false;
+        }
+
+        if ($target instanceof ScopeResolvable) {
+            return $target->resolveScope($this, $action, $grant->scope);
         }
 
         if ($grant->scope === 'own') {
