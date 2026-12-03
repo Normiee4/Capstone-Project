@@ -1,8 +1,18 @@
 # Auth, Roles & Permissions Specification
 
 - **Status:** `Implemented` (the Order Tracking extension in Section 4A is `Draft`: spec updated, not yet implemented)
+- **Version:** `v1.2` (modified: Order Tracking access added; see Revision History)
 - **Module / Domain:** `IAM` (`Auth`, `Roles`, `Permissions`, `Users`)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
+
+---
+
+## Revision History
+
+| Version | Change | Sections |
+| --- | --- | --- |
+| v1.2 | **Modified.** Added the Order Tracking extension: six `tracking.*` actions, seeded permission rows, scope resolution for deals and stages (Section 4A), stage assignment management (`tracking.assign`), user story 8 and acceptance tests AU-01 to AU-12. | 2, 3, 4, 4A, 5, 6, 7, 8 |
+| v1.1 | Previous version (implemented): authentication, token refresh, password reset, role-based permissions and user management. | all |
 
 ---
 
