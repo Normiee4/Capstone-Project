@@ -228,7 +228,7 @@ Derived per deal (not stored as columns on `payments`): `paid_amount`, `unpaid_a
 | Column | Type | Constraints / Default | Notes |
 | --- | --- | --- | --- |
 | `id` | `bigint` | PK | |
-| `user_id` | `foreignId` | FK -> `users.id` | |
+| `user_id` | `foreignId` | FK -> `users.id`, cascade on delete | |
 | `stage` | `enum(...)` | unique with `user_id` | Employee may act on this stage |
 
 ### Relationships
@@ -421,25 +421,25 @@ Each stage has **What happens** (behavior), **CoR checks** (run in order; stop a
 ### Actors
 Super Admin, Department Head and Department Employee (the three platform roles). Sir Don and Sir Kai are **Super Admin and Department Head at the same time**. Both may have separate logins with the same role; the system records who validated and who approved. Sales employees get a Zentra login to view progress.
 
-### Proposed actions (new; depend on a change to Auth, see Guardrails)
+### Actions (defined in `Auth/SPEC.md`, Sections 4 and 4A)
 
 | Role | Action | Scope | Notes |
 | --- | --- | --- | --- |
-| `super_admin` | `tracking.view`, `tracking.act`, `tracking.approve_process`, `tracking.import.retry` | `all` | Includes Sir Don / Sir Kai when they act as heads |
-| `dept_head` | `tracking.view` | `all` | All department heads see tracking of all stages |
-| `dept_head` | `tracking.approve_process`, `tracking.import.retry` | `all` | Approves the whole process (records passed through the stages) |
-| `dept_head` | `tracking.act`, `tracking.stage.approve` | `all stages` | Per-user module and permission limits are set by the dept head (Open Items) |
-| `employee` (stage staff) | `tracking.view` | `department` | View deals in other stages read-only |
-| `employee` (stage staff) | `tracking.act`, `tracking.stage.approve` | `own` (assigned stage) | Act and approve **only** their assigned stage's responsibility |
-| `employee` (Sales) | `tracking.view` | `own` | Only deals where `sales_owner_user_id` is the user; progress view only |
+| `super_admin` | `tracking.view`, `tracking.act`, `tracking.stage.approve`, `tracking.approve_process`, `tracking.import.retry`, `tracking.assign` | `all` | Includes Sir Don / Sir Kai when they act as heads |
+| `dept_head` | `tracking.view`, `tracking.act`, `tracking.stage.approve`, `tracking.approve_process`, `tracking.import.retry` | `all` | All stages; approves the whole process |
+| `dept_head` | `tracking.assign` | `department` | Assigns stages to `employee` users in their own department |
+| `employee` | `tracking.view` | `own` | Sales: only deals where `sales_owner_user_id` is the user. Anyone with at least one stage assignment views every deal, read-only |
+| `employee` | `tracking.act`, `tracking.stage.approve` | `own` | Only the stage(s) the employee is assigned to in `stage_assignments` |
+
+`Deal` and `DealStage` implement the `ScopeResolvable` contract from the Auth spec. Sales employees are ordinary `employee` users with no stage assignment.
 
 ### Guardrails
 - **Stage guard:** an action on stage S is allowed only if the user has `tracking.act` for S (a row in `stage_assignments`, or a head/admin role) **and** the deal's stage S is `in_progress` or `partial`. Otherwise `403`.
 - **Prior-stage guard:** a stage can start only when the previous stage is `done` (or `partial` where the diagram allows partial flow, e.g. Inventory -> Invoice by DR). Otherwise `422` with the failing check.
 - **Read-only guard:** a user can view other stages' deals but never act on them.
-- **Sales guard:** Sales employees see only their own won deals and never any action endpoint.
+- **Sales guard:** Sales employees (employees with no stage assignment) see only their own won deals and never pass an action check.
 - **Approval guard:** Accounting `validate` and `approve` are separate calls; both are recorded with the user id. Whether the same user may do both is open.
-- **Auth conflict to resolve with the lead dev:** the seeded matrix in `Auth/SPEC.md` gives `dept_head` no `records.*` actions and only `employee` has `records.approve` (own scope). The "employee assigned to a stage" concept and per-user module permissions do not exist yet. This spec adds the `tracking.*` actions and `stage_assignments`; Auth must be updated first (`Auth/SPEC.md` rule: change the spec, then tests, then code).
+- **Auth dependency (drafted):** `Auth/SPEC.md` Section 4A defines the `tracking.*` actions, the seeded matrix and how `own` scope is resolved for deals and stages. `stage_assignments` stays owned by this module. A route middleware check without a bound model passes any granted scope, so controllers must re-check with the `Deal` or `DealStage` as the target before acting.
 
 ---
 
@@ -473,6 +473,11 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `GET` | `/import-failures` | `can:tracking.import.retry` | Query: `status` | `200` |
 | `POST` | `/import-failures/{failure}/retry` | `can:tracking.import.retry` | | `200` (re-runs Lead CRM checks) or `422` (fails again, notify) |
 | `GET` | `/lookups/{type}` | `can:tracking.view` | `type` in `payment-modes`, `payment-terms`, `vat-types`, `withholding-rates`. For `payment-terms`, query `kind=supplier` or `kind=client` | `200` |
+| `GET` | `/my-stages` | `can:tracking.view` | | `200` the stages assigned to the current user (the UI uses it to show or hide action buttons) |
+| `GET` | `/stage-assignments` | `can:tracking.assign` | Query: `stage`, `user_id` | `200` assignments the actor may manage (department-limited for `dept_head`) |
+| `PUT` | `/users/{user}/stage-assignments` | `can:tracking.assign,user` | `stages[]` (values from the `stage` enum) | `200` replaces the user's assigned stages; `422` if the user is not an `employee`; audited as `tracking.assignment.updated` |
+
+**Authorization note:** route middleware without a bound model (for example `can:tracking.act`) returns `true` for any granted scope. PO, RR, invoice, delivery and payment routes must resolve the deal's `DealStage` and call `$user->hasAction($action, $dealStage)` before acting. List endpoints filter their query by the same rules (see `Auth/SPEC.md`, Section 4A).
 
 ### Bitrix24 integration contract
 - **Inbound:** automatic. When a deal reaches "Deal won" (sanitized comparison), Zentra imports it and runs the Lead CRM checks. Edits made in Bitrix24 directly are reflected in Zentra (expected during parallel testing) and logged as `bitrix.inbound_change`.
@@ -494,7 +499,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
    - `StageStatusService` (per-stage status and derived overall status).
    - `TrackingEventService` (append-only `stage_events`; extends or reuses `AuditService`).
    - `BitrixSyncService` (inbound import and write-back), notifications for failed imports.
-3. **Middleware & Authorization:** `tracking.*` actions in `App\Support\Action`, gates, policies, stage guard and prior-stage guard.
+3. **Middleware & Authorization:** `tracking.*` actions in `App\Support\Action`, gates, policies, stage guard and prior-stage guard. `Deal` and `DealStage` implement the `ScopeResolvable` contract (`Auth/SPEC.md`, Section 4A). Stage assignment endpoints live in this module.
 4. **Client / HTTP Layer:** FormRequests, API Resources, controllers, routes, per Section 5. Dashboards last.
 
 **Laravel mapping notes**
@@ -557,6 +562,9 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-22 | A `generated` PO | `re-PO` is called and the new PO is generated | The new PO has `replaces_po_id`, the old PO becomes `superseded`, and the same items no longer trigger `DuplicatePo` |
 | AC-23 | An invoice for a deal whose PO `unit_cost` is 8,000 and selling price is 10,000 | Invoice previews | The invoice uses 10,000; gross profit is 2,000 |
 | AC-24 | The seeded lookups | `GET /lookups/payment-terms?kind=supplier` and `kind=client` | Each returns only its own list (7 supplier terms, 6 client terms) |
+| AC-25 | A `dept_head` and an `employee` in the same department | `PUT /users/{user}/stage-assignments` with `["purchasing"]` | `200`; the employee can now act on Purchasing and cannot act on Accounting |
+| AC-26 | A Sales `employee` who then receives one stage assignment | Lists deals | Now sees every deal, read-only; action endpoints for other stages still return `403` |
+| AC-27 | An `employee` | Calls `PUT /users/{user}/stage-assignments` | `403` |
 
 ### Existing Test Suites to extend
 - `tests/Feature/IAM/UserAuthorizationTest.php` (new `tracking.*` actions)
@@ -586,7 +594,7 @@ Not blockers. Dev builds against the **default** shown. The full question list f
 | # | Item | Default for dev | Who decides |
 | --- | --- | --- | --- |
 | 1 | Official module name (replacing "BAM") | `Order Tracking` | Team |
-| 2 | Per-user module/permission limits by dept head and `stage_assignments` need an Auth change | Build `stage_assignments` as in Section 3; sync with `Auth/SPEC.md` | Lead dev |
+| 2 | **Drafted:** Auth changes (`tracking.*`, scope resolution, `tracking.assign`) are in `Auth/SPEC.md` Section 4A and need lead dev approval. Still open: per-user module limits beyond stage assignments | `stage_assignments` as in Section 3 | Lead dev |
 | 3 | Separate logins for Sir Don and Sir Kai with the same role; can one person validate and approve | Allow it, but record both fields | Lead dev / iFixz |
 | 4 | How Zentra knows the Sales employee who won the deal (Bitrix24 assigned person matched to a Zentra user) | Match by `sales_owner_user_id` set at import; unmatched = no Sales visibility | Lead dev |
 | 5 | Malformed or missing deal title (not `Deal # n`) and duplicate titles | Reject at `RequiredFields` / `DuplicateDeal` | iFixz |

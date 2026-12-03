@@ -1,6 +1,6 @@
 # Auth, Roles & Permissions Specification
 
-- **Status:** `Implemented`
+- **Status:** `Implemented` (the Order Tracking extension in Section 4A is `Draft`: spec updated, not yet implemented)
 - **Module / Domain:** `IAM` (`Auth`, `Roles`, `Permissions`, `Users`)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -23,6 +23,7 @@
 5. **Password Reset:** As a user who forgot their password, I want to request a password reset (notifying `super_admin`s) and reset my password using a valid reset token, revoking all existing API tokens.
 6. **User & Access Governance:** As a `super_admin`, I want full CRUD and password-reset link dispatch over users across all departments, while preventing self-deletion and deletion of the last `super_admin`.
 7. **Department-Scoped Management:** As a `dept_head`, I want to view, invite/create, update, and enable/disable `employee` accounts within my own department only, without changing their role or department.
+8. **Order Tracking Access (Draft):** As a `super_admin` or `dept_head`, I want to assign `employee` users to Order Tracking stages so that each employee acts only on the stage they are responsible for. As an `employee`, I want to act on my assigned stage(s) and view the other stages read-only. As a Sales `employee` (no stage assignment), I want to see only the deals I won.
 
 ---
 
@@ -73,6 +74,9 @@
 - `Role` hasMany `Permission` (`role_id`) and `User` (`role_id`).
 - `Department` hasMany `User` (`department_id`).
 
+### Cross-module reference (Draft)
+- **`stage_assignments`** (`user_id`, `stage`; unique together) is **owned by Order Tracking** and defined in `OrderTracking/SPEC.md`, Section 3. IAM does not store it. IAM only defines the `tracking.*` actions and how their scopes are resolved (Section 4A). Deleting a user cascades to their assignments.
+
 ---
 
 ## 4. Roles, Permissions & Authorization
@@ -81,6 +85,7 @@
 - **User & Access Governance:** `users.view`, `users.invite`, `users.create`, `users.update`, `users.reset_password`, `users.disable`, `users.archive`, `users.delete`, `roles.assign`, `permissions.manage`, `audit.view`
 - **Workspace Operations:** `modules.manage`, `pipeline.run`, `backups.manage`, `monitoring.view`
 - **Business Records:** `records.view`, `records.create`, `records.update`, `records.archive`, `records.approve`
+- **Order Tracking (Draft):** `tracking.view`, `tracking.act`, `tracking.stage.approve`, `tracking.approve_process`, `tracking.import.retry`, `tracking.assign`
 
 ### Seeded Role-Permission Matrix (`RoleSeeder` & `PermissionSeeder`)
 
@@ -91,6 +96,12 @@
 | `dept_head` | `modules.manage`, `pipeline.run`, `backups.manage`, `monitoring.view` | `all` |
 | `employee` | `monitoring.view` | `department` |
 | `employee` | `records.view`, `records.create`, `records.update`, `records.archive`, `records.approve` | `own` |
+| `super_admin` | `tracking.view`, `tracking.act`, `tracking.stage.approve`, `tracking.approve_process`, `tracking.import.retry`, `tracking.assign` | `all` |
+| `dept_head` | `tracking.view`, `tracking.act`, `tracking.stage.approve`, `tracking.approve_process`, `tracking.import.retry` | `all` |
+| `dept_head` | `tracking.assign` | `department` |
+| `employee` | `tracking.view`, `tracking.act`, `tracking.stage.approve` | `own` |
+
+The last four rows are the Order Tracking additions (Draft). Sales employees are ordinary `employee` users with no stage assignment; the `own` rules in Section 4A are what limit them.
 
 ### Gate & Scope Resolution (`AppServiceProvider` & `User::hasAction()`)
 1. Every constant in `Action::all()` is registered as a Laravel `Gate` accepting `(User $user, ?Model $target = null)`.
@@ -100,6 +111,26 @@
    - If `scope === 'all'` or `$target === null`, returns `true`.
    - If `scope === 'own'`, returns `(int) $this->getKey() === (int) $target->getKey()`.
    - Otherwise (`scope === 'department'`), returns `$this->department_id !== null && $this->department_id === $target->department_id`.
+
+### 4A. Scope Resolution for Order Tracking Actions (Draft)
+
+**Why this section exists.** The default `own` rule compares the user's key with the target's key. That is correct for `User` targets but wrong for a `Deal` (a deal's id is unrelated to a user's id). The default `department` rule needs a `department_id` on the target, which deals do not have. So `tracking.*` actions need their own resolution.
+
+**Contract.** Introduce an interface (name proposed: `App\Support\ScopeResolvable`) with `resolveScope(User $user, string $action, string $scope): bool`. In `User::hasAction()`, after the grant lookup and the `all` / `$target === null` checks, **if `$target` implements the contract, return `$target->resolveScope(...)`**; otherwise the existing rules apply unchanged.
+
+**Targets and rules** (the implementing models are defined in `OrderTracking/SPEC.md`):
+
+| Action | Target | `all` | `own` |
+| --- | --- | --- | --- |
+| `tracking.view` | `Deal` | `true` | `true` if `deals.sales_owner_user_id` equals the user's id, **or** the user has at least one `stage_assignments` row (stage staff view every deal, read-only) |
+| `tracking.act`, `tracking.stage.approve` | `DealStage` | `true` | `true` only if the user has a `stage_assignments` row for that `DealStage`'s `stage` |
+| `tracking.approve_process`, `tracking.import.retry` | none or `Deal` | `true` | `false` (never granted with `own`) |
+| `tracking.assign` | `User` (the employee being assigned) | `true` | default rules apply: `department` = same `department_id`; the target must have the `employee` role |
+
+- **Fail closed:** for the `tracking.*` actions, any other scope (including `department` on `tracking.view`, `tracking.act` and `tracking.stage.approve`) returns `false`.
+- **Null target:** `hasAction('tracking.act')` with no target returns `true` for any granted scope (existing rule). Route middleware such as `can:tracking.act` is therefore **not enough**. Controllers MUST resolve the `DealStage` (or `Deal`) and re-check with it as the target before acting. List endpoints (`GET /deals`) must filter the query by the same rules instead of authorizing each row.
+- **Heads and admins** (`all`) do not need stage assignments.
+- **Assigning stages:** only `tracking.assign` may create or remove `stage_assignments`. A `dept_head` can assign only `employee` users in their own department; `super_admin` can assign any `employee`. Every change is audited as `tracking.assignment.updated`.
 
 ### Middleware & Controller Guardrails
 - **`EnsureUserIsActive` (`user.active`):** Rejects unauthenticated or non-`active` users with `403` (`"Account is not active."`).
@@ -115,6 +146,8 @@
 ---
 
 ## 5. API Endpoints & Contracts
+
+> **Order Tracking endpoints** (including stage assignment management) are defined in `OrderTracking/SPEC.md`, Section 5. They use the `tracking.*` actions above. `GET /api/v1/auth/me` already returns the user's `actions`, so the new actions appear there with no change.
 
 ### Public / Rate-Limited Auth Endpoints (`/api/v1`, `throttle:login`)
 
@@ -142,9 +175,9 @@
 
 ## 6. Implementation Plan (Reference Architecture)
 
-1. **Data Layer:** Migrations (`departments`, `roles`, `users`, `permissions`, `personal_access_tokens`), Eloquent models (`User`, `Role`, `Permission`, `Department`), factories, `RoleSeeder`, `PermissionSeeder`.
+1. **Data Layer:** Migrations (`departments`, `roles`, `users`, `permissions`, `personal_access_tokens`), Eloquent models (`User`, `Role`, `Permission`, `Department`), factories, `RoleSeeder`, `PermissionSeeder`. *(Draft addition: `PermissionSeeder` gains the `tracking.*` rows from Section 4.)*
 2. **Application Layer:** `AuthService`, `PasswordResetService`, `UserService`, `AuditService`, `PasswordResetRequested` notification.
-3. **Middleware & Authorization:** `Action` catalog, `AppServiceProvider` gate definitions & rate limiters, `EnsureUserIsActive` middleware, `UserController` guardrails.
+3. **Middleware & Authorization:** `Action` catalog, `AppServiceProvider` gate definitions & rate limiters, `EnsureUserIsActive` middleware, `UserController` guardrails. *(Draft addition: `tracking.*` constants in `Action`, the `ScopeResolvable` contract, and its delegation step in `User::hasAction()`.)*
 4. **Client / HTTP Layer:** `AuthController`, `PasswordResetController`, `UserController`, FormRequests (`LoginRequest`, `RefreshTokenRequest`, `RequestPasswordResetRequest`, `ResetPasswordRequest`, `StoreUserRequest`, `UpdateUserRequest`), `UserResource`, `routes/api.php`.
 
 ---
@@ -154,6 +187,8 @@
 - Keep token separation strict: `access-token` (`['*']`, 15 min) vs `refresh-token` (`['issue-access-token']`, 30 days) checked by both token name and ability.
 - All security-sensitive events (`login.*`, `logout`, `token.refreshed`, `password.reset.*`, `user.*`) must be recorded via `AuditService`.
 - Any future changes to auth, roles, or permissions must update this `SPEC.md` first, add/update tests, and then implement.
+- Stage assignment changes (`tracking.assignment.updated`) must be recorded via `AuditService`.
+- Authorization fails closed: an unknown action or a scope that a rule does not define returns `false`.
 
 ---
 
@@ -165,6 +200,25 @@
 - `tests/Feature/Auth/RefreshTokenTest.php`
 - `tests/Feature/Auth/PasswordResetTest.php`
 - `tests/Feature/IAM/UserAuthorizationTest.php`
+
+### Order Tracking Extension (Draft): Acceptance Criteria
+
+| ID | Given | When | Then |
+| --- | --- | --- | --- |
+| AU-01 | The seeded database | Permissions are read | `tracking.*` rows match the Section 4 matrix for each role |
+| AU-02 | An `employee` whose user id equals a deal's id but who does not own it | `hasAction('tracking.view', $deal)` | `false` (resolved by the contract, not by comparing keys) |
+| AU-03 | A Sales `employee` with no stage assignments | Views a deal they own, then another deal | `true`, then `false` |
+| AU-04 | The same user | `hasAction('tracking.act', $dealStage)` | `false` (no assignment) |
+| AU-05 | An `employee` assigned to Purchasing | Acts on the Purchasing `DealStage`, then the Inventory one | `true`, then `false` |
+| AU-06 | The same employee | Views any deal | `true` (stage staff view all deals read-only) |
+| AU-07 | A `dept_head` and a `super_admin` | Call `tracking.view`, `tracking.act` and `tracking.approve_process` on any deal or stage | `true` |
+| AU-08 | A `dept_head` | `tracking.assign` on an `employee` in the same department, in another department, and on a non-`employee` | `true`, `false`, `false` |
+| AU-09 | An `employee` | Calls `tracking.assign`, `tracking.approve_process` or `tracking.import.retry` | `false` (not granted) |
+| AU-10 | Any `tracking.*` action | `hasAction($action)` with a null target | `true` if granted (documents why controllers re-check with a target) |
+| AU-11 | A `tracking.*` grant with an undefined scope (for example `department` on `tracking.act`) | Resolved | `false` (fail closed) |
+| AU-12 | A stage assignment is created or removed | The change completes | An `AuditService` entry `tracking.assignment.updated` exists |
+
+Extend `tests/Feature/IAM/UserAuthorizationTest.php` with these cases (or add `tests/Feature/IAM/TrackingScopeTest.php`).
 
 ### Verification Command
 ```sh
