@@ -1,10 +1,19 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
+- **Version:** `v1.1` (modified: RequiredFields wording; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
 > **Reading guide.** Sections 1-8 follow `backend/spec/TEMPLATE.md`. Section 3A (**Stage Specifications**) is an addition to the template: one block per stage, taken from the team's Deal-to-Cash diagram. Every item in the diagram is a **requirement**, not a note. Items not yet answered by iFixz are in Section 9 (**Open Items**) with a default for dev to build against.
+
+---
+
+## Revision History
+
+| Version | Change | Sections |
+| --- | --- | --- |
+| v1.1 | **Modified (2026-12-03).** Wording fix: 'order number' renamed to 'deal number' in RequiredFields (OT-LC) to match deal_number / Bitrix24 title; `Deal.orderNumber` renamed to `Deal.dealNumber` | 3A |
 
 ---
 
@@ -256,13 +265,13 @@ Each stage has **What happens** (behavior), **CoR checks** (run in order; stop a
 - OT-LC-05: Import is **automatic** when the deal reaches the Bitrix24 stage **"Deal won"**. The stage name is compared after sanitizing (see Rules).
 
 **CoR (stops at first failure)**
-1. `RequiredFields` - order number, client reference and items present.
+1. `RequiredFields` - deal number, client reference and items present.
 2. `DuplicateDeal` - the deal is not already imported.
 3. `DealStage` - the deal reached the agreed CRM stage ("Deal won").
 4. `ClientRecord` - the client exists **in Bitrix24** (Zentra keeps only the reference; it does not create clients).
 5. `ItemLines` - quantity and price are above zero.
 
-**Class `Deal`:** `dealId`, `orderNumber`, `clientId`, `items`, `status`. **Behaviors:** `receive()`, `validate()`, `reject()`.
+**Class `Deal`:** `dealId`, `dealNumber`, `clientId`, `items`, `status`. **Behaviors:** `receive()`, `validate()`, `reject()`.
 
 **Rejection handling:**
 - A deal that fails a check is stored in `import_failures` with `status = needs_fixing`.
