@@ -3,6 +3,8 @@
 namespace App\Providers;
 
 use App\Models\User;
+use App\Modules\OrderTracking\Services\DealSource;
+use App\Modules\OrderTracking\Services\DisconnectedDealSource;
 use App\Support\Action;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
@@ -18,7 +20,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(DealSource::class, DisconnectedDealSource::class);
     }
 
     /**

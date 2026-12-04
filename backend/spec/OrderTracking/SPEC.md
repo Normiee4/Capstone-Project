@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v1.2` (modified: optional Technical stage, authorization, event handling and security; see Revision History)
+- **Version:** `v1.3` (modified: deal import contract, stage initialization, failure history and retry source; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -13,6 +13,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v1.3 | **Modified (2026-12-04).** Clarified import-time stage statuses and canonical Lead CRM payload; allowed unattached `check.failed` history only for failed imports; documented retry source availability, repeated failure updates, and pending Bitrix24 client verification. | 3, 3A, 5, 6, 7, 8 |
 | v1.2 | **Modified (2026-12-04).** Added the optional Technical stage, Invoicing display name, Technical data and status rules, deal/stage authorization, transactional append-only history, after-commit Laravel events, proposed technician assignments, security rules, and acceptance criteria. | 1, 2, 3, 3A, 4, 5, 6, 7, 8, 9 |
 | v1.1 | **Modified (2026-12-03).** Wording fix: 'order number' renamed to 'deal number' in RequiredFields (OT-LC) to match deal_number / Bitrix24 title; `Deal.orderNumber` renamed to `Deal.dealNumber` | 3A |
 
@@ -111,11 +112,13 @@ One row per deal and stage. This is the per-stage status.
 
 Technical duration is derived from the Technical `deal_stages.started_at` and `completed_at` timestamps (`completed_at - started_at`), where `started_at` is set when the stage becomes `in_progress` and `completed_at` when it becomes `done`. No duration column is added.
 
+On successful import, `lead_crm` is `done`, `accounting` is `in_progress`, and every other stage—including `technical`—is `not_started`. The Accounting `started_at` and Lead CRM `completed_at` timestamps are set at import.
+
 #### `stage_events` (append-only history)
 | Column | Type | Constraints / Default | Notes |
 | --- | --- | --- | --- |
 | `event_id` | `bigint` | PK | No updates or deletes; each action's history, including `check.failed`, is written synchronously in the same database transaction as that action |
-| `deal_id` | `foreignId` | FK -> `deals.deal_id` | |
+| `deal_id` | `foreignId` | nullable FK -> `deals.deal_id` | `null` is valid only for a failed Lead CRM import (`stage = lead_crm`, `event_type = check.failed`) before a deal exists |
 | `stage` | `string(30)` | | |
 | `event_type` | `string(60)` | | e.g. `deal.imported`, `check.failed`, `review.validated`, `review.approved`, `review.returned`, `po.generated`, `rr.generated`, `technical.completed`, `technical.approved`, `invoice.issued`, `delivery.confirmed`, `payment.recorded`, `bitrix.write_back` (request recorded with the action), `bitrix.inbound_change` |
 | `actor_user_id` | `foreignId` | nullable | `null` for system events |
@@ -295,8 +298,12 @@ Each stage has **What happens** (behavior), **CoR checks** (run synchronously in
 
 **Rejection handling:**
 - A deal that fails a check is stored in `import_failures` with `status = needs_fixing`.
+- `check.failed` is stored in `stage_events` in the same transaction as the failure record. For this event only, `deal_id` is `null`; its payload contains `bitrix_deal_id`, `deal_number`, and `import_failure_id`.
+- A later failed attempt for the same `bitrix_deal_id` updates the open `needs_fixing` row, increments `attempts`, and writes another `check.failed` event.
 - Operations employees, department heads and super admins are **notified** (urgent).
-- The system **retries automatically** (one retry at a time, never concurrent) and anyone with access can **retry manually**. If it fails again: stays `needs_fixing`, notify again, fix, retry.
+- The broader workflow calls for automatic retry and notifications, but both are outside this deal-import slice. This slice supports manual retry through `DealSource`; if it fails again, the failure remains `needs_fixing` and is updated as described above.
+
+The import service accepts only these canonical payload keys: `bitrix_deal_id`, `deal_number`, `bitrix_client_ref`, `stage_name`, `client_exists`, and `items[]` with `product_name`, `quantity`, and `unit_price`. Handler aliases are not part of this import contract. A missing or blank item product name fails `ItemLines`. A duplicate Bitrix24 deal id fails `DuplicateDeal`, including a collision caught by the database unique constraint. Real Bitrix24 client existence verification remains pending; the `ClientRecord` handler is not changed by this import slice.
 
 ### Stage 2 - Accounting (class `DealReview`)
 
@@ -528,7 +535,7 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `GET` | `/invoices/{invoice}/balance` | `can:tracking.view` | | `200` paid, unpaid, latest payment date, due date |
 | `GET` | `/dashboards/{stage}` | `can:tracking.view` | `stage` in `inventory`, `delivery`, `collection` | `200` stage figures (Inventory includes reservation figures) |
 | `GET` | `/import-failures` | `can:tracking.import.retry` | Query: `status` | `200` |
-| `POST` | `/import-failures/{failure}/retry` | `can:tracking.import.retry` | | `200` (re-runs Lead CRM checks) or `422` (fails again, notify) |
+| `POST` | `/import-failures/{failure}/retry` | `can:tracking.import.retry` | | `200` (re-runs Lead CRM checks) or `422` (fails again, notify); `503` if the deal source is unavailable, without changing the failure |
 | `GET` | `/lookups/{type}` | `can:tracking.view` | `type` in `payment-modes`, `payment-terms`, `vat-types`, `withholding-rates`. For `payment-terms`, query `kind=supplier` or `kind=client` | `200` |
 | `GET` | `/my-stages` | `can:tracking.view` | | `200` the stages assigned to the current user (the UI uses it to show or hide action buttons) |
 | `GET` | `/stage-assignments` | `can:tracking.assign` | Query: `stage`, `user_id` | `200` assignments the actor may manage (department-limited for `dept_head`) |
@@ -538,6 +545,7 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 
 ### Laravel event contract
 - Write the action's `stage_events` row synchronously in the same database transaction as the action; this includes `check.failed`. Rows remain append-only.
+- A failed import with no deal writes `stage_events.deal_id = null` only for `stage = lead_crm` and `event_type = check.failed`; the payload identifies the Bitrix24 deal and failure.
 - Dispatch `TrackingActionCompleted` only after the transaction commits; dispatch `DealStageCompleted` after the transaction commits when a stage transitions to `done`. Both carry the deal, stage, actor, event type and relevant payload.
 - `WriteTrackingChangeToBitrix24` listens for applicable changes and queues the outbound write-back.
 - `NotifyTrackingSubscribers` listens for actions requiring notification, including import failures and configured Technical/stage notifications.
@@ -557,7 +565,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 
 1. **Data Layer:** Migrations for the tables in Section 3, models, relationships, factories and seeders (lookup defaults, `stage_assignments` sample data). Include the proposed `deal_technician_assignments` table. Extend both stage enums with `technical`; retain `invoice` as the internal key. The proposed `not_required` status remains subject to confirmation.
 2. **Application Layer:**
-   - `DealImportService` (sanitize, Lead CRM CoR, `import_failures`, retry).
+   - `DealImportService` (canonical payload, Lead CRM CoR, `import_failures`, retry). Retry reads the current payload through `DealSource`; the default binding reports `503` while Bitrix24 is disconnected.
    - A shared CoR base (`Handler` chain: each handler returns pass or `(check, reason)`), with one chain per stage (Section 3A).
    - Stage services: `AccountingService`, `PurchasingService`, `InventoryService`, `TechnicalService`, `InvoiceService`, `DeliveryService`, `CollectionService`.
    - `StageStatusService` (per-stage status and derived overall status).
@@ -583,6 +591,8 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
   3. Implement the code until all tests pass.
 - **Sanitize before comparing.** Any Bitrix24 value used for matching or filtering (stage names such as "Deal won", payment terms, remarks) must first have invisible characters removed (zero-width characters `U+200B`-`U+200D`, `U+2060`, `U+FEFF`, non-breaking spaces), whitespace collapsed and trimmed, and be compared case-insensitively.
 - **CoR rule:** checks run synchronously in the listed order; the first failure stops the chain, returns the check name and reason and writes a `check.failed` row synchronously in the same database transaction. CoR determines whether an action is allowed; events announce actions that have already happened.
+- **Import payload:** `DealImportService` forwards only the canonical keys listed in Stage 1 to the handlers. The service additionally rejects missing/blank `items[].product_name` as `ItemLines`; existing handlers remain unchanged.
+- **Retry source:** `DealSource` supplies the current payload for a `bitrix_deal_id`. The default implementation reports `503` while Bitrix24 is disconnected and leaves the failure unchanged. No Bitrix24 call is made by this slice.
 - **Event rule:** Laravel publish-subscribe events/listeners run without an external message broker. Dispatch `TrackingActionCompleted` after the action transaction commits and `DealStageCompleted` after the stage-completion transaction commits. Listeners handle Bitrix24 write-back and notifications only; history is already committed with the action. Listener failures do not undo the committed action/history; Bitrix24 write-back is retried.
 - **Append-only history:** `stage_events` rows are never updated or deleted.
 - **Authorization:** Every endpoint checks permission against its specific deal and relevant stage; approvals require `tracking.stage.approve`. Unauthorized access is refused and covered by tests. Bitrix24 keys and all other secrets live only in `.env`, never in source code or committed configuration.
@@ -610,6 +620,9 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-01 | A deal in Bitrix24 reaches `Deal won` with zero-width characters in the stage name | Import runs | The stage name is sanitized, the deal is imported |
 | AC-02 | A deal whose number already exists | Import runs | Chain stops at `DuplicateDeal`, `import_failures` row `needs_fixing`, Operations/heads/super admins notified |
 | AC-03 | A rejected deal fixed in Bitrix24 | Auto or manual retry runs | Deal imports and failure becomes `resolved`; if it fails again it stays `needs_fixing` and notifies again |
+| AC-03a | A failed import has no deal | Its failure transaction commits | `check.failed` is stored with `deal_id = null` only for `lead_crm`; payload identifies the Bitrix24 deal and failure |
+| AC-03b | The Bitrix24 source is disconnected | A retry is requested | Response is `503`; failure status, attempts, and last-attempt time are unchanged |
+| AC-03c | The same Bitrix24 deal fails again | An import attempt runs | The open failure row is updated, attempts increment, and another `check.failed` event is written |
 | AC-04 | An item with quantity 0 | Import runs | Chain stops at `ItemLines` |
 | AC-05 | A client with an unpaid balance in Zentra or Bitrix24 | Accounting validates | A warning is returned and approval is still possible |
 | AC-06 | A deal with VAT type, 2307 rate and government flag set | Accounting computes | Totals are computed by the system, and totals differing from Bitrix24 are kept as Zentra's |
