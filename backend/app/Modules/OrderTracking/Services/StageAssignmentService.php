@@ -12,7 +12,7 @@ class StageAssignmentService
     public function assign(User $actor, User $employee, string $stage): StageAssignment
     {
         $this->guard($actor, $employee);
-        $allowedStages = ['lead_crm', 'accounting', 'purchasing', 'inventory', 'invoice', 'delivery', 'collection'];
+        $allowedStages = ['lead_crm', 'accounting', 'purchasing', 'inventory', 'technical', 'invoice', 'delivery', 'collection'];
         if (!in_array($stage, $allowedStages, true)) {
             throw new InvalidArgumentException('Invalid tracking stage.');
         }

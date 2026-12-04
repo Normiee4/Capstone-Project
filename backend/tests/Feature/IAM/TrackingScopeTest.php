@@ -12,8 +12,11 @@ use App\Modules\OrderTracking\Services\StageAssignmentService;
 use App\Support\Action;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
+use InvalidArgumentException;
 use Tests\TestCase;
 
 class TrackingScopeTest extends TestCase
@@ -209,5 +212,159 @@ class TrackingScopeTest extends TestCase
         Log::shouldHaveReceived('info')->withArgs(function (string $message, array $context) {
             return str_starts_with($message, 'audit: tracking.assignment.updated');
         });
+    }
+
+    public function test_technical_assignment_is_saved_and_employee_can_only_act_on_assigned_stages(): void
+    {
+        $admin = $this->actor('super_admin');
+        $employee = $this->actor('employee', $this->deptA);
+        $assignment = app(StageAssignmentService::class)->assign($admin, $employee, 'technical');
+
+        $this->assertDatabaseHas('stage_assignments', [
+            'id' => $assignment->id,
+            'user_id' => $employee->id,
+            'stage' => 'technical',
+        ]);
+
+        $deal = $this->deal();
+        $technical = DealStage::create([
+            'deal_id' => $deal->deal_id,
+            'stage' => 'technical',
+            'status' => 'in_progress',
+        ]);
+        $inventory = DealStage::create([
+            'deal_id' => $deal->deal_id,
+            'stage' => 'inventory',
+            'status' => 'not_started',
+        ]);
+
+        $this->assertTrue($employee->hasAction(Action::TRACKING_ACT, $technical));
+        $this->assertFalse($employee->hasAction(Action::TRACKING_ACT, $inventory));
+    }
+
+    public function test_employee_without_technical_assignment_cannot_act_on_technical_stage(): void
+    {
+        $employee = $this->actor('employee', $this->deptA);
+        $deal = $this->deal();
+        $technical = DealStage::create([
+            'deal_id' => $deal->deal_id,
+            'stage' => 'technical',
+            'status' => 'in_progress',
+        ]);
+
+        $this->assertFalse($employee->hasAction(Action::TRACKING_ACT, $technical));
+    }
+
+    public function test_invalid_stage_assignment_is_rejected(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $admin = $this->actor('super_admin');
+        $employee = $this->actor('employee', $this->deptA);
+
+        app(StageAssignmentService::class)->assign($admin, $employee, 'not_a_stage');
+    }
+
+    public function test_duplicate_technical_assignments_are_rejected(): void
+    {
+        $employee = $this->actor('employee', $this->deptA);
+        $uniqueIndexes = array_column(
+            array_filter(Schema::getIndexes('stage_assignments'), fn (array $index) => $index['unique']),
+            'columns'
+        );
+
+        $this->assertContains(['user_id', 'stage'], $uniqueIndexes);
+        StageAssignment::create(['user_id' => $employee->id, 'stage' => 'technical']);
+
+        $this->expectException(QueryException::class);
+        StageAssignment::create(['user_id' => $employee->id, 'stage' => 'technical']);
+    }
+
+    public function test_duplicate_technical_deal_stages_are_rejected(): void
+    {
+        $deal = $this->deal();
+        $uniqueIndexes = array_column(
+            array_filter(Schema::getIndexes('deal_stages'), fn (array $index) => $index['unique']),
+            'columns'
+        );
+
+        $this->assertContains(['deal_id', 'stage'], $uniqueIndexes);
+
+        $stage = DealStage::create([
+            'deal_id' => $deal->deal_id,
+            'stage' => 'technical',
+        ]);
+        $this->assertSame('not_started', $stage->fresh()->status);
+
+        $this->expectException(QueryException::class);
+        DealStage::create([
+            'deal_id' => $deal->deal_id,
+            'stage' => 'technical',
+            'status' => 'not_started',
+        ]);
+    }
+
+    public function test_technical_stage_migration_refuses_rollback_while_rows_exist(): void
+    {
+        $employee = $this->actor('employee', $this->deptA);
+        $assignment = StageAssignment::create(['user_id' => $employee->id, 'stage' => 'technical']);
+        $deal = $this->deal();
+        $stage = DealStage::create([
+            'deal_id' => $deal->deal_id,
+            'stage' => 'technical',
+            'status' => 'in_progress',
+        ]);
+        $migration = require database_path('migrations/2026_12_04_000001_add_technical_tracking_stage.php');
+        $rollbackRefused = false;
+
+        try {
+            $migration->down();
+        } catch (\RuntimeException $exception) {
+            $rollbackRefused = true;
+            $this->assertSame(
+                'Cannot remove technical tracking stage while technical rows exist.',
+                $exception->getMessage()
+            );
+        }
+
+        $this->assertTrue($rollbackRefused);
+        $this->assertDatabaseHas('stage_assignments', [
+            'id' => $assignment->id,
+            'user_id' => $employee->id,
+            'stage' => 'technical',
+        ]);
+        $this->assertDatabaseHas('deal_stages', [
+            'deal_stage_id' => $stage->deal_stage_id,
+            'deal_id' => $deal->deal_id,
+            'stage' => 'technical',
+        ]);
+    }
+
+    public function test_stage_enum_migration_preserves_existing_rows(): void
+    {
+        $employee = $this->actor('employee', $this->deptA);
+        $assignment = StageAssignment::create(['user_id' => $employee->id, 'stage' => 'inventory']);
+        $deal = $this->deal();
+        $stage = DealStage::create([
+            'deal_id' => $deal->deal_id,
+            'stage' => 'inventory',
+            'status' => 'partial',
+        ]);
+        $migration = require database_path('migrations/2026_12_04_000001_add_technical_tracking_stage.php');
+
+        $migration->down();
+        $migration->up();
+
+        $this->assertDatabaseHas('stage_assignments', [
+            'id' => $assignment->id,
+            'user_id' => $employee->id,
+            'stage' => 'inventory',
+        ]);
+        $this->assertDatabaseHas('deal_stages', [
+            'deal_stage_id' => $stage->deal_stage_id,
+            'deal_id' => $deal->deal_id,
+            'stage' => 'inventory',
+            'status' => 'partial',
+        ]);
     }
 }
