@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v1.1` (modified: RequiredFields wording; see Revision History)
+- **Version:** `v1.2` (modified: optional Technical stage, authorization, event handling and security; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -13,6 +13,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v1.2 | **Modified (2026-12-04).** Added the optional Technical stage, Invoicing display name, Technical data and status rules, deal/stage authorization, transactional append-only history, after-commit Laravel events, proposed technician assignments, security rules, and acceptance criteria. | 1, 2, 3, 3A, 4, 5, 6, 7, 8, 9 |
 | v1.1 | **Modified (2026-12-03).** Wording fix: 'order number' renamed to 'deal number' in RequiredFields (OT-LC) to match deal_number / Bitrix24 title; `Deal.orderNumber` renamed to `Deal.dealNumber` | 3A |
 
 ---
@@ -20,15 +21,15 @@
 ## 1. Problem & Solution
 
 - **Problem:** The earlier Order Tracking was a simple view: attached files and a few deal details, built on sample data. After the latest meeting with iFixz, the real Operations workflow is known: what each stage's employees enter, what they do, and the checks that must pass before a deal moves on. The Operations process currently lives in Bitrix24 plus an older system used for PO and RR.
-- **Solution:** Order Tracking becomes the working system for the Operations department. A deal won in Bitrix24 is imported automatically and moves through six Operations stages (Accounting, Purchasing, Inventory, Invoice, Delivery, Collection). Each stage has its own form, its own **Chain of Responsibility (CoR)** checks that stop at the first failure, and its own responsible employees. Employees can act only on their assigned stage and can only view other stages. Every change is written to an append-only history. Zentra mirrors Bitrix24 during the transition and **writes status, fields and files back to Bitrix24**.
-- **Use Case:** A Sales employee wins a deal in the Bitrix24 Deal CRM. Zentra imports it, Accounting validates and approves it, Purchasing issues POs, Inventory receives items against POs (with serial numbers), Invoice issues the sales invoice, Delivery schedules and confirms delivery, and Collection records payments until the balance is zero. Sales, Operations employees and heads can follow progress according to their role.
+- **Solution:** Order Tracking becomes the working system for the Operations department. A deal won in Bitrix24 is imported automatically and moves through Accounting, Purchasing, Inventory, optional Technical, Invoicing, Delivery and Collection. Deals requiring technical work pass from Inventory through Technical; other deals pass directly from Inventory to Invoicing. Each stage has its own form, its own **Chain of Responsibility (CoR)** checks that stop at the first failure, and its own responsible employees. Employees can act only on their assigned stage and can only view other stages. Every change is written to an append-only history. Zentra mirrors Bitrix24 during the transition and **writes status, fields and files back to Bitrix24**.
+- **Use Case:** A Sales employee wins a deal in the Bitrix24 Deal CRM. Zentra imports it, Accounting validates and approves it, Purchasing issues POs, Inventory receives items against POs (with serial numbers), Technical assembles units when required, Invoicing issues the sales invoice, Delivery schedules and confirms delivery, and Collection records payments until the balance is zero. Sales, Operations employees and heads can follow progress according to their role.
 
 ### Scope
 
 | In scope | Out of scope (for this spec) |
 | --- | --- |
-| All 7 stages: Lead CRM (import), Accounting, Purchasing, Inventory, Invoice, Delivery, Collection | Client records (Zentra keeps only a Bitrix24 client reference) |
-| Per-stage CoR checks, per-stage status, append-only history | The Bitrix24 columns outside the 7 stages (Technical, RMA, Sales & Tech Fee, etc.) and `JO#` cards |
+| Workflow stages: Lead CRM (import), Accounting, Purchasing, Inventory, optional Technical, Invoicing, Delivery, Collection | Client records (Zentra keeps only a Bitrix24 client reference) |
+| Per-stage CoR checks, per-stage status, append-only history | Bitrix24 columns outside this workflow (RMA, Sales & Tech Fee, etc.); whether `JO#` repair jobs shown in the Technical column are in scope is open (see [Open Item 27](#open-item-27)) |
 | Automatic import from Bitrix24 and write-back to Bitrix24 | PO document layout and what "generate" outputs (deferred; stage movement comes first) |
 | Role/stage-based access, including Sales read-only progress view | Admin editor for lookup lists (later; fixed defaults ship first) |
 | Dashboards per stage (Inventory, Delivery, Collection) | Where the Python ETL runs long term (lead dev decision; see Section 9) |
@@ -36,9 +37,9 @@
 ### Architecture Decisions (settled)
 
 - **Per-stage CoR runs in the application layer (Laravel)** when a user submits a stage form. It is **not** part of the ETL. The ETL (`etl/SPEC.md`) stays for bulk file imports and migrations, and "Laravel remains the source of truth".
-- **Unit tracked:** `deal_number` identifies a deal and everything attached to it (PO, RR, DR, SI, payments). Serial numbers are tracked **only in Inventory**, each tied to its deal.
-- **Per-stage status:** every stage keeps its own status. The deal's overall status is **derived** from the stage statuses (not a single "current stage").
-- **Append-only history:** history rows are never edited or deleted. A correction is a new event.
+- **Unit tracked:** `deal_number` identifies a deal and everything attached to it (PO, RR, DR, SI, payments). Inventory records received-item serials in `item_serials`. Whether that table can represent a newly assembled unit's serial is open (Section 9).
+- **Per-stage status:** every stage keeps its own status. The deal's overall status is **derived** from the stage statuses (not a single "current stage"). Technical is optional; the unconfirmed proposed way to represent a skipped stage is `not_required` (Section 9).
+- **Append-only history:** history rows are never edited or deleted. A correction is a new event. Stage history, including `check.failed`, is written synchronously in the same database transaction as the action.
 - **Zentra wins on totals.** Zentra computes totals automatically. If a figure in Bitrix24 differs, Zentra's value is the correct one.
 - **Behavior and data rules are technology-neutral;** section 6 notes how they map onto Laravel.
 - `prototype/document.md` is outdated for this module; where it says Zentra must not write back to an external source system, **this spec overrides it**.
@@ -55,18 +56,20 @@
 ## 2. User Stories
 
 1. As a **Sales employee**, I want to see the progress of the deals I won while Operations processes them so that I can answer clients without asking Operations.
-2. As a **stage employee** (Accounting, Purchasing, Inventory, Invoice, Delivery or Collection), I want to work on deals in my assigned stage and only view deals in other stages so that responsibility stays clear.
+2. As a **stage employee** (Accounting, Purchasing, Inventory, Technical, Invoicing, Delivery or Collection), I want to work on deals in my assigned stage and only view deals in other stages so that responsibility stays clear.
 3. As a **stage employee**, I want the system to run my stage's CoR checks and stop at the first failure with a clear reason so that wrong data never moves to the next stage.
 4. As an **Accounting employee**, I want deal details validated and totals computed automatically (cost plus VAT, 2307 withholding, government withholding) so that I stop computing them by hand.
 5. As an **approver**, I want a validate-then-approve step in Accounting so that no deal goes to Purchasing unapproved.
 6. As a **Purchasing employee**, I want to turn a deal's items into one or more POs (customer order or stock allocation) so that each PO shows which deal it belongs to.
 7. As an **Inventory employee**, I want to enter a PO number and have the receiving report autofilled, receive items partially, and record serial numbers so that stock and history stay accurate per deal and PO.
-8. As an **Invoice employee**, I want a sales invoice generated from the deal's approved profile with gross, VAT and net computed so that invoices match what Accounting approved.
-9. As a **Delivery employee / crew**, I want to schedule an AM or PM slot, see items, payment type and address, and confirm delivery (including COD collection) so that deliveries are tracked per deal.
-10. As a **Collection employee**, I want to record multiple payments per deal and see paid, unpaid, due date and 2307 status so that a deal is closed only when fully paid.
-11. As a **department head**, I want to see tracking for all stages and approve the whole process so that I can supervise Operations.
-12. As **Operations staff, a department head or a super admin**, I want to be notified when a deal fails import so that I can fix it and retry it.
-13. As a **super admin / dept head**, I want to see who validated, approved or changed what and when so that the process is auditable.
+8. As a **Technical employee**, I want technicians to assemble required units, view item and completed-unit information with its serial, and verify Bitrix24 sales PO information against the system's purchasing PO so that the completed product and orders are checked before Invoicing.
+9. As a **Technical employee**, I want the time a deal spends in Technical recorded so that stage duration can be monitored.
+10. As an **Invoicing employee**, I want a sales invoice generated from the deal's approved profile with gross, VAT and net computed so that invoices match what Accounting approved.
+11. As a **Delivery employee / crew**, I want to schedule an AM or PM slot, see items, payment type and address, and confirm delivery (including COD collection) so that deliveries are tracked per deal.
+12. As a **Collection employee**, I want to record multiple payments per deal and see paid, unpaid, due date and 2307 status so that a deal is closed only when fully paid.
+13. As a **department head**, I want to see tracking for all stages and approve the whole process so that I can supervise Operations.
+14. As **Operations staff, a department head or a super admin**, I want to be notified when a deal fails import so that I can fix it and retry it.
+15. As a **super admin / dept head**, I want to see who validated, approved or changed what and when so that the process is auditable.
 
 ---
 
@@ -102,17 +105,19 @@ One row per deal and stage. This is the per-stage status.
 | --- | --- | --- | --- |
 | `deal_stage_id` | `bigint` | PK | |
 | `deal_id` | `foreignId` | FK -> `deals.deal_id`, cascade | |
-| `stage` | `enum('lead_crm','accounting','purchasing','inventory','invoice','delivery','collection')` | unique with `deal_id` | |
-| `status` | `enum('not_started','in_progress','partial','done','returned')` | default `'not_started'` | `partial` = some items/amounts processed |
+| `stage` | `enum('lead_crm','accounting','purchasing','inventory','technical','invoice','delivery','collection')` | unique with `deal_id` | `invoice` is the internal key displayed as "Invoicing" |
+| `status` | `enum('not_started','in_progress','partial','done','returned','not_required')` | default `'not_started'` | `partial` = some items/amounts processed; `not_required` is an unconfirmed proposed status for a skipped Technical stage and, if adopted, bypasses it in stage progression |
 | `started_at`, `completed_at` | `timestamp` | nullable | |
+
+Technical duration is derived from the Technical `deal_stages.started_at` and `completed_at` timestamps (`completed_at - started_at`), where `started_at` is set when the stage becomes `in_progress` and `completed_at` when it becomes `done`. No duration column is added.
 
 #### `stage_events` (append-only history)
 | Column | Type | Constraints / Default | Notes |
 | --- | --- | --- | --- |
-| `event_id` | `bigint` | PK | No updates or deletes |
+| `event_id` | `bigint` | PK | No updates or deletes; each action's history, including `check.failed`, is written synchronously in the same database transaction as that action |
 | `deal_id` | `foreignId` | FK -> `deals.deal_id` | |
 | `stage` | `string(30)` | | |
-| `event_type` | `string(60)` | | e.g. `deal.imported`, `check.failed`, `review.validated`, `review.approved`, `review.returned`, `po.generated`, `rr.generated`, `invoice.issued`, `delivery.confirmed`, `payment.recorded`, `bitrix.write_back`, `bitrix.inbound_change` |
+| `event_type` | `string(60)` | | e.g. `deal.imported`, `check.failed`, `review.validated`, `review.approved`, `review.returned`, `po.generated`, `rr.generated`, `technical.completed`, `technical.approved`, `invoice.issued`, `delivery.confirmed`, `payment.recorded`, `bitrix.write_back` (request recorded with the action), `bitrix.inbound_change` |
 | `actor_user_id` | `foreignId` | nullable | `null` for system events |
 | `payload` | `json` | nullable | Before/after values, failed check name, reason |
 | `created_at` | `timestamp` | | |
@@ -238,7 +243,21 @@ Derived per deal (not stored as columns on `payments`): `paid_amount`, `unpaid_a
 | --- | --- | --- | --- |
 | `id` | `bigint` | PK | |
 | `user_id` | `foreignId` | FK -> `users.id`, cascade on delete | |
-| `stage` | `enum(...)` | unique with `user_id` | Employee may act on this stage |
+| `stage` | `enum('lead_crm','accounting','purchasing','inventory','technical','invoice','delivery','collection')` | unique with `user_id` | Employee may act on this stage; Technical technicians are eligible through `stage = 'technical'`. This stage-level assignment does not define per-deal or per-unit technician allocation. |
+
+`stage_assignments` grants stage access; it does not record which technicians are allocated to a deal.
+
+#### `deal_technician_assignments` (proposed)
+Proposed per-deal technician allocation. Multiple technician rows may be associated with one deal. Per-unit allocation and who may create assignments remain open (Section 9).
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `deal_technician_assignment_id` | `bigint` | PK | |
+| `deal_id` | `foreignId` | FK -> `deals.deal_id` | Multiple assignments per deal are allowed |
+| `user_id` | `foreignId` | FK -> `users.id` | Assigned technician |
+| `assigned_by` | `foreignId` | FK -> `users.id` | User who made the assignment |
+| `assigned_at` | `timestamp` | | Assignment time |
+
+This proposed table does not grant stage access; `stage_assignments` remains the access control source. No completed-unit serial field or storage design is proposed; `item_serials` requires `rr_item_id` and may not represent a serial for a newly assembled unit (Section 9).
 
 ### Relationships
 - `Deal` hasMany `DealItem`, `DealStage`, `StageEvent`, `PurchaseOrder`, `SalesInvoice`, `Delivery`; hasOne `DealReview`; belongsTo `User` (`sales_owner_user_id`).
@@ -246,14 +265,15 @@ Derived per deal (not stored as columns on `payments`): `paid_amount`, `unpaid_a
 - `ReceivingReport` hasMany `ReceivingReportItem`; `ReceivingReportItem` hasMany `ItemSerial`.
 - `SalesInvoice` belongsTo `Deal`; hasMany `Payment`, `Delivery`.
 - `User` belongsToMany stages through `StageAssignment`.
+- `Deal` hasMany proposed `DealTechnicianAssignment`; each assignment belongsTo `Deal` and the assigned `User`, and records the assigning `User`.
 
 ---
 
 ## 3A. Stage Specifications (addition to the template)
 
-Each stage has **What happens** (behavior), **CoR checks** (run in order; stop at the first failure and return that check's name and reason) and a **class** (attributes and behaviors). IDs are `OT-<stage>-<n>` so tests can reference them. Moving to the next stage means the stage's status becomes `done` (or `partial` where noted) and the next stage becomes `in_progress`.
+Each stage has **What happens** (behavior), **CoR checks** (run synchronously in order; stop at the first failure and return that check's name and reason) and a **class** (attributes and behaviors). IDs are `OT-<stage>-<n>` so tests can reference them. Moving to the next stage means the stage's status becomes `done` (or `partial` where noted) and the next required stage becomes `in_progress`.
 
-**Stage flow:** Lead CRM -> Accounting -> Purchasing -> Inventory -> Invoice -> Delivery -> Collection.
+**Stage flow:** Lead CRM -> Accounting -> Purchasing -> Inventory -> (Technical -> Invoicing, when Technical is required; otherwise Inventory -> Invoicing) -> Delivery -> Collection. `invoice` remains the internal key; its display and Bitrix24 stage name is **Invoicing**. Technical's internal key is `technical`.
 
 ### Stage 1 - Lead CRM (class `Deal`)
 
@@ -339,6 +359,7 @@ Each stage has **What happens** (behavior), **CoR checks** (run in order; stop a
 - OT-IN-06: Preview, then generate the RR.
 - OT-IN-07: Item history with serial number (S/N) per deal and per PO.
 - OT-IN-08: Reservation figures on the Inventory dashboard.
+- OT-IN-09: **Proposed, unconfirmed:** at Inventory completion, a permitted user decides whether the deal proceeds through Technical; if not, the proposed status for Technical is `not_required` and the deal proceeds directly to Invoicing.
 
 **CoR (stops at first failure)**
 1. `PoExists` - PO number is valid.
@@ -354,7 +375,28 @@ Each stage has **What happens** (behavior), **CoR checks** (run in order; stop a
 
 **Stage status:** `partial` while at least one PO item is still open, `done` when all PO items for the deal are received.
 
-### Stage 5 - Invoice (class `SalesInvoice`)
+### Stage 5 - Technical (internal key `technical`; existing/proposed data: `DealStage`, `DealItem`, `deal_technician_assignments`)
+
+**What happens**
+- OT-TE-01: Technical is an optional stage between Inventory and Invoicing. Deals requiring technical work (mostly unit/PC assembly and repairs) pass through it; other deals go directly from Inventory to Invoicing.
+- OT-TE-02: Technicians are assigned to assemble the units, and completion of the technical work is monitored. The proposed per-deal assignment representation is in Section 3; per-unit allocation and who may assign remain open.
+- OT-TE-03: Users can view item information and the completed product with its serial. The serial's source and how it is recorded for a newly assembled unit are open; do not assume `item_serials` represents it or design a new field until confirmed.
+- OT-TE-04: Users verify that sales PO information from Bitrix24 matches the purchasing PO created in Zentra. Bitrix24 has sales PO information but no sales PO document. The fields compared and whether a mismatch blocks are unconfirmed; do not implement `SalesPoMatch` until confirmed.
+- OT-TE-05: Monitor how long a deal stays in Technical, derived from the Technical `deal_stages.started_at` and `completed_at` values (`completed_at - started_at`), from when the stage becomes `in_progress` until it becomes `done`. No duration field is added; the target duration remains open.
+- OT-TE-06: The proposed, unconfirmed defaults are that a permitted user decides at Inventory completion whether Technical is required, a skipped Technical stage has status `not_required`, and Technical ends with an approval like other stages (Section 9).
+
+**CoR (stops at first failure)**
+1. `SalesPoMatch` - proposed check only; do not implement until the compared fields and whether a mismatch blocks are confirmed.
+2. `AssemblyComplete` - confirm the required technical work is complete; exact fields/checks remain open.
+3. `CompletedUnitSerial` - show/confirm the completed product's serial only after its source and recording workflow are confirmed; do not assume `item_serials` represents it or design a new field yet.
+
+These check names and exact blocking behavior are provisional until the open company-record details are confirmed.
+
+**Representation:** Use the existing Technical `deal_stages` row for status and start/completion timestamps, proposed `deal_technician_assignments` rows for per-deal technician allocation, `stage_assignments` with `stage = 'technical'` for stage access, and deal items for item information. The completed-unit serial representation remains open; do not assume the existing `item_serials` table covers newly assembled units or design a serial field yet.
+
+**Proposed ending (unconfirmed):** approval using `tracking.stage.approve`, followed by Technical `done` and Invoicing `in_progress`.
+
+### Stage 6 - Invoicing (internal key `invoice`; class `SalesInvoice`)
 
 **What happens**
 - OT-IV-01: Validate payment type and terms.
@@ -377,7 +419,7 @@ Each stage has **What happens** (behavior), **CoR checks** (run in order; stop a
 
 **Class `SalesInvoice`:** `invoiceNumber`, `dealId`, `items`, `vatType`, `withholding`, `total`, `grossProfit`. **Behaviors:** `computeTax()`, `computeProfit()`, `preview()`, `issue()`.
 
-### Stage 6 - Delivery (class `Delivery`)
+### Stage 7 - Delivery (class `Delivery`)
 
 **What happens**
 - OT-DL-01: Validate the schedule: **AM or PM** slot (set by AM or PM, per the diagram).
@@ -399,7 +441,7 @@ Each stage has **What happens** (behavior), **CoR checks** (run in order; stop a
 
 **Class `Delivery`:** `deliveryId`, `invoiceNumber`, `scheduleDate`, `slot (AM/PM)`, `address`, `status`. **Behaviors:** `schedule()`, `confirm()`, `collectCod()`.
 
-### Stage 7 - Collection (class `Payment`)
+### Stage 8 - Collection (class `Payment`)
 
 **What happens**
 - OT-CO-01: Multiple payments per deal; record the type, amount and date of each.
@@ -438,23 +480,25 @@ Super Admin, Department Head and Department Employee (the three platform roles).
 | `dept_head` | `tracking.view`, `tracking.act`, `tracking.stage.approve`, `tracking.approve_process`, `tracking.import.retry` | `all` | All stages; approves the whole process |
 | `dept_head` | `tracking.assign` | `department` | Assigns stages to `employee` users in their own department |
 | `employee` | `tracking.view` | `own` | Sales: only deals where `sales_owner_user_id` is the user. Anyone with at least one stage assignment views every deal, read-only |
-| `employee` | `tracking.act`, `tracking.stage.approve` | `own` | Only the stage(s) the employee is assigned to in `stage_assignments` |
+| `employee` | `tracking.act`, `tracking.stage.approve` | `own` | Only the stage(s) the employee is assigned to in `stage_assignments`, including `technical` |
 
 `Deal` and `DealStage` implement the `ScopeResolvable` contract from the Auth spec. Sales employees are ordinary `employee` users with no stage assignment.
 
 ### Guardrails
-- **Stage guard:** an action on stage S is allowed only if the user has `tracking.act` for S (a row in `stage_assignments`, or a head/admin role) **and** the deal's stage S is `in_progress` or `partial`. Otherwise `403`.
-- **Prior-stage guard:** a stage can start only when the previous stage is `done` (or `partial` where the diagram allows partial flow, e.g. Inventory -> Invoice by DR). Otherwise `422` with the failing check.
+- **Stage guard:** an action on stage S is allowed only if the user has `tracking.act` for S (a row in `stage_assignments`, or a head/admin role) **and** the deal's stage S is `in_progress` or `partial`. A `not_required` stage cannot be acted on. Otherwise `403`.
+- **Prior-stage guard:** a stage can start only when the previous required stage is `done` (or `partial` where the diagram allows partial flow, e.g. Inventory -> Invoicing by DR). For the Technical branch, Invoicing follows Technical; when Technical is skipped, Invoicing follows Inventory directly. Otherwise `422` with the failing check.
 - **Read-only guard:** a user can view other stages' deals but never act on them.
+- **Technician assignment guard:** proposed per-deal technician assignments do not grant access; technicians still need `stage_assignments` for Technical stage access. Who may assign technicians remains open.
 - **Sales guard:** Sales employees (employees with no stage assignment) see only their own won deals and never pass an action check.
-- **Approval guard:** Accounting `validate` and `approve` are separate calls; both are recorded with the user id. Whether the same user may do both is open.
+- **Approval guard:** Accounting `validate` and `approve` are separate calls; both are recorded with the user id. Whether the same user may do both is open. Any stage approval, including the proposed Technical approval, requires `tracking.stage.approve` checked against that specific deal and stage.
 - **Auth dependency (drafted):** `Auth/SPEC.md` Section 4A defines the `tracking.*` actions, the seeded matrix and how `own` scope is resolved for deals and stages. `stage_assignments` stays owned by this module. A route middleware check without a bound model passes any granted scope, so controllers must re-check with the `Deal` or `DealStage` as the target before acting.
+- **Specific-target authorization:** every endpoint operating on a deal or stage must authorize against the resolved deal and relevant stage, not only the route-level permission or an unbound action. List endpoints must filter each result by the same deal/stage rules. Assignment endpoints must check the target employee and requested stage(s). An unauthorized request is refused (`403`); tests must prove a user authorized for one deal/stage cannot access or act on another.
 
 ---
 
 ## 5. API Endpoints & Contracts
 
-Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` plus the gate shown. Stage-action routes also run the stage guard in Section 4. Every successful write appends a `stage_events` row and queues a Bitrix24 write-back.
+Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` plus the gate shown. For every endpoint operating on a deal or stage, the controller resolves the target and checks permission against that specific deal and stage; route middleware alone is insufficient. Stage-action routes also run the stage guard in Section 4. Stage history, including `check.failed`, is written synchronously in the same database transaction as the action. After the transaction commits, the application dispatches Laravel events; listeners handle Bitrix24 write-back and notifications only.
 
 | Method | Endpoint | Auth / Middleware | Request | Response |
 | --- | --- | --- | --- | --- |
@@ -471,6 +515,10 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `POST` | `/purchase-orders/{po}/re-po` | `can:tracking.act` + stage guard | | `201` new draft PO copying the items, with `replaces_po_id` set. `422` if the PO is not `generated` |
 | `GET` | `/purchase-orders/lookup/{po_number}` | `can:tracking.act` | | `200` PO with open items (RR autofill) |
 | `POST` | `/receiving-reports` | `can:tracking.act` + stage guard | `po_number`, `dr_number`, `items[]{po_item_id, quantity, serials[]}` | `201` RR (partial or complete), or `422` |
+| `GET` | `/deals/{deal}/technical` | `can:tracking.view,deal` + specific deal/stage check | | `200` item details, completed unit information and its serial when available; serial source remains open; Technical duration from `in_progress` to `done` |
+| `POST` | `/deals/{deal}/technical/verify` | `can:tracking.act` + Technical stage guard | | Proposed only; do not implement the `SalesPoMatch` check until compared fields and whether mismatch blocks are confirmed |
+| `POST` | `/deals/{deal}/technical/approve` | `can:tracking.stage.approve` + Technical stage guard | | Proposed, unconfirmed endpoint: approve Technical and move to Invoicing |
+| `POST` | `/deals/{deal}/technical/technicians` | Proposed: authorization against the specific deal and Technical stage; assignment permission/eligible role TBD | `user_ids[]` | Proposed: creates per-deal technician assignment rows; `assigned_by` is the actor and `assigned_at` is recorded |
 | `POST` | `/deals/{deal}/invoice/preview` | `can:tracking.act` | | `200` computed gross, VAT, net, gross profit |
 | `POST` | `/deals/{deal}/invoice/issue` | `can:tracking.act` + stage guard | | `201` sales invoice, or `422` |
 | `POST` | `/deals/{deal}/deliveries` | `can:tracking.act` + stage guard | `schedule_date`, `slot`, `address`, `personnel[]` | `201` |
@@ -486,11 +534,18 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `GET` | `/stage-assignments` | `can:tracking.assign` | Query: `stage`, `user_id` | `200` assignments the actor may manage (department-limited for `dept_head`) |
 | `PUT` | `/users/{user}/stage-assignments` | `can:tracking.assign,user` | `stages[]` (values from the `stage` enum) | `200` replaces the user's assigned stages; `422` if the user is not an `employee`; audited as `tracking.assignment.updated` |
 
-**Authorization note:** route middleware without a bound model (for example `can:tracking.act`) returns `true` for any granted scope. PO, RR, invoice, delivery and payment routes must resolve the deal's `DealStage` and call `$user->hasAction($action, $dealStage)` before acting. List endpoints filter their query by the same rules (see `Auth/SPEC.md`, Section 4A).
+**Authorization note:** route middleware without a bound model (for example `can:tracking.act`) returns `true` for any granted scope. Every deal/stage endpoint must resolve the deal and its relevant `DealStage`, then call `$user->hasAction($action, $dealStage)` before acting; where the operation is deal-wide, also check the deal target. This applies to PO, RR, Technical, invoice, delivery and payment routes. `tracking.stage.approve` is mandatory for approval actions. List endpoints filter their query by the same rules (see `Auth/SPEC.md`, Section 4A).
+
+### Laravel event contract
+- Write the action's `stage_events` row synchronously in the same database transaction as the action; this includes `check.failed`. Rows remain append-only.
+- Dispatch `TrackingActionCompleted` only after the transaction commits; dispatch `DealStageCompleted` after the transaction commits when a stage transitions to `done`. Both carry the deal, stage, actor, event type and relevant payload.
+- `WriteTrackingChangeToBitrix24` listens for applicable changes and queues the outbound write-back.
+- `NotifyTrackingSubscribers` listens for actions requiring notification, including import failures and configured Technical/stage notifications.
+- These are Laravel events and listeners using publish-subscribe; no external message broker is used. Listeners handle Bitrix24 write-back and notifications only, not history. Listener failure does not undo the committed action or history; failed listener work is logged and retried, including Bitrix24 write-back.
 
 ### Bitrix24 integration contract
 - **Inbound:** automatic. When a deal reaches "Deal won" (sanitized comparison), Zentra imports it and runs the Lead CRM checks. Edits made in Bitrix24 directly are reflected in Zentra (expected during parallel testing) and logged as `bitrix.inbound_change`.
-- **Outbound (write-back):** stage status, fields and files are written to Bitrix24. Each write-back is logged as `bitrix.write_back`; a failed write-back does not roll back the Zentra change and must be retried.
+- **Outbound (write-back):** stage status, fields and files are written to Bitrix24 by the after-commit event listener. The action transaction records the `bitrix.write_back` request in `stage_events`; a failed write-back does not roll back the Zentra change and must be retried. The listener does not write history.
 - **PO write-back:** generated POs are written to the Bitrix24 fields iFixz already uses: "Supplier PO Number" (holds several values), "PO Created Date" and "Supplier Name". The "TPC Amount" field is empty on Deal #52837 and its meaning is unconfirmed, so it is not written until iFixz explains it. Stage changes also appear in the Bitrix24 deal timeline today ("Stage changed: Purchasing -> Inventory"); write-back should keep the stage in step.
 - **Conflicts:** Zentra's computed totals win. The trigger mechanism (webhook or polling) is an implementation choice (Open Items).
 
@@ -500,13 +555,14 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 
 Build incrementally by layer, in this order of value (20/80): first make a deal move through the stages correctly, then dashboards and polish.
 
-1. **Data Layer:** Migrations for the tables in Section 3, models, relationships, factories and seeders (lookup defaults, `stage_assignments` sample data).
+1. **Data Layer:** Migrations for the tables in Section 3, models, relationships, factories and seeders (lookup defaults, `stage_assignments` sample data). Include the proposed `deal_technician_assignments` table. Extend both stage enums with `technical`; retain `invoice` as the internal key. The proposed `not_required` status remains subject to confirmation.
 2. **Application Layer:**
    - `DealImportService` (sanitize, Lead CRM CoR, `import_failures`, retry).
    - A shared CoR base (`Handler` chain: each handler returns pass or `(check, reason)`), with one chain per stage (Section 3A).
-   - Stage services: `AccountingService`, `PurchasingService`, `InventoryService`, `InvoiceService`, `DeliveryService`, `CollectionService`.
+   - Stage services: `AccountingService`, `PurchasingService`, `InventoryService`, `TechnicalService`, `InvoiceService`, `DeliveryService`, `CollectionService`.
    - `StageStatusService` (per-stage status and derived overall status).
-   - `TrackingEventService` (append-only `stage_events`; extends or reuses `AuditService`).
+   - Write `stage_events` synchronously in the same database transaction as each action, including `check.failed`.
+   - Dispatch Laravel events `TrackingActionCompleted` and `DealStageCompleted` after commit; listeners `WriteTrackingChangeToBitrix24` and `NotifyTrackingSubscribers` handle side effects only. No external message broker; listener failures do not roll back committed actions/history and Bitrix24 write-back is retried.
    - `BitrixSyncService` (inbound import and write-back), notifications for failed imports.
 3. **Middleware & Authorization:** `tracking.*` actions in `App\Support\Action`, gates, policies, stage guard and prior-stage guard. `Deal` and `DealStage` implement the `ScopeResolvable` contract (`Auth/SPEC.md`, Section 4A). Stage assignment endpoints live in this module.
 4. **Client / HTTP Layer:** FormRequests, API Resources, controllers, routes, per Section 5. Dashboards last.
@@ -514,7 +570,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 **Laravel mapping notes**
 - Per-stage checks live in the application layer, **not** in the ETL.
 - Whether the ETL stays a separate Python service or moves into Laravel is a lead dev decision and does not block this module.
-- The Module Registry (`aggregate_record`) is not used for the seven stages. Order Tracking is one built-in feature with seven stages, and the deal number is its aggregate identifier (confirm with the lead dev).
+- The Module Registry (`aggregate_record`) is not used for this workflow. Order Tracking is one built-in feature with the deal number as its aggregate identifier (confirm with the lead dev).
 
 ---
 
@@ -526,8 +582,10 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
   2. Write failing feature/unit tests matching the spec (use the requirement IDs `OT-*` and the CoR check names).
   3. Implement the code until all tests pass.
 - **Sanitize before comparing.** Any Bitrix24 value used for matching or filtering (stage names such as "Deal won", payment terms, remarks) must first have invisible characters removed (zero-width characters `U+200B`-`U+200D`, `U+2060`, `U+FEFF`, non-breaking spaces), whitespace collapsed and trimmed, and be compared case-insensitively.
-- **CoR rule:** checks run in the listed order; the first failure stops the chain, returns the check name and reason and writes a `check.failed` event.
+- **CoR rule:** checks run synchronously in the listed order; the first failure stops the chain, returns the check name and reason and writes a `check.failed` row synchronously in the same database transaction. CoR determines whether an action is allowed; events announce actions that have already happened.
+- **Event rule:** Laravel publish-subscribe events/listeners run without an external message broker. Dispatch `TrackingActionCompleted` after the action transaction commits and `DealStageCompleted` after the stage-completion transaction commits. Listeners handle Bitrix24 write-back and notifications only; history is already committed with the action. Listener failures do not undo the committed action/history; Bitrix24 write-back is retried.
 - **Append-only history:** `stage_events` rows are never updated or deleted.
+- **Authorization:** Every endpoint checks permission against its specific deal and relevant stage; approvals require `tracking.stage.approve`. Unauthorized access is refused and covered by tests. Bitrix24 keys and all other secrets live only in `.env`, never in source code or committed configuration.
 - **Zentra totals win** over Bitrix24 totals.
 - **Lookup lists:** fixed defaults now (seeded); an admin editor is a later feature and both Super Admin and Dept Head are expected to use it.
 - Any change to auth, roles or permissions must update `Auth/SPEC.md` first.
@@ -537,11 +595,13 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 ## 8. Verification & Test Cases
 
 ### Acceptance Criteria / Test Checklist
-- [ ] Happy path: a "Deal won" deal imports and passes through all 6 Operations stages to a closed deal.
+- [ ] Happy paths: a "Deal won" deal imports and reaches a closed deal through both routes: Inventory -> Technical -> Invoicing, and Inventory -> Invoicing when Technical is not required.
 - [ ] Validation & error handling: each stage's CoR stops at the first failing check and returns its name.
-- [ ] Authorization / role-scope boundaries verified (`401` / `403`).
-- [ ] History is append-only and every stage action produces a `stage_events` row.
-- [ ] Bitrix24 write-back is queued for every stage change and failures are retried.
+- [ ] Authorization / role-scope boundaries verified (`401` / `403`); deal and stage endpoints check the specific target, and unauthorized users are refused.
+- [ ] Approval actions require `tracking.stage.approve`.
+- [ ] History is append-only and every stage action, including a failed CoR check, writes its `stage_events` row synchronously in the same database transaction.
+- [ ] Laravel events are dispatched after commit; listeners handle Bitrix24 write-back and applicable notifications only. Listener failures do not undo committed actions/history and failed Bitrix24 write-back is retried.
+- [ ] Technical duration is derived from the existing stage timestamps, from `in_progress` until `done`; only the target duration is open and no duration field is added.
 
 **Given / When / Then**
 
@@ -558,7 +618,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-09 | A deal with items from two suppliers | Two POs are created | Both POs are linked to the deal; the same item on a second active PO stops at `DuplicatePo` |
 | AC-10 | A PO with 10 units | An RR receives 4 units | RR is `partial`, Inventory `partial`, PO `partially_received`; receiving more than the open 6 stops at `Quantity` |
 | AC-11 | A serialized item | Same serial recorded twice | Second stops at `SerialUnique` |
-| AC-12 | Inventory partially received | Invoice employee issues an invoice | Allowed only for items covered by an RR or reserved (`ItemsReceived`) |
+| AC-12 | Inventory partially received | Invoicing employee issues an invoice | Allowed only for items covered by an RR or reserved (`ItemsReceived`) |
 | AC-13 | An invoice already issued for the deal's items | Issue is called again | Stops at `NotInvoiced` |
 | AC-14 | Invoice VAT type differs from the approved profile | Issue is called | Stops at `VatType` |
 | AC-15 | COD delivery | Confirm without a collected amount | Stops at `CodAmount` |
@@ -574,15 +634,27 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-25 | A `dept_head` and an `employee` in the same department | `PUT /users/{user}/stage-assignments` with `["purchasing"]` | `200`; the employee can now act on Purchasing and cannot act on Accounting |
 | AC-26 | A Sales `employee` who then receives one stage assignment | Lists deals | Now sees every deal, read-only; action endpoints for other stages still return `403` |
 | AC-27 | An `employee` | Calls `PUT /users/{user}/stage-assignments` | `403` |
+| AC-28 | A deal requires technical work after Inventory and the proposed Technical approval default is in force | Inventory completes | Technical becomes the next active stage; after Technical completion/approval, Invoicing becomes active (approval default pending confirmation) |
+| AC-29 | A deal does not require Technical | Inventory completes and the proposed default is in force | Technical is marked `not_required` and Invoicing becomes active (proposed default; pending confirmation) |
+| AC-30 | A deal's Technical stage becomes `in_progress` and later `done` | Stage timestamps are recorded | Duration is derived as `completed_at - started_at` from `deal_stages`; only the target duration remains open and no duration field is stored |
+| AC-31 | A user views the Technical details for a deal with a completed unit and the serial source/recording workflow has been confirmed | Technical details are returned | Item data and the completed unit's serial are shown; the spec does not assume the serial is in `item_serials` or define a new field |
+| AC-32 | A user is authorized for one deal/stage but not the requested deal/stage | Calls any protected deal/stage endpoint for the unauthorized target | Request is refused with `403`; authorization is checked against the resolved deal and stage |
+| AC-33 | A user has `tracking.act` but lacks `tracking.stage.approve` for a stage | Attempts to approve that stage | Request is refused with `403` |
+| AC-34 | A stage action or failed CoR check occurs | The database transaction commits and Laravel events are dispatched after commit when applicable | Its `stage_events` row was written synchronously in the same transaction; listeners handle only Bitrix24 write-back and notifications; history remains append-only |
+| AC-35 | A listener fails after a stage action is committed | Listener handling/retry runs | The action and history remain committed; failed Bitrix24 write-back is retried |
+| AC-36 | A stage assignment is made for `technical` | The assignment is saved | The assigned employee can act on Technical and not on unassigned stages, subject to deal/stage authorization |
+| AC-37 | A caller is authorized against a specific deal and its Technical stage and assigns multiple technicians | The proposed technician-assignment endpoint is called | Each technician is recorded against the deal with `assigned_by` and `assigned_at`; per-unit allocation is not inferred, and stage access still requires `stage_assignments` |
 
 ### Existing Test Suites to extend
 - `tests/Feature/IAM/UserAuthorizationTest.php` (new `tracking.*` actions)
+- `tests/Feature/IAM/TrackingScopeTest.php` (specific Technical stage/deal authorization)
 
 ### New Test Suites (proposed)
 - `tests/Feature/OrderTracking/DealImportTest.php`
 - `tests/Feature/OrderTracking/AccountingStageTest.php`
 - `tests/Feature/OrderTracking/PurchasingStageTest.php`
 - `tests/Feature/OrderTracking/InventoryStageTest.php`
+- `tests/Feature/OrderTracking/TechnicalStageTest.php`
 - `tests/Feature/OrderTracking/InvoiceStageTest.php`
 - `tests/Feature/OrderTracking/DeliveryStageTest.php`
 - `tests/Feature/OrderTracking/CollectionStageTest.php`
@@ -598,7 +670,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 
 ## 9. Open Items
 
-Not blockers. Dev builds against the **default** shown. The full question list for iFixz (split by stage and by employee/head) is kept separately. Items marked **Resolved** were answered by iFixz in Dec 2026; items marked **Waiting** have been asked and not yet answered.
+Not blockers. The full question list for iFixz (split by stage and by employee/head) is kept separately. Items marked **Resolved** were answered by iFixz in Dec 2026; items marked **Waiting** have been asked and not yet answered. The Technical defaults below are explicitly **unconfirmed** and are not settled requirements.
 
 | # | Item | Default for dev | Who decides |
 | --- | --- | --- | --- |
@@ -606,7 +678,7 @@ Not blockers. Dev builds against the **default** shown. The full question list f
 | 2 | **Drafted:** Auth changes (`tracking.*`, scope resolution, `tracking.assign`) are in `Auth/SPEC.md` Section 4A and need lead dev approval. Still open: per-user module limits beyond stage assignments | `stage_assignments` as in Section 3 | Lead dev |
 | 3 | Separate logins for Sir Don and Sir Kai with the same role; can one person validate and approve | Allow it, but record both fields | Lead dev / iFixz |
 | 4 | How Zentra knows the Sales employee who won the deal (Bitrix24 assigned person matched to a Zentra user) | Match by `sales_owner_user_id` set at import; unmatched = no Sales visibility | Lead dev |
-| 5 | Malformed or missing deal title (not `Deal # n`) and duplicate titles | Reject at `RequiredFields` / `DuplicateDeal` | iFixz |
+| 5 | Malformed or missing deal title (not `Deal # n`) and duplicate titles. See also [Open Item 27](#open-item-27) for JO# repair-job scope | Reject at `RequiredFields` / `DuplicateDeal` | iFixz |
 | 6 | Which Bitrix24 field holds the client's unpaid balance | Warn from Zentra data only until confirmed | iFixz (friend) |
 | 7 | `returnDeal()`: returns to Sales or to Accounting, reason required | Return to Accounting with a required reason | iFixz |
 | 8 | Adding items after approval: re-validation/approval of the deal | New PO for new items (**PO side resolved**: generated POs are locked, changes are re-POs); no re-approval of the whole deal until confirmed | iFixz |
@@ -621,3 +693,11 @@ Not blockers. Dev builds against the **default** shown. The full question list f
 | 17 | Python ETL vs Laravel for the ETL | No dependency from Order Tracking | Lead dev |
 | 18 | Supplier POs live in the "Supplier PO Number" field (several values per deal). The separate "PO #" on the deal card is still unconfirmed and likely the client's PO | Treat the card "PO #" as a client reference only; write supplier POs to "Supplier PO Number" | iFixz |
 | 19 | Is the rule one PO per supplier, or one PO per group of items? iFixz pointed to Deal #52837 (four PO numbers) rather than stating a rule | Allow several POs per deal and enforce no rule beyond `DuplicatePo` | iFixz |
+| 20 | For Technical, which Bitrix24 sales PO / Zentra purchasing PO fields are compared and whether a mismatch blocks | Do not implement `SalesPoMatch` until fields and blocking behavior are confirmed; do not assume a resolution workflow | iFixz |
+| 21 | Who may assign technicians and whether technicians are allocated per unit (including whether a unit can have several) | Proposed per-deal assignment table is in Section 3; per-unit allocation and assignment authority remain undecided. `stage_assignments` continues to control stage access | iFixz / Lead dev |
+| 22 | What is the source of a completed assembled unit's serial, who enters it and when | Open. `item_serials` requires `rr_item_id` and may not represent a serial for a newly assembled unit. Do not design a Technical serial field until confirmed | iFixz |
+| 23 | Technical target duration | Duration is confirmed as the time from Technical becoming `in_progress` until it becomes `done`; target duration is open. One day was mentioned only as an example, not a confirmed target | iFixz / Lead dev |
+| 24 | Whether repair deals skip Purchasing or Inventory | No route is assumed beyond the confirmed optional Technical stage; confirm the repair workflow | iFixz |
+| 25 | Which Technical fields/checks are required and which values are confirmed against company records | Do not invent fields or checks beyond the workflow descriptions; confirm company records and CoR behavior | iFixz |
+| 26 | Technical route decision, skipped-stage status and Technical completion approval | **Unconfirmed proposed defaults:** a permitted user decides at Inventory completion whether Technical is required; skipped Technical is `not_required`; Technical ends with an approval like other stages | iFixz / Lead dev |
+| <a id="open-item-27"></a>27 | Whether `JO#` repair jobs shown as cards in Bitrix24's Technical column are in scope for Order Tracking | Undecided; do not include or exclude them until confirmed | iFixz |
