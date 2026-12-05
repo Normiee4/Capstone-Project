@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v1.3` (modified: deal import contract, stage initialization, failure history and retry source; see Revision History)
+- **Version:** `v1.4` (modified: Accounting CoR scope, warning results and canonical handler payload; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -13,6 +13,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v1.4 | **Modified (2026-12-05).** Defined the partial Accounting CoR branch, its canonical payload, warning-only result behavior, and deferred checks; clarified that this partial chain does not establish approval readiness. | 3A, 7, 8 |
 | v1.3 | **Modified (2026-12-04).** Clarified import-time stage statuses and canonical Lead CRM payload; allowed unattached `check.failed` history only for failed imports; documented retry source availability, repeated failure updates, and pending Bitrix24 client verification. | 3, 3A, 5, 6, 7, 8 |
 | v1.2 | **Modified (2026-12-04).** Added the optional Technical stage, Invoicing display name, Technical data and status rules, deal/stage authorization, transactional append-only history, after-commit Laravel events, proposed technician assignments, security rules, and acceptance criteria. | 1, 2, 3, 3A, 4, 5, 6, 7, 8, 9 |
 | v1.1 | **Modified (2026-12-03).** Wording fix: 'order number' renamed to 'deal number' in RequiredFields (OT-LC) to match deal_number / Bitrix24 title; `Deal.orderNumber` renamed to `Deal.dealNumber` | 3A |
@@ -317,14 +318,30 @@ The import service accepts only these canonical payload keys: `bitrix_deal_id`, 
 - OT-AC-07: Items can be added to a deal after approval (client orders more). Handling of re-approval is open (Section 9).
 
 **CoR (stops at first failure)**
-1. `DealDetails` - client, items and prices complete.
-2. `UnpaidBalance` - previous unpaid deals: **warning only**.
-3. `PaymentMode` - mode is selected.
-4. `PaymentTerms` - terms fit the mode.
-5. `VatType` - inclusive, zero-rated or exempt.
-6. `Withholding2307` - applies, and which rate.
-7. `Government` - extra VAT withholding.
-8. `TotalComputation` - cost and tax add up.
+The eight checks and their order are:
+1. `DealDetails` - client, items and prices complete. **Included in this branch.**
+2. `UnpaidBalance` - previous unpaid deals: **warning only**. **Included in this branch.**
+3. `PaymentMode` - mode is selected. **Included in this branch.**
+4. `PaymentTerms` - terms fit the mode. **Deferred:** Section 3 defines payment-term types and days, but not which terms fit which payment modes.
+5. `VatType` - inclusive, zero-rated or exempt. **Included in this branch.**
+6. `Withholding2307` - applies, and which rate. **Deferred:** Section 9, Open Item 15 leaves withholding rates open; the applicability and rate-selection rule is not defined.
+7. `Government` - extra VAT withholding. **Deferred** pending confirmed formula and rounding rules.
+8. `TotalComputation` - cost and tax add up. **Deferred** pending confirmed formula and rounding rules.
+
+This branch's canonical Accounting payload contains only the input required by its four included checks. Requiredness is enforced by the handlers, not only by a service. Handlers accept only these key names; aliases are not part of this contract.
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `bitrix_client_ref` | non-empty string | Yes | Client reference used by `DealDetails`. |
+| `items` | list of objects | Yes | Deal items used by `DealDetails`. Each item has exactly the keys below. |
+| `items[].product_name` | non-empty string | Yes | Item description. |
+| `items[].quantity` | positive integer | Yes | Item quantity. |
+| `items[].unit_price` | positive `decimal(15,2)` value, represented as a decimal string | Yes | Selling price for the item. |
+| `unpaid_balance_result` | boolean | Yes | Result supplied to `UnpaidBalance`: whether previous unpaid deals were found. `true` produces a warning; `false` produces no warning. The Zentra/Bitrix24 data source and how this result is obtained remain open. |
+| `payment_mode_id` | positive integer or `null` | Yes | Selected payment-mode lookup ID checked by `PaymentMode`; `null` or a missing key fails the check. |
+| `vat_type_id` | positive integer or `null` | Yes | Selected VAT-type lookup ID checked by `VatType`; `null` or a missing key fails the check. The ID must identify `inclusive`, `zero-rated` or `exempt`. |
+
+The Accounting chain returns warnings separately from blocking failures. `UnpaidBalance` adds a warning and the chain continues to `PaymentMode`; a warning is not a failure and is not recorded as `check.failed`. A blocking failure still stops the chain as specified in Section 7. Passing this partial chain does **not** make a deal ready for approval: `PaymentTerms`, `Withholding2307`, `Government` and `TotalComputation` remain unchecked in this branch, and validation/approval are separate workflow steps.
 
 **Class `DealReview`:** `dealId`, `terms`, `paymentMode`, `taxProfile`, `total`, `validatedBy`, `approvedBy`. **Behaviors:** `computeTotals()`, `validate()`, `approve()`, `returnDeal()`, `requestPo()`.
 
@@ -590,7 +607,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
   2. Write failing feature/unit tests matching the spec (use the requirement IDs `OT-*` and the CoR check names).
   3. Implement the code until all tests pass.
 - **Sanitize before comparing.** Any Bitrix24 value used for matching or filtering (stage names such as "Deal won", payment terms, remarks) must first have invisible characters removed (zero-width characters `U+200B`-`U+200D`, `U+2060`, `U+FEFF`, non-breaking spaces), whitespace collapsed and trimmed, and be compared case-insensitively.
-- **CoR rule:** checks run synchronously in the listed order; the first failure stops the chain, returns the check name and reason and writes a `check.failed` row synchronously in the same database transaction. CoR determines whether an action is allowed; events announce actions that have already happened.
+- **CoR rule:** checks run synchronously in the listed order. The first blocking failure stops the chain, returns the check name and reason, and writes a `check.failed` row synchronously in the same database transaction. Warning-only results are returned separately from failures, do not stop the chain, and are not written as `check.failed`. For Accounting, `UnpaidBalance` is warning-only. Passing a partial Accounting chain does not establish that the deal is ready for approval. CoR determines whether an action is allowed; events announce actions that have already happened.
 - **Import payload:** `DealImportService` forwards only the canonical keys listed in Stage 1 to the handlers. The service additionally rejects missing/blank `items[].product_name` as `ItemLines`; existing handlers remain unchanged.
 - **Retry source:** `DealSource` supplies the current payload for a `bitrix_deal_id`. The default implementation reports `503` while Bitrix24 is disconnected and leaves the failure unchanged. No Bitrix24 call is made by this slice.
 - **Event rule:** Laravel publish-subscribe events/listeners run without an external message broker. Dispatch `TrackingActionCompleted` after the action transaction commits and `DealStageCompleted` after the stage-completion transaction commits. Listeners handle Bitrix24 write-back and notifications only; history is already committed with the action. Listener failures do not undo the committed action/history; Bitrix24 write-back is retried.
@@ -624,8 +641,8 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-03b | The Bitrix24 source is disconnected | A retry is requested | Response is `503`; failure status, attempts, and last-attempt time are unchanged |
 | AC-03c | The same Bitrix24 deal fails again | An import attempt runs | The open failure row is updated, attempts increment, and another `check.failed` event is written |
 | AC-04 | An item with quantity 0 | Import runs | Chain stops at `ItemLines` |
-| AC-05 | A client with an unpaid balance in Zentra or Bitrix24 | Accounting validates | A warning is returned and approval is still possible |
-| AC-06 | A deal with VAT type, 2307 rate and government flag set | Accounting computes | Totals are computed by the system, and totals differing from Bitrix24 are kept as Zentra's |
+| AC-05 | `UnpaidBalance` receives `unpaid_balance_result = true` | The partial Accounting chain runs | The warning is returned separately from failures, the chain continues to `PaymentMode`, and no `check.failed` is written for the warning; the partial chain alone does not establish approval readiness |
+| AC-06 | A deal with VAT type, 2307 rate and government flag set | The full Accounting workflow computes totals | Totals are computed by the system, and totals differing from Bitrix24 are kept as Zentra's; this behavior is not covered by the partial chain in this branch |
 | AC-07 | Validation done, not approved | Purchasing tries to create a PO | `422`, chain stops at `DealApproved` |
 | AC-08 | A deal approved | Approve is called | Accounting `done`, Purchasing `in_progress`, event `review.approved` with `approved_by` |
 | AC-09 | A deal with items from two suppliers | Two POs are created | Both POs are linked to the deal; the same item on a second active PO stops at `DuplicatePo` |
