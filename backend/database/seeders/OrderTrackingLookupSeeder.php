@@ -16,7 +16,12 @@ class OrderTrackingLookupSeeder extends Seeder
         ] as $index => $names) {
             $table = ['payment_modes', 'vat_types', 'withholding_rates'][$index];
             foreach ($names as $name) {
-                DB::table($table)->updateOrInsert(['name' => $name], ['is_active' => true, 'updated_at' => now(), 'created_at' => now()]);
+                DB::table($table)->insertOrIgnore([
+                    'name' => $name,
+                    'is_active' => true,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
             }
         }
 
@@ -36,10 +41,14 @@ class OrderTrackingLookupSeeder extends Seeder
             ['60 DAYS TERMS', 'client', 60],
         ];
         foreach ($terms as [$name, $type, $days]) {
-            DB::table('payment_terms')->updateOrInsert(
-                ['name' => $name, 'type' => $type],
-                ['days' => $days, 'is_active' => true, 'updated_at' => now(), 'created_at' => now()]
-            );
+            DB::table('payment_terms')->insertOrIgnore([
+                'name' => $name,
+                'type' => $type,
+                'days' => $days,
+                'is_active' => true,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
         }
     }
 }
