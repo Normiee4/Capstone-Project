@@ -14,13 +14,32 @@ class ChainRunner
     public function run(array $payload): ?CheckFailure
     {
         foreach ($this->handlers as $handler) {
-            $failure = $handler->handle($payload);
+            $result = $handler->handle($payload);
 
-            if ($failure !== null) {
-                return $failure;
+            if ($result instanceof CheckFailure) {
+                return $result;
             }
         }
 
         return null;
+    }
+
+    public function runWithWarnings(array $payload): ChainResult
+    {
+        $warnings = [];
+
+        foreach ($this->handlers as $handler) {
+            $result = $handler->handle($payload);
+
+            if ($result instanceof CheckFailure) {
+                return new ChainResult($result, $warnings);
+            }
+
+            if ($result instanceof CheckWarning) {
+                $warnings[] = $result;
+            }
+        }
+
+        return new ChainResult(null, $warnings);
     }
 }
