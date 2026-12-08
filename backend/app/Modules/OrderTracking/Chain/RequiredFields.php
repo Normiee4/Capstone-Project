@@ -10,11 +10,7 @@ class RequiredFields implements Handler
     {
         $dealNumber = $payload['deal_number'] ?? null;
 
-        $clientReference = $payload['bitrix_client_ref']
-            ?? $payload['client_reference']
-            ?? $payload['clientReference']
-            ?? $payload['client_id']
-            ?? null;
+        $clientReference = $payload['bitrix_client_ref'] ?? null;
 
         $items = $payload['items'] ?? null;
 

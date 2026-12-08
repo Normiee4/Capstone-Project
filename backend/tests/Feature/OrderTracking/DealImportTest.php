@@ -78,6 +78,39 @@ class DealImportTest extends TestCase
         ));
     }
 
+    public function test_blank_product_name_precedes_fractional_quantity_failure(): void
+    {
+        $payload = $this->payload();
+        $payload['items'][0]['product_name'] = '   ';
+        $payload['items'][0]['quantity'] = 1.5;
+
+        $failure = app(DealImportService::class)->import($payload);
+
+        $this->assertInstanceOf(ImportFailure::class, $failure);
+        $this->assertSame('ItemLines', $failure->failed_check);
+        $this->assertSame(
+            'Each item must have a product name, quantity, and price above zero.',
+            $failure->reason,
+        );
+    }
+
+    public function test_an_earlier_fractional_quantity_precedes_a_later_blank_product_name(): void
+    {
+        $payload = $this->payload();
+        $payload['items'][0]['quantity'] = 1.5;
+        $payload['items'][] = [
+            'product_name' => '   ',
+            'quantity' => 1,
+            'unit_price' => 150.25,
+        ];
+
+        $failure = app(DealImportService::class)->import($payload);
+
+        $this->assertInstanceOf(ImportFailure::class, $failure);
+        $this->assertSame('ItemLines', $failure->failed_check);
+        $this->assertSame('Item quantity must be a whole number above zero.', $failure->reason);
+    }
+
     public function test_nullable_stage_event_deal_id_retains_its_foreign_key_and_is_limited_to_failed_imports(): void
     {
         $foreignKeys = DB::select("PRAGMA foreign_key_list('stage_events')");
