@@ -183,7 +183,7 @@ export default function ModuleDetailPage() {
             field_type: f.field_type,
             is_required: f.is_required,
             enum_options:
-              f.field_type === "status" ? f.enum_options ?? [] : undefined,
+              f.field_type === "status" ? (f.enum_options ?? []) : undefined,
             sort_order: index,
           })),
       })
@@ -191,9 +191,7 @@ export default function ModuleDetailPage() {
       syncFormState(updated)
       setNotice("Module schema updated.")
     } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : "Failed to save module."
-      )
+      setError(err instanceof ApiError ? err.message : "Failed to save module.")
     } finally {
       setSavingSchema(false)
     }
@@ -410,7 +408,7 @@ export default function ModuleDetailPage() {
       {error ? (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          className="flex items-start gap-2.5 rounded-lg border border-danger/25 bg-danger-soft px-4 py-3 text-sm text-danger-text"
         >
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
           <span>{error}</span>
@@ -420,14 +418,14 @@ export default function ModuleDetailPage() {
       {notice ? (
         <div
           role="status"
-          className="flex items-start gap-2.5 rounded-md border border-success/30 bg-success/10 px-4 py-3 text-sm text-success"
+          className="flex items-start gap-2.5 rounded-md border border-success/25 bg-success-soft px-4 py-3 text-sm text-success-text"
         >
           <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
           <span>{notice}</span>
         </div>
       ) : null}
 
-      <div className="flex border-b border-border">
+      <div className="flex border-b border-border-soft">
         {(
           [
             { key: "schema", label: "Schema and details" },
@@ -441,7 +439,7 @@ export default function ModuleDetailPage() {
             onClick={() => setTab(item.key)}
             className={`border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
               tab === item.key
-                ? "border-foreground text-foreground"
+                ? "border-signal text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
@@ -880,9 +878,7 @@ export default function ModuleDetailPage() {
                     id="batch-csv"
                     type="file"
                     accept=".csv,.txt"
-                    onChange={(e) =>
-                      setBatchFile(e.target.files?.[0] ?? null)
-                    }
+                    onChange={(e) => setBatchFile(e.target.files?.[0] ?? null)}
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -919,7 +915,7 @@ export default function ModuleDetailPage() {
 
       {tab === "records" ? (
         <div className="space-y-6">
-          {(canManage || canCreateRecords) ? (
+          {canManage || canCreateRecords ? (
             <div className="grid gap-4 md:grid-cols-2">
               <Card>
                 <CardHeader>
@@ -933,9 +929,7 @@ export default function ModuleDetailPage() {
                   <Input
                     type="file"
                     accept=".csv,.txt"
-                    onChange={(e) =>
-                      setImportFile(e.target.files?.[0] ?? null)
-                    }
+                    onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
                   />
                   <Button
                     type="button"
@@ -1068,9 +1062,7 @@ export default function ModuleDetailPage() {
                     variant="outline"
                     size="xs"
                     disabled={recordsPage <= 1}
-                    onClick={() =>
-                      setRecordsPage((p) => Math.max(1, p - 1))
-                    }
+                    onClick={() => setRecordsPage((p) => Math.max(1, p - 1))}
                   >
                     Previous
                   </Button>

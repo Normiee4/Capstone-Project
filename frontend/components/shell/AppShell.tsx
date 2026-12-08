@@ -3,27 +3,27 @@
 import * as React from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { useTheme } from "next-themes"
 import {
   LayoutDashboard,
   GitBranch,
   Boxes,
   DatabaseBackup,
+  Network,
   Box,
   Menu,
   X,
   ChevronDown,
   Check,
   RotateCcw,
-  Sun,
-  Moon,
   AlertTriangle,
   ChevronRight,
   PanelLeft,
   ShieldCheck,
   LogOut,
 } from "lucide-react"
+import { ThemeToggle } from "@/components/theme-toggle"
 import { cn } from "@/lib/utils"
+import { useAuth } from "@/lib/auth"
 import { useUiStore } from "@/lib/stores/ui-store"
 import { ROLES } from "@/lib/workspace/seed"
 import { fmtInt } from "@/lib/workspace/format"
@@ -34,7 +34,8 @@ import { StatusChip } from "@/components/ui/workspace-ui"
 const PRIMARY_NAV = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
   { href: "/pipeline", label: "Data pipeline", icon: GitBranch },
-  { href: "/registry", label: "Module registry", icon: Boxes },
+  { href: "/workspace/modules", label: "Module registry", icon: Boxes },
+  { href: "/workspace/integrations", label: "Integration hub", icon: Network },
   { href: "/backups", label: "Backups & restore", icon: DatabaseBackup },
 ]
 
@@ -48,33 +49,53 @@ function getPageMeta(pathname: string, moduleName?: string) {
   if (pathname.startsWith("/pipeline")) {
     return {
       title: "Data pipeline",
-      subtitle: "Validation rules, staged ingestion runs, and rejected-record triage",
+      subtitle:
+        "Validation rules, staged ingestion runs, and rejected-record triage",
     }
   }
-  if (pathname.startsWith("/registry")) {
+  if (pathname === "/workspace") {
+    return {
+      title: "Workspace overview",
+      subtitle:
+        "Registered modules, department KPIs, and connected external systems",
+    }
+  }
+  if (
+    pathname.startsWith("/registry") ||
+    pathname.startsWith("/workspace/modules")
+  ) {
     return {
       title: "Module registry",
       subtitle: "Connect native or external systems and toggle active modules",
     }
   }
+  if (pathname.startsWith("/workspace/integrations")) {
+    return {
+      title: "Integration hub",
+      subtitle: "Track external connected systems, endpoints, and sync health",
+    }
+  }
   if (pathname.startsWith("/backups")) {
     return {
       title: "Backups & restore",
-      subtitle: "Snapshot schedule, retention policy, and verified restore points",
+      subtitle:
+        "Snapshot schedule, retention policy, and verified restore points",
     }
   }
   if (pathname.startsWith("/module/")) {
     const isRecords = pathname.endsWith("/records")
     return {
-      title: moduleName ? `${moduleName}${isRecords ? " · Records" : ""}` : "Module",
+      title: moduleName
+        ? `${moduleName}${isRecords ? " · Records" : ""}`
+        : "Module",
       subtitle: isRecords
         ? "Searchable central database table, CSV export, and validated entry"
         : "Schema-driven metrics, trend telemetry, and domain operations",
     }
   }
   return {
-    title: "iFixz Workspace",
-    subtitle: "Centralized digital workspace",
+    title: "Zentra Integration",
+    subtitle: "Integration Platform as a Service",
   }
 }
 
@@ -82,7 +103,7 @@ const AUTH_ROUTES = new Set(["/login", "/forgot-password", "/reset-password"])
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  const { resolvedTheme, setTheme } = useTheme()
+  const { user, logout } = useAuth()
   const {
     state,
     role,
@@ -98,6 +119,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isAuthRoute = AUTH_ROUTES.has(pathname)
   const collapsed = useUiStore((s) => s.sidebarCollapsed)
   const toggleSidebar = useUiStore((s) => s.toggleSidebar)
+
+  const displayName = user ? user.name : role.person.name
+  const displayRoleLabel =
+    user?.role && user.role in ROLES
+      ? ROLES[user.role as RoleId].label
+      : role.label
 
   const [navOpen, setNavOpen] = React.useState(false)
   const [menuOpen, setMenuOpen] = React.useState(false)
@@ -126,7 +153,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed bottom-4 right-4 z-50 flex w-full max-w-sm flex-col gap-2"
+      className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-full max-w-sm flex-col gap-2"
     >
       {toasts.map((t) => (
         <div
@@ -176,7 +203,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-signal focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-sidebar-primary-foreground"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:rounded-full focus:bg-signal focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-sidebar-primary-foreground"
       >
         Skip to main content
       </a>
@@ -209,15 +236,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             aria-hidden="true"
             className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-signal text-xs font-bold text-sidebar-primary-foreground"
           >
-            iF
+            Z
           </div>
           {!collapsed && (
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold tracking-tight text-foreground">
-                iFixz Workspace
+                Zentra Integration
               </p>
               <p className="truncate text-[11px] text-muted-foreground">
-                Central database · v1
+                Integration Platform as a Service
               </p>
             </div>
           )}
@@ -231,10 +258,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
 
-        <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-3" aria-label="Primary">
+        <nav
+          className="flex-1 space-y-6 overflow-y-auto px-3 py-3"
+          aria-label="Primary"
+        >
           <div>
             {!collapsed ? (
-              <p className="px-3 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground/80">
+              <p className="px-3 pb-1.5 text-[11px] font-medium tracking-wider text-muted-foreground/80 uppercase">
                 Workspace
               </p>
             ) : (
@@ -268,7 +298,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         active ? "text-signal" : "text-muted-foreground"
                       )}
                     />
-                    {!collapsed && <span className="truncate">{item.label}</span>}
+                    {!collapsed && (
+                      <span className="truncate">{item.label}</span>
+                    )}
                   </Link>
                 )
               })}
@@ -277,67 +309,65 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <div>
             {!collapsed ? (
-              <p className="px-3 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground/80">
+              <p className="px-3 pb-1.5 text-[11px] font-medium tracking-wider text-muted-foreground/80 uppercase">
                 Modules
               </p>
             ) : (
               <div className="mx-2 mb-2 hidden h-px bg-sidebar-border lg:block" />
             )}
             <div className="space-y-0.5">
-              {activeModules.length === 0 ? (
-                !collapsed && (
-                  <p className="px-3 py-2 text-xs text-muted-foreground">
-                    No active modules.
-                  </p>
-                )
-              ) : (
-                activeModules.map((mod) => {
-                  const active = pathname.startsWith(`/module/${mod.id}`)
-                  const rejectedCount = state.rejected.filter(
-                    (r) => r.moduleId === mod.id
-                  ).length
-                  const isDown = mod.source.state === "down"
-                  return (
-                    <Link
-                      key={mod.id}
-                      href={`/module/${mod.id}`}
-                      title={collapsed ? mod.name : undefined}
-                      onClick={() => setNavOpen(false)}
-                      aria-current={active ? "page" : undefined}
-                      className={cn(
-                        "flex h-10 items-center gap-3 rounded-xl px-3 text-sm transition-colors",
-                        active
-                          ? "bg-muted font-medium text-foreground"
-                          : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-                        collapsed && "lg:justify-center lg:px-0"
-                      )}
-                    >
-                      <Box
-                        className={cn(
-                          "size-[18px] shrink-0",
-                          active ? "text-signal" : "text-muted-foreground"
-                        )}
-                      />
-                      {!collapsed && (
-                        <>
-                          <span className="flex-1 truncate">{mod.name}</span>
-                          {isDown && (
-                            <span
-                              title="Source unreachable"
-                              className="size-2 shrink-0 rounded-full bg-warn"
-                            />
-                          )}
-                          {rejectedCount > 0 && (
-                            <span className="rounded-full bg-danger-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-danger-text">
-                              {rejectedCount}
-                            </span>
-                          )}
-                        </>
-                      )}
-                    </Link>
+              {activeModules.length === 0
+                ? !collapsed && (
+                    <p className="px-3 py-2 text-xs text-muted-foreground">
+                      No active modules.
+                    </p>
                   )
-                })
-              )}
+                : activeModules.map((mod) => {
+                    const active = pathname.startsWith(`/module/${mod.id}`)
+                    const rejectedCount = state.rejected.filter(
+                      (r) => r.moduleId === mod.id
+                    ).length
+                    const isDown = mod.source.state === "down"
+                    return (
+                      <Link
+                        key={mod.id}
+                        href={`/module/${mod.id}`}
+                        title={collapsed ? mod.name : undefined}
+                        onClick={() => setNavOpen(false)}
+                        aria-current={active ? "page" : undefined}
+                        className={cn(
+                          "flex h-10 items-center gap-3 rounded-xl px-3 text-sm transition-colors",
+                          active
+                            ? "bg-muted font-medium text-foreground"
+                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                          collapsed && "lg:justify-center lg:px-0"
+                        )}
+                      >
+                        <Box
+                          className={cn(
+                            "size-[18px] shrink-0",
+                            active ? "text-signal" : "text-muted-foreground"
+                          )}
+                        />
+                        {!collapsed && (
+                          <>
+                            <span className="flex-1 truncate">{mod.name}</span>
+                            {isDown && (
+                              <span
+                                title="Source unreachable"
+                                className="size-2 shrink-0 rounded-full bg-warn"
+                              />
+                            )}
+                            {rejectedCount > 0 && (
+                              <span className="rounded-full bg-danger-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-danger-text">
+                                {rejectedCount}
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </Link>
+                    )
+                  })}
             </div>
           </div>
         </nav>
@@ -374,8 +404,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </span>
           {!collapsed && (
             <div className="min-w-0 leading-tight">
-              <p className="truncate font-medium text-foreground">{role.person.name}</p>
-              <p className="truncate text-[11px]">{role.label}</p>
+              <p className="truncate font-medium text-foreground">
+                {displayName}
+              </p>
+              <p className="truncate text-[11px]">{displayRoleLabel}</p>
             </div>
           )}
         </div>
@@ -394,12 +426,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <Menu className="size-4" />
             </button>
-            <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm">
+            <nav
+              aria-label="Breadcrumb"
+              className="flex min-w-0 items-center gap-1.5 text-sm"
+            >
               <span className="hidden truncate text-muted-foreground sm:inline">
                 Workspace
               </span>
               <ChevronRight className="hidden size-3.5 shrink-0 text-muted-foreground/60 sm:block" />
-              <span className="truncate font-medium text-foreground">{meta.title}</span>
+              <span className="truncate font-medium text-foreground">
+                {meta.title}
+              </span>
             </nav>
           </div>
 
@@ -417,19 +454,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="hidden md:inline-flex"
             />
 
-            <button
-              type="button"
-              onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-              aria-label="Toggle color theme"
-              title="Toggle theme (Press D)"
-              className="flex size-9 items-center justify-center rounded-lg border border-border-soft bg-background text-foreground-2 transition-colors hover:border-border hover:text-foreground"
-            >
-              {resolvedTheme === "dark" ? (
-                <Sun className="size-4" />
-              ) : (
-                <Moon className="size-4" />
-              )}
-            </button>
+            <ThemeToggle className="bg-background shadow-none" />
 
             <div className="relative" ref={menuRef}>
               <button
@@ -437,17 +462,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 onClick={() => setMenuOpen((v) => !v)}
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
-                className="flex h-9 items-center gap-2.5 rounded-lg border border-border-soft bg-background pl-1.5 pr-2.5 text-left transition-colors hover:border-border"
+                className="flex h-9 items-center gap-2.5 rounded-lg border border-border-soft bg-background pr-2.5 pl-1.5 text-left transition-colors hover:border-border"
               >
-                <span className="flex size-6 items-center justify-center rounded-md bg-primary text-[11px] font-bold text-primary-foreground">
-                  {role.person.initials}
+                <span className="flex size-6 items-center justify-center rounded-md bg-primary text-[11px] font-bold text-primary-foreground uppercase">
+                  {user ? user.name.slice(0, 2) : role.person.initials}
                 </span>
                 <span className="hidden sm:block">
-                  <span className="block text-xs font-semibold leading-tight text-foreground">
-                    {role.person.name}
+                  <span className="block text-xs leading-tight font-semibold text-foreground">
+                    {displayName}
                   </span>
                   <span className="block text-[10px] leading-tight text-muted-foreground">
-                    {role.label}
+                    {displayRoleLabel}
                   </span>
                 </span>
                 <ChevronDown className="size-3.5 text-muted-foreground" />
@@ -460,14 +485,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 >
                   <div className="border-b border-border-soft px-4 py-3">
                     <p className="text-sm font-semibold text-foreground">
-                      {role.person.name}
+                      {user ? user.name : role.person.name}
                     </p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      {role.blurb}
+                      {user
+                        ? `${user.email}${user.department ? ` · ${user.department}` : ""}`
+                        : role.blurb}
                     </p>
                   </div>
                   <div className="p-1.5">
-                    <p className="px-2.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                    <p className="px-2.5 py-1.5 font-mono text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
                       Switch role perspective
                     </p>
                     {(Object.keys(ROLES) as RoleId[]).map((id) => {
@@ -517,14 +544,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       <RotateCcw className="size-3.5 text-muted-foreground" />
                       <span>Reset workspace to empty</span>
                     </button>
-                    <Link
-                      href="/login"
-                      onClick={() => setMenuOpen(false)}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-foreground-2 transition-colors hover:bg-surface-warm"
-                    >
-                      <LogOut className="size-3.5 text-muted-foreground" />
-                      <span>Sign in page</span>
-                    </Link>
+                    {user ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false)
+                          void logout()
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-foreground-2 transition-colors hover:bg-surface-warm"
+                      >
+                        <LogOut className="size-3.5 text-muted-foreground" />
+                        <span>Sign out</span>
+                      </button>
+                    ) : (
+                      <Link
+                        href="/login"
+                        onClick={() => setMenuOpen(false)}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-foreground-2 transition-colors hover:bg-surface-warm"
+                      >
+                        <LogOut className="size-3.5 text-muted-foreground" />
+                        <span>Sign in page</span>
+                      </Link>
+                    )}
                   </div>
                 </div>
               )}
@@ -535,7 +576,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex-1 overflow-y-auto px-5 pb-8 pt-4 sm:px-8 lg:px-10 lg:pt-6"
+          className="flex-1 overflow-y-auto px-5 pt-4 pb-8 sm:px-8 lg:px-10 lg:pt-6"
         >
           <div className="mx-auto max-w-[1280px] space-y-6">
             <div className="space-y-1">

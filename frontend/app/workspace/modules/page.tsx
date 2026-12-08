@@ -2,13 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
-import {
-  ArrowUpRight,
-  Plus,
-  RefreshCw,
-  Search,
-  Trash2,
-} from "lucide-react"
+import { ArrowUpRight, Plus, RefreshCw, Search, Trash2 } from "lucide-react"
 import { RegisterModuleDialog } from "@/components/modules/register-module-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -94,9 +88,7 @@ export default function ModuleRegistryPage() {
     try {
       const updated = await modulesApi.updateStatus(mod.module_id, nextStatus)
       setModules((prev) =>
-        prev.map((item) =>
-          item.module_id === mod.module_id ? updated : item
-        )
+        prev.map((item) => (item.module_id === mod.module_id ? updated : item))
       )
     } catch (err) {
       setError(
@@ -137,15 +129,45 @@ export default function ModuleRegistryPage() {
   }, [modules, search, typeFilter])
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Module registry
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Manage department schemas, pipeline rules, and record imports.
-          </p>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative min-w-56 sm:w-64">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Filter by name, key, or department"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="border-border-soft bg-card pl-9 shadow-none"
+            />
+          </div>
+
+          <Select
+            aria-label="Filter by status"
+            value={statusFilter}
+            onChange={(e) => {
+              setPage(1)
+              setStatusFilter(e.target.value as "all" | ModuleStatus)
+            }}
+            className="w-36 border-border-soft bg-card shadow-none"
+          >
+            <option value="all">All statuses</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </Select>
+
+          <Select
+            aria-label="Filter by type"
+            value={typeFilter}
+            onChange={(e) =>
+              setTypeFilter(e.target.value as "all" | ModuleType)
+            }
+            className="w-32 border-border-soft bg-card shadow-none"
+          >
+            <option value="all">All types</option>
+            <option value="native">Native</option>
+            <option value="external">External</option>
+          </Select>
         </div>
 
         <div className="flex items-center gap-2">
@@ -156,7 +178,9 @@ export default function ModuleRegistryPage() {
             onClick={() => void loadModules()}
             disabled={loading}
           >
-            <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw
+              className={`size-3.5 ${loading ? "animate-spin" : ""}`}
+            />
             Refresh
           </Button>
           {canManage ? (
@@ -168,56 +192,17 @@ export default function ModuleRegistryPage() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative min-w-56 flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Filter by name, key, or department"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-9"
-          />
-        </div>
-
-        <Select
-          aria-label="Filter by status"
-          value={statusFilter}
-          onChange={(e) => {
-            setPage(1)
-            setStatusFilter(e.target.value as "all" | ModuleStatus)
-          }}
-          className="w-36"
-        >
-          <option value="all">All statuses</option>
-          <option value="active">Active</option>
-          <option value="inactive">Inactive</option>
-        </Select>
-
-        <Select
-          aria-label="Filter by type"
-          value={typeFilter}
-          onChange={(e) =>
-            setTypeFilter(e.target.value as "all" | ModuleType)
-          }
-          className="w-36"
-        >
-          <option value="all">All types</option>
-          <option value="native">Native</option>
-          <option value="external">External</option>
-        </Select>
-      </div>
-
       {error ? (
-        <div className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div className="rounded-lg border border-danger/25 bg-danger-soft px-4 py-3 text-sm text-danger-text">
           {error}
         </div>
       ) : null}
 
-      <div className="overflow-hidden rounded-lg border border-border bg-card">
+      <div className="overflow-hidden rounded-xl border border-border-soft bg-card">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
-              <tr className="border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
+              <tr className="border-b border-border-soft bg-surface-warm/70 text-xs font-medium text-muted-foreground">
                 <th className="px-4 py-3">Module</th>
                 <th className="px-4 py-3">Address key</th>
                 <th className="px-4 py-3">Department</th>
@@ -227,7 +212,7 @@ export default function ModuleRegistryPage() {
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody className="divide-y divide-border-soft">
               {loading ? (
                 <tr>
                   <td

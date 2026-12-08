@@ -2,46 +2,64 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useTheme } from "next-themes"
+import { useRouter, useSearchParams } from "next/navigation"
 import {
+  AlertCircle,
   ArrowRight,
   Eye,
   EyeOff,
+  Loader2,
   Lock,
   Mail,
-  Moon,
-  Sun,
 } from "lucide-react"
+import { ThemeToggle } from "@/components/theme-toggle"
 import { PillButton } from "@/components/ui/workspace-ui"
+import { ApiError } from "@/lib/api/client"
+import { useAuth } from "@/lib/auth"
 
-export default function LoginPage() {
-  const { resolvedTheme, setTheme } = useTheme()
+function LoginContent() {
+  const router = useRouter()
+  const searchParams = useSearchParams()
+  const { login } = useAuth()
 
   const [email, setEmail] = React.useState("")
   const [password, setPassword] = React.useState("")
-  const [remember, setRemember] = React.useState(false)
   const [showPassword, setShowPassword] = React.useState(false)
+  const [error, setError] = React.useState<string | null>(null)
+  const [submitting, setSubmitting] = React.useState(false)
 
-  function handleSubmit(e: React.FormEvent) {
+  const nextParam = searchParams.get("next")
+  const safeNext =
+    nextParam &&
+    nextParam.startsWith("/") &&
+    !nextParam.startsWith("//") &&
+    !nextParam.startsWith("/\\")
+      ? nextParam
+      : "/workspace/modules"
+
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    setError(null)
+    setSubmitting(true)
+    try {
+      await login(email.trim(), password)
+      router.push(safeNext)
+      router.refresh()
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to reach the authentication server."
+      )
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
     <div className="relative flex min-h-dvh flex-col justify-center bg-background px-4 py-10 text-foreground sm:px-6">
-      <div className="absolute right-4 top-4 sm:right-6 sm:top-6">
-        <button
-          type="button"
-          onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-          aria-label="Toggle color theme"
-          title="Toggle theme (Press D)"
-          className="flex size-9 items-center justify-center rounded-lg border border-border-soft bg-card text-foreground-2 shadow-soft transition-colors hover:border-border hover:text-foreground"
-        >
-          {resolvedTheme === "dark" ? (
-            <Sun className="size-4" />
-          ) : (
-            <Moon className="size-4" />
-          )}
-        </button>
+      <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
+        <ThemeToggle />
       </div>
 
       <div className="mx-auto w-full max-w-md space-y-6">
@@ -50,18 +68,27 @@ export default function LoginPage() {
             aria-hidden="true"
             className="mb-4 flex size-11 items-center justify-center rounded-xl bg-signal text-sm font-bold text-sidebar-primary-foreground shadow-soft"
           >
-            iF
+            Z
           </div>
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            Sign in to iFixz Workspace
+            Sign in to Zentra Integration
           </h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            Centralized digital workspace for operations, pipelines, and inventory
+            Integration Platform as a Service
           </p>
         </div>
 
         <section className="overflow-hidden rounded-2xl border border-border-soft bg-card shadow-float">
           <form onSubmit={handleSubmit} className="space-y-4 p-6 sm:p-7">
+            {error ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-lg border border-danger/25 bg-danger-soft px-3.5 py-2.5 text-xs font-medium text-danger-text"
+              >
+                <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            ) : null}
             <div className="space-y-1.5">
               <label
                 htmlFor="login-email"
@@ -70,7 +97,7 @@ export default function LoginPage() {
                 Work email
               </label>
               <div className="relative">
-                <Mail className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Mail className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                 <input
                   id="login-email"
                   type="email"
@@ -79,7 +106,7 @@ export default function LoginPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@company.com"
-                  className="h-10 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-signal focus:outline-none"
+                  className="h-10 w-full rounded-lg border border-input bg-background pr-3 pl-9 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-signal focus:outline-none"
                 />
               </div>
             </div>
@@ -100,7 +127,7 @@ export default function LoginPage() {
                 </Link>
               </div>
               <div className="relative">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Lock className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                 <input
                   id="login-password"
                   type={showPassword ? "text" : "password"}
@@ -109,13 +136,13 @@ export default function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
-                  className="h-10 w-full rounded-lg border border-input bg-background pl-9 pr-10 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-signal focus:outline-none"
+                  className="h-10 w-full rounded-lg border border-input bg-background pr-10 pl-9 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-signal focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-2 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-warm hover:text-foreground"
+                  className="absolute top-1/2 right-2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-warm hover:text-foreground"
                 >
                   {showPassword ? (
                     <EyeOff className="size-4" />
@@ -126,19 +153,18 @@ export default function LoginPage() {
               </div>
             </div>
 
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-              <input
-                type="checkbox"
-                checked={remember}
-                onChange={(e) => setRemember(e.target.checked)}
-                className="size-4 rounded border-input accent-signal"
-              />
-              <span>Keep me signed in on this device</span>
-            </label>
-
-            <PillButton type="submit" className="w-full">
-              Sign in
-              <ArrowRight className="size-4" />
+            <PillButton type="submit" className="w-full" disabled={submitting}>
+              {submitting ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  Signing in
+                </>
+              ) : (
+                <>
+                  Sign in
+                  <ArrowRight className="size-4" />
+                </>
+              )}
             </PillButton>
           </form>
         </section>
@@ -148,5 +174,17 @@ export default function LoginPage() {
         </p>
       </div>
     </div>
+  )
+}
+
+export default function LoginPage() {
+  return (
+    <React.Suspense
+      fallback={
+        <div className="flex min-h-dvh items-center justify-center bg-background" />
+      }
+    >
+      <LoginContent />
+    </React.Suspense>
   )
 }
