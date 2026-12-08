@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Deal extends Model implements ScopeResolvable
 {
@@ -53,6 +54,11 @@ class Deal extends Model implements ScopeResolvable
     public function stageEvents(): HasMany
     {
         return $this->hasMany(StageEvent::class, 'deal_id', 'deal_id');
+    }
+
+    public function review(): HasOne
+    {
+        return $this->hasOne(DealReview::class, 'deal_id', 'deal_id');
     }
 
     public function resolveScope(User $user, string $action, string $scope): bool
