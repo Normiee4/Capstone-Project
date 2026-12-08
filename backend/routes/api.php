@@ -25,6 +25,8 @@ Route::prefix('v1')->group(function () {
         });
 
         Route::prefix('order-tracking')->group(function () {
+            Route::post('/deals/{deal}/accounting/validate', [AccountingApprovalController::class, 'validate'])
+                ->middleware('can:tracking.act');
             Route::post('/deals/{deal}/accounting/approve', [AccountingApprovalController::class, 'approve'])
                 ->middleware('can:tracking.stage.approve');
         });
