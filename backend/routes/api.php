@@ -3,6 +3,7 @@
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ModuleController;
 use App\Http\Controllers\ModuleRecordController;
+use App\Http\Controllers\OrderTracking\AccountingApprovalController;
 use App\Http\Controllers\OrderTracking\ImportFailureController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\UserController;
@@ -21,6 +22,11 @@ Route::prefix('v1')->group(function () {
         Route::prefix('order-tracking')->middleware('can:tracking.import.retry')->group(function () {
             Route::get('/import-failures', [ImportFailureController::class, 'index']);
             Route::post('/import-failures/{failure}/retry', [ImportFailureController::class, 'retry']);
+        });
+
+        Route::prefix('order-tracking')->group(function () {
+            Route::post('/deals/{deal}/accounting/approve', [AccountingApprovalController::class, 'approve'])
+                ->middleware('can:tracking.stage.approve');
         });
 
         Route::get('/users', [UserController::class, 'index'])->middleware('can:users.view');
