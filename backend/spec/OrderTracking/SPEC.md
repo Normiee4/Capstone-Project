@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v1.4` (modified: Accounting CoR scope, warning results and canonical handler payload; see Revision History)
+- **Version:** `v1.5` (modified: Accounting withholding and total-computation rules; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -13,6 +13,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v1.5 | **Modified (2026-12-07).** Defined Accounting withholding and total-computation rules from iFixz sample invoices; documented the new canonical inputs, fixed-rate/table behavior, rounding assumption, and unresolved combinations. | 1, 3, 3A, 5, 7, 8, 9 |
 | v1.4 | **Modified (2026-12-05).** Defined the partial Accounting CoR branch, its canonical payload, warning-only result behavior, and deferred checks; clarified that this partial chain does not establish approval readiness. | 3A, 7, 8 |
 | v1.3 | **Modified (2026-12-04).** Clarified import-time stage statuses and canonical Lead CRM payload; allowed unattached `check.failed` history only for failed imports; documented retry source availability, repeated failure updates, and pending Bitrix24 client verification. | 3, 3A, 5, 6, 7, 8 |
 | v1.2 | **Modified (2026-12-04).** Added the optional Technical stage, Invoicing display name, Technical data and status rules, deal/stage authorization, transactional append-only history, after-commit Laravel events, proposed technician assignments, security rules, and acceptance criteria. | 1, 2, 3, 3A, 4, 5, 6, 7, 8, 9 |
@@ -52,6 +53,7 @@
 - **A deal can have several POs.** Example: Deal #52837 carries four supplier PO numbers (`PO00022108`, `PO00022109`, `PO00022177`, `PO00022237`) in one Bitrix24 "Supplier PO Number" field, next to "PO Created Date" and "Supplier Name".
 - **A generated (approved) PO cannot be changed.** To change it, Purchasing issues a new PO (a "re-PO") that replaces it.
 - **Unit cost is what iFixz paid the supplier.** Sales gives the selling price, with the margin already included, and **the selling price is what goes on the invoice**.
+- Accounting sample-invoice rules: VAT-inclusive VAT is gross total / 1.12 * 0.12, and net of VAT is gross total minus VAT. Zero-rated VAT is 0. For VAT-inclusive withholding, products use 1% of net of VAT and services use 2%; zero-rated withholding is 1% of gross. For VAT-inclusive government products, withholding is 6% of net of VAT (1% + 5%). Amount due is gross total minus withholding; VAT is not subtracted again. Amounts are expressed to two decimal places. Open Items record the remaining assumptions and unresolved combinations.
 
 ---
 
@@ -240,7 +242,7 @@ Derived per deal (not stored as columns on `payments`): `paid_amount`, `unpaid_a
 | 50% CASH | 60 DAYS TERMS |
 | 50% - 30DAYS | |
 
-(PDC = post-dated check.) Still unconfirmed and seeded with sensible defaults only: `payment_modes` (cash, check, bank transfer), `vat_types` (inclusive, zero-rated, exempt) and `withholding_rates` (see Open Items).
+(PDC = post-dated check.) Still unconfirmed and seeded with sensible defaults only: `payment_modes` (cash, check, bank transfer), `vat_types` (inclusive, zero-rated, exempt) and `withholding_rates` (currently contains the name-only lookup value `none`; see Open Items). The Accounting calculation below uses the fixed rates stated in this spec rather than the `withholding_rates` lookup (assumption pending iFixz confirmation).
 
 #### `stage_assignments`
 | Column | Type | Constraints / Default | Notes |
@@ -322,13 +324,13 @@ The eight checks and their order are:
 1. `DealDetails` - client, items and prices complete. **Included in this branch.**
 2. `UnpaidBalance` - previous unpaid deals: **warning only**. **Included in this branch.**
 3. `PaymentMode` - mode is selected. **Included in this branch.**
-4. `PaymentTerms` - terms fit the mode. **Deferred:** Section 3 defines payment-term types and days, but not which terms fit which payment modes.
+4. `PaymentTerms` - terms fit the mode. **Deferred:** Section 3 defines payment-term types and days, but not which terms fit which payment modes. Do not infer compatibility rules.
 5. `VatType` - inclusive, zero-rated or exempt. **Included in this branch.**
-6. `Withholding2307` - applies, and which rate. **Deferred:** Section 9, Open Item 15 leaves withholding rates open; the applicability and rate-selection rule is not defined.
-7. `Government` - extra VAT withholding. **Deferred** pending confirmed formula and rounding rules.
-8. `TotalComputation` - cost and tax add up. **Deferred** pending confirmed formula and rounding rules.
+6. `Withholding2307` - checks the VAT type and `sale_category`; receives `is_government`, items and gross total as inputs to the profile calculation. For VAT-inclusive non-government sales, computes 1% of net of VAT for products or 2% for services. For zero-rated non-government sales, computes 1% of gross, regardless of category. VAT-exempt withholding is unresolved (Open Item 31).
+7. `Government` - checks `is_government`, the VAT type and `sale_category`; receives net of VAT and the `Withholding2307` result. For VAT-inclusive government products only, computes total withholding as 6% of net of VAT (1% + 5%). For non-government sales it leaves the `Withholding2307` result unchanged. Government with zero-rated VAT is unresolved (Open Item 32), and government services are unresolved (Open Item 33).
+8. `TotalComputation` - recomputes gross total from the submitted item quantities and unit prices, then recomputes VAT, net of VAT, withholding and amount due from the items and VAT/withholding profile. It compares recomputed `subtotal` (gross total), `vat_amount`, `withholding_amount` and `total` (amount due) with the supplied amounts. Amount due is gross total minus withholding; VAT is not subtracted again. A mismatch fails this check. Rounding is half-up to two decimals as an assumption pending iFixz confirmation (Open Item 28). The calculation rules for unresolved VAT/withholding combinations are not defined.
 
-This branch's canonical Accounting payload contains only the input required by its four included checks. Requiredness is enforced by the handlers, not only by a service. Handlers accept only these key names; aliases are not part of this contract.
+The canonical Accounting payload uses only the key names below; handlers enforce requiredness, and aliases are not part of this contract. The exact names and required status of `sale_category` and `is_government` are assumptions pending iFixz confirmation (Open Item 29).
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -337,11 +339,18 @@ This branch's canonical Accounting payload contains only the input required by i
 | `items[].product_name` | non-empty string | Yes | Item description. |
 | `items[].quantity` | positive integer | Yes | Item quantity. |
 | `items[].unit_price` | positive `decimal(15,2)` value, represented as a decimal string | Yes | Selling price for the item. |
+| `sale_category` | string enum: `products` or `services` | Yes | Category used by `Withholding2307`. |
+| `is_government` | boolean | Yes | Government profile flag used by `Government`. |
 | `unpaid_balance_result` | boolean | Yes | Result supplied to `UnpaidBalance`: whether previous unpaid deals were found. `true` produces a warning; `false` produces no warning. The Zentra/Bitrix24 data source and how this result is obtained remain open. |
 | `payment_mode_id` | positive integer or `null` | Yes | Selected payment-mode lookup ID checked by `PaymentMode`; `null` or a missing key fails the check. |
+| `payment_term_id` | positive integer or `null` | Deferred | Selected client payment-term lookup ID passed to `PaymentTerms`; compatibility and requiredness remain deferred. |
 | `vat_type_id` | positive integer or `null` | Yes | Selected VAT-type lookup ID checked by `VatType`; `null` or a missing key fails the check. The ID must identify `inclusive`, `zero-rated` or `exempt`. |
+| `subtotal` | non-negative `decimal(15,2)` value, represented as a decimal string | Yes | Supplied gross total compared by `TotalComputation`. |
+| `vat_amount` | non-negative `decimal(15,2)` value, represented as a decimal string | Yes | Supplied VAT amount compared by `TotalComputation`. |
+| `withholding_amount` | non-negative `decimal(15,2)` value, represented as a decimal string | Yes | Supplied withholding compared by `TotalComputation`. |
+| `total` | non-negative `decimal(15,2)` value, represented as a decimal string | Yes | Supplied amount due compared by `TotalComputation`. |
 
-The Accounting chain returns warnings separately from blocking failures. `UnpaidBalance` adds a warning and the chain continues to `PaymentMode`; a warning is not a failure and is not recorded as `check.failed`. A blocking failure still stops the chain as specified in Section 7. Passing this partial chain does **not** make a deal ready for approval: `PaymentTerms`, `Withholding2307`, `Government` and `TotalComputation` remain unchecked in this branch, and validation/approval are separate workflow steps.
+The Accounting chain returns warnings separately from blocking failures. `UnpaidBalance` adds a warning and the chain continues to `PaymentMode`; a warning is not a failure and is not recorded as `check.failed`. A blocking failure still stops the chain as specified in Section 7. The eight checks remain in the order above; `PaymentTerms` stays deferred, while the withholding and total-computation rules are defined subject to the assumptions and open combinations in Section 9. Passing checks does not merge validation and approval, which remain separate workflow steps.
 
 **Class `DealReview`:** `dealId`, `terms`, `paymentMode`, `taxProfile`, `total`, `validatedBy`, `approvedBy`. **Behaviors:** `computeTotals()`, `validate()`, `approve()`, `returnDeal()`, `requestPo()`.
 
@@ -529,7 +538,7 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `GET` | `/deals` | `can:tracking.view` | Query: `stage`, `status`, `q` (deal number), `page` | `200` paginated deals with per-stage status, scoped by role |
 | `GET` | `/deals/{deal}` | `can:tracking.view,deal` | | `200` deal, items, `deal_stages`, derived overall status |
 | `GET` | `/deals/{deal}/timeline` | `can:tracking.view,deal` | | `200` `stage_events` in order (history) |
-| `POST` | `/deals/{deal}/accounting/validate` | `can:tracking.act` + stage guard | `payment_mode_id`, `payment_term_id`, `vat_type_id`, `withholding_2307_rate_id`, `is_government` | `200` review with computed totals, or `422` with failed check |
+| `POST` | `/deals/{deal}/accounting/validate` | `can:tracking.act` + stage guard | Canonical Accounting payload keys listed in Stage 2, including `sale_category` and `is_government`; `PaymentTerms` behavior remains deferred; no alias keys | `200` review with recomputed totals, or `422` with failed check |
 | `POST` | `/deals/{deal}/accounting/approve` | `can:tracking.stage.approve` | | `200`; moves deal to Purchasing |
 | `POST` | `/deals/{deal}/accounting/return` | `can:tracking.stage.approve` | `reason` | `200`; status `returned` |
 | `POST` | `/deals/{deal}/purchase-orders` | `can:tracking.act` + stage guard | `source_type`, `supplier_name`, `items[]` | `201` draft PO, or `422` with failed check |
@@ -608,6 +617,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
   3. Implement the code until all tests pass.
 - **Sanitize before comparing.** Any Bitrix24 value used for matching or filtering (stage names such as "Deal won", payment terms, remarks) must first have invisible characters removed (zero-width characters `U+200B`-`U+200D`, `U+2060`, `U+FEFF`, non-breaking spaces), whitespace collapsed and trimmed, and be compared case-insensitively.
 - **CoR rule:** checks run synchronously in the listed order. The first blocking failure stops the chain, returns the check name and reason, and writes a `check.failed` row synchronously in the same database transaction. Warning-only results are returned separately from failures, do not stop the chain, and are not written as `check.failed`. For Accounting, `UnpaidBalance` is warning-only. Passing a partial Accounting chain does not establish that the deal is ready for approval. CoR determines whether an action is allowed; events announce actions that have already happened.
+- **Accounting amounts:** compute item gross total from quantity times unit price. For VAT-inclusive sales, VAT = gross total / 1.12 * 0.12 and net of VAT = gross total - VAT. For zero-rated sales, VAT = 0 and net of VAT = gross total. For VAT-inclusive non-government sales, 2307 withholding is 1% of net of VAT for products or 2% for services; for zero-rated non-government sales it is 1% of gross. For VAT-inclusive government products only, total withholding is 6% of net of VAT. Amount due = gross total - withholding, without subtracting VAT again. Round computed amounts half-up to two decimals as an assumption pending iFixz confirmation; see Section 9. Do not calculate unresolved VAT-exempt withholding, government zero-rated withholding or government-services withholding.
 - **Import payload:** `DealImportService` forwards only the canonical keys listed in Stage 1 to the handlers. The service additionally rejects missing/blank `items[].product_name` as `ItemLines`; existing handlers remain unchanged.
 - **Retry source:** `DealSource` supplies the current payload for a `bitrix_deal_id`. The default implementation reports `503` while Bitrix24 is disconnected and leaves the failure unchanged. No Bitrix24 call is made by this slice.
 - **Event rule:** Laravel publish-subscribe events/listeners run without an external message broker. Dispatch `TrackingActionCompleted` after the action transaction commits and `DealStageCompleted` after the stage-completion transaction commits. Listeners handle Bitrix24 write-back and notifications only; history is already committed with the action. Listener failures do not undo the committed action/history; Bitrix24 write-back is retried.
@@ -629,6 +639,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 - [ ] History is append-only and every stage action, including a failed CoR check, writes its `stage_events` row synchronously in the same database transaction.
 - [ ] Laravel events are dispatched after commit; listeners handle Bitrix24 write-back and applicable notifications only. Listener failures do not undo committed actions/history and failed Bitrix24 write-back is retried.
 - [ ] Technical duration is derived from the existing stage timestamps, from `in_progress` until `done`; only the target duration is open and no duration field is added.
+- [ ] Accounting totals are recomputed from items and the VAT/withholding profile and compared with supplied amounts; amount due is gross less withholding, not gross less VAT and withholding.
 
 **Given / When / Then**
 
@@ -642,7 +653,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-03c | The same Bitrix24 deal fails again | An import attempt runs | The open failure row is updated, attempts increment, and another `check.failed` event is written |
 | AC-04 | An item with quantity 0 | Import runs | Chain stops at `ItemLines` |
 | AC-05 | `UnpaidBalance` receives `unpaid_balance_result = true` | The partial Accounting chain runs | The warning is returned separately from failures, the chain continues to `PaymentMode`, and no `check.failed` is written for the warning; the partial chain alone does not establish approval readiness |
-| AC-06 | A deal with VAT type, 2307 rate and government flag set | The full Accounting workflow computes totals | Totals are computed by the system, and totals differing from Bitrix24 are kept as Zentra's; this behavior is not covered by the partial chain in this branch |
+| AC-06 | Accounting submits VAT type, sale category, government flag, items and supplied amounts | The full Accounting workflow runs `Withholding2307`, `Government` and `TotalComputation` in the listed order | VAT-inclusive products at 112.00 produce VAT 12.00, net 100.00, withholding 1.00 and amount due 111.00; services at 112.00 produce withholding 2.00 and due 110.00; zero-rated non-government gross 1,000.00 produces VAT 0, withholding 10.00 and due 990.00; VAT-inclusive government products gross 112.00 produce withholding 6.00 and due 106.00. Recomputed values are compared with supplied amounts, and Zentra's computed totals win over Bitrix24 |
 | AC-07 | Validation done, not approved | Purchasing tries to create a PO | `422`, chain stops at `DealApproved` |
 | AC-08 | A deal approved | Approve is called | Accounting `done`, Purchasing `in_progress`, event `review.approved` with `approved_by` |
 | AC-09 | A deal with items from two suppliers | Two POs are created | Both POs are linked to the deal; the same item on a second active PO stops at `DuplicatePo` |
@@ -718,7 +729,7 @@ Not blockers. The full question list for iFixz (split by stage and by employee/h
 | 12 | What "generate PO" outputs; PO cancellation (not only re-PO); re-PO of a PO that already has receipts | "Generate" records the PO and moves the deal forward. **Edits after generation resolved** (locked, re-PO). Cancellation and re-PO with receipts: block the re-PO until iFixz answers | Team / iFixz |
 | 13 | Does Delivery need an SI, or is a DR enough | Require SI; allow DR-only only after iFixz confirms | iFixz |
 | 14 | Walk-in handling in Delivery | Not implemented | iFixz |
-| 15 | **Partly resolved:** payment terms lists are confirmed and seeded. Still open: payment modes, VAT types, 2307 rates, government withholding | Seed cash/COD, check, bank transfer; VAT inclusive, zero-rated, exempt; rates entered by an admin later | iFixz |
+| 15 | **Partly resolved:** payment terms lists are confirmed and seeded; payment modes, VAT types, and the withholding rules and rates still require confirmation. The rules from sample invoices are specified in Section 3A, with assumptions listed below | Seed cash/COD, check, bank transfer; VAT inclusive, zero-rated, exempt; fixed rates in this spec for now, admin-editable later | iFixz |
 | 16 | Bitrix24 trigger mechanism (webhook or polling) and retry interval/limit | Polling plus manual retry; one retry at a time | Lead dev |
 | 17 | Python ETL vs Laravel for the ETL | No dependency from Order Tracking | Lead dev |
 | 18 | Supplier POs live in the "Supplier PO Number" field (several values per deal). The separate "PO #" on the deal card is still unconfirmed and likely the client's PO | Treat the card "PO #" as a client reference only; write supplier POs to "Supplier PO Number" | iFixz |
@@ -731,3 +742,9 @@ Not blockers. The full question list for iFixz (split by stage and by employee/h
 | 25 | Which Technical fields/checks are required and which values are confirmed against company records | Do not invent fields or checks beyond the workflow descriptions; confirm company records and CoR behavior | iFixz |
 | 26 | Technical route decision, skipped-stage status and Technical completion approval | **Unconfirmed proposed defaults:** a permitted user decides at Inventory completion whether Technical is required; skipped Technical is `not_required`; Technical ends with an approval like other stages | iFixz / Lead dev |
 | <a id="open-item-27"></a>27 | Whether `JO#` repair jobs shown as cards in Bitrix24's Technical column are in scope for Order Tracking | Undecided; do not include or exclude them until confirmed | iFixz |
+| 28 | Rounding each computed amount to two decimals using half-up rounding | **Assumption pending iFixz confirmation:** round each computed amount half-up to 2 decimals | iFixz |
+| 29 | Canonical Accounting payload key names and requiredness for sale category and government flag | **Assumption pending iFixz confirmation:** required `sale_category` string enum (`products` or `services`) and required `is_government` boolean; no alias keys | iFixz |
+| 30 | Fixed rates in the spec now and admin-editable rates later; whether `withholding_rates` drives the calculation | **Assumption pending iFixz confirmation:** use the fixed rates in Section 3A for calculations, do not use the existing lookup; make rates admin-editable later. The table is a name-only lookup currently seeded with the value `none`. Schema mismatch noted: Section 3 still lists `deal_reviews.withholding_2307_rate_id` and `sales_invoices.withholding_2307_rate_id`, but neither is in the canonical Accounting payload or used by the fixed-rate calculation. This spec update does not change the schema | iFixz / Lead dev |
+| 31 | Whether VAT-exempt transactions have withholding and, if so, the applicable base/rate | Unresolved; do not infer a withholding rule | iFixz |
+| 32 | Withholding for government transactions with zero-rated VAT | Unresolved; do not infer a withholding rule | iFixz |
+| 33 | Withholding for government transactions that are services | Unresolved; do not infer a rule | iFixz |
