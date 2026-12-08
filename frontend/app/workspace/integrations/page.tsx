@@ -117,9 +117,7 @@ export default function IntegrationHubPage() {
         nextStatus
       )
       setSystems((prev) =>
-        prev.map((item) =>
-          item.module_id === mod.module_id ? updated : item
-        )
+        prev.map((item) => (item.module_id === mod.module_id ? updated : item))
       )
     } catch (err) {
       setError(
@@ -149,7 +147,9 @@ export default function IntegrationHubPage() {
     return systems.filter((sys) => {
       if (filter !== "all" && sys.connection_status !== filter) return false
       if (!q) return true
-      const endpoint = String(sys.connection_config?.endpoint ?? "").toLowerCase()
+      const endpoint = String(
+        sys.connection_config?.endpoint ?? ""
+      ).toLowerCase()
       return (
         sys.name.toLowerCase().includes(q) ||
         sys.address_key.toLowerCase().includes(q) ||
@@ -160,16 +160,30 @@ export default function IntegrationHubPage() {
   }, [systems, filter, search])
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Integration hub
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Track external connected systems, endpoint settings, and sync
-            status.
-          </p>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative min-w-56 sm:w-64">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder="Filter by system name, key, or endpoint"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="border-border-soft bg-card pl-9 shadow-none"
+            />
+          </div>
+
+          <Select
+            aria-label="Filter by connection status"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value as ConnectionFilter)}
+            className="w-40 border-border-soft bg-card shadow-none"
+          >
+            <option value="all">All connections</option>
+            <option value="connected">Connected</option>
+            <option value="pending">Pending</option>
+            <option value="disconnected">Disconnected</option>
+          </Select>
         </div>
 
         <div className="flex items-center gap-2">
@@ -180,7 +194,9 @@ export default function IntegrationHubPage() {
             onClick={() => void loadSystems()}
             disabled={loading}
           >
-            <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw
+              className={`size-3.5 ${loading ? "animate-spin" : ""}`}
+            />
             Refresh
           </Button>
           {canManage ? (
@@ -192,7 +208,7 @@ export default function IntegrationHubPage() {
         </div>
       </div>
 
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
         <SummaryCard
           label="External systems"
           value={counts.total}
@@ -201,48 +217,24 @@ export default function IntegrationHubPage() {
         <SummaryCard
           label="Connected"
           value={counts.connected}
-          icon={<CheckCircle2 className="size-4 text-success" />}
+          icon={<CheckCircle2 className="size-4 text-success-text" />}
         />
         <SummaryCard
           label="Pending"
           value={counts.pending}
-          icon={<Clock className="size-4 text-warning" />}
+          icon={<Clock className="size-4 text-warn-text" />}
         />
         <SummaryCard
           label="Disconnected"
           value={counts.disconnected}
-          icon={<Unplug className="size-4 text-destructive" />}
+          icon={<Unplug className="size-4 text-danger-text" />}
         />
       </section>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative min-w-56 flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Filter by system name, key, or endpoint"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-9"
-          />
-        </div>
-
-        <Select
-          aria-label="Filter by connection status"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value as ConnectionFilter)}
-          className="w-44"
-        >
-          <option value="all">All connections</option>
-          <option value="connected">Connected</option>
-          <option value="pending">Pending</option>
-          <option value="disconnected">Disconnected</option>
-        </Select>
-      </div>
 
       {error ? (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          className="flex items-start gap-2.5 rounded-lg border border-danger/25 bg-danger-soft px-4 py-3 text-sm text-danger-text"
         >
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
           <span>{error}</span>
@@ -291,11 +283,16 @@ export default function IntegrationHubPage() {
                 : "Manual"
 
             return (
-              <Card key={sys.module_id} className="flex flex-col justify-between">
-                <CardHeader className="space-y-3">
+              <Card
+                key={sys.module_id}
+                className="flex flex-col justify-between rounded-xl border-border-soft shadow-none"
+              >
+                <CardHeader className="space-y-2 pb-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <CardTitle className="truncate">{sys.name}</CardTitle>
+                      <CardTitle className="truncate text-base">
+                        {sys.name}
+                      </CardTitle>
                       <CardDescription className="mt-1 font-mono text-xs">
                         {sys.address_key} ·{" "}
                         {sys.department ?? `Department #${sys.department_id}`}
@@ -319,7 +316,7 @@ export default function IntegrationHubPage() {
                 </CardHeader>
 
                 <CardContent className="space-y-4">
-                  <dl className="grid grid-cols-2 gap-3 rounded-md border border-border bg-muted/25 p-3 text-xs">
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-border-soft pt-3 text-xs">
                     <div className="col-span-2">
                       <dt className="text-muted-foreground">Endpoint</dt>
                       <dd className="mt-0.5 truncate font-mono text-foreground">
@@ -340,13 +337,13 @@ export default function IntegrationHubPage() {
                     </div>
                     <div>
                       <dt className="text-muted-foreground">Schema fields</dt>
-                      <dd className="mt-0.5 font-mono tabular-nums text-foreground">
+                      <dd className="mt-0.5 font-mono text-foreground tabular-nums">
                         {sys.fields?.length ?? 0}
                       </dd>
                     </div>
                     <div>
                       <dt className="text-muted-foreground">Last updated</dt>
-                      <dd className="mt-0.5 tabular-nums text-foreground">
+                      <dd className="mt-0.5 text-foreground tabular-nums">
                         {formatTimestamp(sys.updated_at)}
                       </dd>
                     </div>
@@ -414,9 +411,9 @@ function SummaryCard({
   icon: React.ReactNode
 }) {
   return (
-    <Card>
-      <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
-        <CardDescription className="text-xs font-medium tracking-wider uppercase">
+    <Card className="rounded-xl border-border-soft shadow-none">
+      <CardHeader className="flex-row items-center justify-between space-y-0 pb-1.5">
+        <CardDescription className="text-xs font-medium text-muted-foreground">
           {label}
         </CardDescription>
         {icon}

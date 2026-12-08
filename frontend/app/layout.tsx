@@ -3,6 +3,7 @@ import { Inter, IBM_Plex_Mono } from "next/font/google"
 import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"
 import { QueryProvider } from "@/components/query-provider"
+import { AuthProvider } from "@/lib/auth"
 import { WorkspaceProvider } from "@/lib/workspace/store"
 import { AppShell } from "@/components/shell/AppShell"
 import { cn } from "@/lib/utils"
@@ -19,9 +20,9 @@ const ibmPlexMono = IBM_Plex_Mono({
 })
 
 export const metadata: Metadata = {
-  title: "iFixz Workspace — Centralized Digital Workspace",
+  title: "Zentra Integration — Integration Platform as a Service",
   description:
-    "Enterprise centralized workspace for ETL data pipelines, module registry, inventory operations, and backups.",
+    "Zentra Integration, an Integration Platform as a Service for module registry, data pipelines, and external connected systems.",
 }
 
 export default function RootLayout({
@@ -33,14 +34,21 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={cn("antialiased", inter.variable, ibmPlexMono.variable, "font-sans")}
+      className={cn(
+        "antialiased",
+        inter.variable,
+        ibmPlexMono.variable,
+        "font-sans"
+      )}
     >
       <body>
         <QueryProvider>
           <ThemeProvider>
-            <WorkspaceProvider>
-              <AppShell>{children}</AppShell>
-            </WorkspaceProvider>
+            <AuthProvider>
+              <WorkspaceProvider>
+                <AppShell>{children}</AppShell>
+              </WorkspaceProvider>
+            </AuthProvider>
           </ThemeProvider>
         </QueryProvider>
       </body>

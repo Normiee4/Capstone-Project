@@ -2,34 +2,49 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useTheme } from "next-themes"
-import { ArrowLeft, Mail, Moon, Sun } from "lucide-react"
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Loader2,
+  Mail,
+} from "lucide-react"
+import { ThemeToggle } from "@/components/theme-toggle"
 import { PillButton } from "@/components/ui/workspace-ui"
+import { authApi } from "@/lib/api/auth"
+import { ApiError } from "@/lib/api/client"
 
 export default function ForgotPasswordPage() {
-  const { resolvedTheme, setTheme } = useTheme()
   const [email, setEmail] = React.useState("")
+  const [error, setError] = React.useState<string | null>(null)
+  const [successMessage, setSuccessMessage] = React.useState<string | null>(
+    null
+  )
+  const [submitting, setSubmitting] = React.useState(false)
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    setError(null)
+    setSuccessMessage(null)
+    setSubmitting(true)
+    try {
+      const response = await authApi.requestPasswordReset(email.trim())
+      setSuccessMessage(response.message)
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to send password reset request."
+      )
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
     <div className="relative flex min-h-dvh flex-col justify-center bg-background px-4 py-10 text-foreground sm:px-6">
-      <div className="absolute right-4 top-4 sm:right-6 sm:top-6">
-        <button
-          type="button"
-          onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-          aria-label="Toggle color theme"
-          title="Toggle theme (Press D)"
-          className="flex size-9 items-center justify-center rounded-lg border border-border-soft bg-card text-foreground-2 shadow-soft transition-colors hover:border-border hover:text-foreground"
-        >
-          {resolvedTheme === "dark" ? (
-            <Sun className="size-4" />
-          ) : (
-            <Moon className="size-4" />
-          )}
-        </button>
+      <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
+        <ThemeToggle />
       </div>
 
       <div className="mx-auto w-full max-w-md space-y-6">
@@ -38,7 +53,7 @@ export default function ForgotPasswordPage() {
             aria-hidden="true"
             className="mb-4 flex size-11 items-center justify-center rounded-xl bg-signal text-sm font-bold text-sidebar-primary-foreground shadow-soft"
           >
-            iF
+            Z
           </div>
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             Forgot password
@@ -50,6 +65,24 @@ export default function ForgotPasswordPage() {
 
         <section className="overflow-hidden rounded-2xl border border-border-soft bg-card p-6 shadow-float sm:p-7">
           <form onSubmit={handleSubmit} className="space-y-4">
+            {error ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-lg border border-danger/25 bg-danger-soft px-3.5 py-2.5 text-xs font-medium text-danger-text"
+              >
+                <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            ) : null}
+            {successMessage ? (
+              <div
+                role="status"
+                className="flex items-start gap-2.5 rounded-lg border border-success/25 bg-success-soft px-3.5 py-2.5 text-xs font-medium text-success-text"
+              >
+                <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
+                <span>{successMessage}</span>
+              </div>
+            ) : null}
             <div className="space-y-1.5">
               <label
                 htmlFor="reset-email"
@@ -58,7 +91,7 @@ export default function ForgotPasswordPage() {
                 Work email
               </label>
               <div className="relative">
-                <Mail className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Mail className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                 <input
                   id="reset-email"
                   type="email"
@@ -67,13 +100,20 @@ export default function ForgotPasswordPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@company.com"
-                  className="h-10 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-signal focus:outline-none"
+                  className="h-10 w-full rounded-lg border border-input bg-background pr-3 pl-9 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-signal focus:outline-none"
                 />
               </div>
             </div>
 
-            <PillButton type="submit" className="w-full">
-              Request password reset
+            <PillButton type="submit" className="w-full" disabled={submitting}>
+              {submitting ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  Sending request
+                </>
+              ) : (
+                "Request password reset"
+              )}
             </PillButton>
 
             <Link

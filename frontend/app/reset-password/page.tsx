@@ -2,38 +2,84 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useTheme } from "next-themes"
-import { ArrowLeft, Eye, EyeOff, Lock, Moon, Sun } from "lucide-react"
+import { useRouter, useSearchParams } from "next/navigation"
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  Mail,
+} from "lucide-react"
+import { ThemeToggle } from "@/components/theme-toggle"
 import { PillButton } from "@/components/ui/workspace-ui"
+import { authApi } from "@/lib/api/auth"
+import { ApiError } from "@/lib/api/client"
 
-export default function ResetPasswordPage() {
-  const { resolvedTheme, setTheme } = useTheme()
+function ResetPasswordContent() {
+  const router = useRouter()
+  const searchParams = useSearchParams()
 
+  const [email, setEmail] = React.useState(searchParams.get("email") ?? "")
+  const [token, setToken] = React.useState(searchParams.get("token") ?? "")
   const [password, setPassword] = React.useState("")
   const [confirmPassword, setConfirmPassword] = React.useState("")
   const [showPassword, setShowPassword] = React.useState(false)
   const [showConfirm, setShowConfirm] = React.useState(false)
+  const [error, setError] = React.useState<string | null>(null)
+  const [successMessage, setSuccessMessage] = React.useState<string | null>(
+    null
+  )
+  const [submitting, setSubmitting] = React.useState(false)
+  const redirectTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  )
 
-  function handleSubmit(e: React.FormEvent) {
+  React.useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current)
+      }
+    }
+  }, [])
+
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    setError(null)
+    setSuccessMessage(null)
+
+    if (password !== confirmPassword) {
+      setError("Passwords do not match.")
+      return
+    }
+
+    setSubmitting(true)
+    try {
+      const response = await authApi.resetPassword({
+        token: token.trim(),
+        email: email.trim(),
+        password,
+        password_confirmation: confirmPassword,
+      })
+      setSuccessMessage(response.message)
+      redirectTimerRef.current = setTimeout(() => {
+        router.push("/login")
+      }, 1400)
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : "Unable to reset password."
+      )
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
     <div className="relative flex min-h-dvh flex-col justify-center bg-background px-4 py-10 text-foreground sm:px-6">
-      <div className="absolute right-4 top-4 sm:right-6 sm:top-6">
-        <button
-          type="button"
-          onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-          aria-label="Toggle color theme"
-          title="Toggle theme (Press D)"
-          className="flex size-9 items-center justify-center rounded-lg border border-border-soft bg-card text-foreground-2 shadow-soft transition-colors hover:border-border hover:text-foreground"
-        >
-          {resolvedTheme === "dark" ? (
-            <Sun className="size-4" />
-          ) : (
-            <Moon className="size-4" />
-          )}
-        </button>
+      <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
+        <ThemeToggle />
       </div>
 
       <div className="mx-auto w-full max-w-md space-y-6">
@@ -42,18 +88,76 @@ export default function ResetPasswordPage() {
             aria-hidden="true"
             className="mb-4 flex size-11 items-center justify-center rounded-xl bg-signal text-sm font-bold text-sidebar-primary-foreground shadow-soft"
           >
-            iF
+            Z
           </div>
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             Set a new password
           </h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            Choose a strong password for your iFixz Workspace account
+            Choose a strong password for your Zentra Integration account
           </p>
         </div>
 
         <section className="overflow-hidden rounded-2xl border border-border-soft bg-card p-6 shadow-float sm:p-7">
           <form onSubmit={handleSubmit} className="space-y-4">
+            {error ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-lg border border-danger/25 bg-danger-soft px-3.5 py-2.5 text-xs font-medium text-danger-text"
+              >
+                <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            ) : null}
+            {successMessage ? (
+              <div
+                role="status"
+                className="flex items-start gap-2.5 rounded-lg border border-success/25 bg-success-soft px-3.5 py-2.5 text-xs font-medium text-success-text"
+              >
+                <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
+                <span>{successMessage}</span>
+              </div>
+            ) : null}
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="reset-email"
+                className="block text-xs font-medium text-foreground-2"
+              >
+                Work email
+              </label>
+              <div className="relative">
+                <Mail className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  id="reset-email"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@company.com"
+                  className="h-10 w-full rounded-lg border border-input bg-background pr-3 pl-9 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-signal focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="reset-token"
+                className="block text-xs font-medium text-foreground-2"
+              >
+                Reset token
+              </label>
+              <input
+                id="reset-token"
+                type="text"
+                required
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                placeholder="Paste reset token"
+                className="h-10 w-full rounded-lg border border-input bg-background px-3 font-mono text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-signal focus:outline-none"
+              />
+            </div>
             <div className="space-y-1.5">
               <label
                 htmlFor="new-password"
@@ -62,7 +166,7 @@ export default function ResetPasswordPage() {
                 New password
               </label>
               <div className="relative">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Lock className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                 <input
                   id="new-password"
                   type={showPassword ? "text" : "password"}
@@ -71,13 +175,13 @@ export default function ResetPasswordPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter new password"
-                  className="h-10 w-full rounded-lg border border-input bg-background pl-9 pr-10 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-signal focus:outline-none"
+                  className="h-10 w-full rounded-lg border border-input bg-background pr-10 pl-9 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-signal focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-2 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-warm hover:text-foreground"
+                  className="absolute top-1/2 right-2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-warm hover:text-foreground"
                 >
                   {showPassword ? (
                     <EyeOff className="size-4" />
@@ -96,7 +200,7 @@ export default function ResetPasswordPage() {
                 Confirm password
               </label>
               <div className="relative">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Lock className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                 <input
                   id="confirm-password"
                   type={showConfirm ? "text" : "password"}
@@ -105,13 +209,13 @@ export default function ResetPasswordPage() {
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Re-enter new password"
-                  className="h-10 w-full rounded-lg border border-input bg-background pl-9 pr-10 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-signal focus:outline-none"
+                  className="h-10 w-full rounded-lg border border-input bg-background pr-10 pl-9 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-signal focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowConfirm((v) => !v)}
                   aria-label={showConfirm ? "Hide password" : "Show password"}
-                  className="absolute right-2 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-warm hover:text-foreground"
+                  className="absolute top-1/2 right-2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-warm hover:text-foreground"
                 >
                   {showConfirm ? (
                     <EyeOff className="size-4" />
@@ -122,8 +226,15 @@ export default function ResetPasswordPage() {
               </div>
             </div>
 
-            <PillButton type="submit" className="w-full">
-              Update password
+            <PillButton type="submit" className="w-full" disabled={submitting}>
+              {submitting ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  Updating password
+                </>
+              ) : (
+                "Update password"
+              )}
             </PillButton>
 
             <Link
@@ -137,5 +248,17 @@ export default function ResetPasswordPage() {
         </section>
       </div>
     </div>
+  )
+}
+
+export default function ResetPasswordPage() {
+  return (
+    <React.Suspense
+      fallback={
+        <div className="flex min-h-dvh items-center justify-center bg-background" />
+      }
+    >
+      <ResetPasswordContent />
+    </React.Suspense>
   )
 }

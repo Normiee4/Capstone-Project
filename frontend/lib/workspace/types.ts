@@ -1,4 +1,4 @@
-export type RoleId = "org_admin" | "user" | "super_admin"
+export type RoleId = "super_admin" | "dept_head" | "employee"
 
 export interface RolePermissions {
   manageModules: boolean
@@ -54,7 +54,8 @@ export interface SchemaPreset {
   fields: SchemaField[]
 }
 
-export type RuleType = "required" | "numeric" | "allowed" | "duplicate" | "format"
+export type RuleType =
+  "required" | "numeric" | "allowed" | "duplicate" | "format"
 
 export interface ValidationRule {
   id: string

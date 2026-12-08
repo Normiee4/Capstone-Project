@@ -18,7 +18,14 @@ import type {
   WorkspaceModule,
   WorkspaceState,
 } from "./types"
-import { COMPANIES, CONTACTS, ITEMS, ROLES, WAREHOUSES, createInitialState } from "./seed"
+import {
+  COMPANIES,
+  CONTACTS,
+  ITEMS,
+  ROLES,
+  WAREHOUSES,
+  createInitialState,
+} from "./seed"
 import { buildRulesForSchema, toNumeric, validateRecord } from "./validation"
 
 const STORAGE_KEY = "ifixz.workspace.prototype.v1"
@@ -61,14 +68,23 @@ interface WorkspaceContextValue {
   setRole: (roleId: RoleId) => void
   resetDemoData: () => void
   toggleRule: (moduleId: string, ruleId: string, enabled: boolean) => void
-  addRule: (moduleId: string, rule: Omit<ValidationRule, "id" | "enabled">) => void
+  addRule: (
+    moduleId: string,
+    rule: Omit<ValidationRule, "id" | "enabled">
+  ) => void
   removeRule: (moduleId: string, ruleId: string) => void
-  runPipeline: (moduleId: string, source: "sync" | "bulk") => {
+  runPipeline: (
+    moduleId: string,
+    source: "sync" | "bulk"
+  ) => {
     blocked?: boolean
     message?: string
     run?: PipelineRun
   }
-  retryRejected: (rejectedId: string) => { accepted: boolean; reasons?: ValidationFailure[] }
+  retryRejected: (rejectedId: string) => {
+    accepted: boolean
+    reasons?: ValidationFailure[]
+  }
   discardRejected: (rejectedId: string) => void
   registerModule: (manifest: RegisterManifest) => WorkspaceModule
   setModuleStatus: (moduleId: string, status: "active" | "disabled") => void
@@ -80,7 +96,12 @@ interface WorkspaceContextValue {
   stockMovement: (
     moduleId: string,
     input: StockMovementInput
-  ) => { ok: boolean; field?: string; message?: string; movement?: StockMovement }
+  ) => {
+    ok: boolean
+    field?: string
+    message?: string
+    movement?: StockMovement
+  }
   saveBackupConfig: (patch: Partial<BackupConfig>) => void
   runBackupNow: () => void
   restoreBackup: (backupId: string) => void
@@ -96,7 +117,9 @@ function prependActivity(
 }
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = React.useState<WorkspaceState>(() => createInitialState())
+  const [state, setState] = React.useState<WorkspaceState>(() =>
+    createInitialState()
+  )
   const [hydrated, setHydrated] = React.useState(false)
   const [toasts, setToasts] = React.useState<ToastMessage[]>([])
 
@@ -142,7 +165,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [dismissToast]
   )
 
-  const role = ROLES[state.role] ?? ROLES.org_admin
+  const role = ROLES[state.role] ?? ROLES.super_admin
   const can = React.useCallback(
     (perm: keyof RolePermissions) => Boolean(role.perms[perm]),
     [role]
@@ -215,7 +238,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
               ? m
               : {
                   ...m,
-                  rules: m.rules.map((r) => (r.id === ruleId ? { ...r, enabled } : r)),
+                  rules: m.rules.map((r) =>
+                    r.id === ruleId ? { ...r, enabled } : r
+                  ),
                 }
           ),
           activity: prependActivity(prev.activity, {
@@ -291,7 +316,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     (moduleId: string, source: "sync" | "bulk") => {
       const mod = state.modules.find((m) => m.id === moduleId)
       if (!mod) return { blocked: true, message: "Module not found." }
-      if (mod.kind === "external" && mod.source.state === "down" && source === "sync") {
+      if (
+        mod.kind === "external" &&
+        mod.source.state === "down" &&
+        source === "sync"
+      ) {
         const msg =
           "Source system unreachable — nothing pulled. The dashboard keeps serving the last synced snapshot."
         pushToast({ tone: "warn", title: "Sync blocked", detail: msg })
@@ -313,12 +342,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           _source: source,
         }
         for (const field of mod.schema) {
-          if (field.type === "number") row[field.key] = 20 + Math.floor(Math.random() * 500)
+          if (field.type === "number")
+            row[field.key] = 20 + Math.floor(Math.random() * 500)
           else if (field.type === "enum" && field.options?.length)
-            row[field.key] = field.options[Math.floor(Math.random() * field.options.length)]
+            row[field.key] =
+              field.options[Math.floor(Math.random() * field.options.length)]
           else if (field.type === "email")
-            row[field.key] = CONTACTS[Math.floor(Math.random() * CONTACTS.length)]
-          else if (field.type === "date") row[field.key] = new Date().toISOString()
+            row[field.key] =
+              CONTACTS[Math.floor(Math.random() * CONTACTS.length)]
+          else if (field.type === "date")
+            row[field.key] = new Date().toISOString()
           else if (field.key === "sku")
             row[field.key] = `SKU-${1050 + Math.floor(Math.random() * 45)}`
           else if (field.key === "orderRef")
@@ -326,14 +359,18 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           else if (field.key === "itemName")
             row[field.key] = ITEMS[Math.floor(Math.random() * ITEMS.length)][1]
           else if (field.key === "customer")
-            row[field.key] = COMPANIES[Math.floor(Math.random() * COMPANIES.length)]
-          else row[field.key] = `Sample ${100 + Math.floor(Math.random() * 899)}`
+            row[field.key] =
+              COMPANIES[Math.floor(Math.random() * COMPANIES.length)]
+          else
+            row[field.key] = `Sample ${100 + Math.floor(Math.random() * 899)}`
         }
 
         // Inject ~16% realistic defects so the triage queue demonstrates rule catching
         if (Math.random() < 0.16 && mod.schema.length > 0) {
-          const target = mod.schema[Math.floor(Math.random() * mod.schema.length)]
-          if (target.type === "number") row[target.key] = -Math.floor(Math.random() * 25 + 1)
+          const target =
+            mod.schema[Math.floor(Math.random() * mod.schema.length)]
+          if (target.type === "number")
+            row[target.key] = -Math.floor(Math.random() * 25 + 1)
           else if (target.type === "enum") row[target.key] = "Unlisted value"
           else row[target.key] = ""
         }
@@ -437,7 +474,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
             icon: "pipeline",
           }),
         }))
-        pushToast({ tone: "ok", title: `${target.id} accepted into ${mod.name}` })
+        pushToast({
+          tone: "ok",
+          title: `${target.id} accepted into ${mod.name}`,
+        })
         return { accepted: true }
       }
 
@@ -460,7 +500,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const discardRejected = React.useCallback(
     (rejectedId: string) => {
       const target = state.rejected.find((r) => r.id === rejectedId)
-      const mod = target ? state.modules.find((m) => m.id === target.moduleId) : null
+      const mod = target
+        ? state.modules.find((m) => m.id === target.moduleId)
+        : null
       setState((prev) => ({
         ...prev,
         rejected: prev.rejected.filter((r) => r.id !== rejectedId),
@@ -502,7 +544,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           mapping: manifest.mapping,
         },
         schema: manifest.schema,
-        rules: manifest.rules.length ? manifest.rules : buildRulesForSchema(manifest.schema),
+        rules: manifest.rules.length
+          ? manifest.rules
+          : buildRulesForSchema(manifest.schema),
         dashboard: {
           metrics: [
             { key: "total", label: "Total records", type: "count" },
@@ -512,16 +556,27 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
                     key: "sum",
                     label: `Total ${manifest.schema.find((f) => f.type === "number")!.label}`,
                     type: "sum" as const,
-                    field: manifest.schema.find((f) => f.type === "number")!.key,
+                    field: manifest.schema.find((f) => f.type === "number")!
+                      .key,
                   },
                 ]
               : []),
           ],
           trend: firstDate
-            ? { field: firstDate.key, label: "Records over time", type: "count", bucket: "day", days: 14 }
+            ? {
+                field: firstDate.key,
+                label: "Records over time",
+                type: "count",
+                bucket: "day",
+                days: 14,
+              }
             : undefined,
           group: firstEnum
-            ? { field: firstEnum.key, label: `Records by ${firstEnum.label}`, type: "count" }
+            ? {
+                field: firstEnum.key,
+                label: `Records by ${firstEnum.label}`,
+                type: "count",
+              }
             : undefined,
         },
         sharedMetrics: ["records"],
@@ -599,7 +654,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           at: new Date().toISOString(),
           actor: role.person.name,
           action:
-            sourceState === "down" ? "Source unreachable" : "Source reachable again",
+            sourceState === "down"
+              ? "Source unreachable"
+              : "Source reachable again",
           detail:
             sourceState === "down"
               ? `${mod.name} — serving last synced snapshot`
@@ -667,14 +724,23 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       const mod = state.modules.find((m) => m.id === moduleId)
       if (!mod) return { ok: false, message: "Module not found." }
       const rec = mod.records.find((r) => r.id === input.recordId)
-      if (!rec) return { ok: false, field: "recordId", message: "Pick a stock line." }
+      if (!rec)
+        return { ok: false, field: "recordId", message: "Pick a stock line." }
 
       const qty = Number(input.qty)
       if (!Number.isFinite(qty) || qty <= 0) {
-        return { ok: false, field: "qty", message: "Quantity must be a positive number." }
+        return {
+          ok: false,
+          field: "qty",
+          message: "Quantity must be a positive number.",
+        }
       }
       if (!input.reference.trim()) {
-        return { ok: false, field: "reference", message: "Reference number is required for auditability." }
+        return {
+          ok: false,
+          field: "reference",
+          message: "Reference number is required for auditability.",
+        }
       }
 
       const beforeQty = toNumeric(rec.qty) || 0
@@ -698,7 +764,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         afterQty = qty
         delta = qty - beforeQty
       } else if (input.type === "transfer") {
-        if (!input.targetWarehouse || input.targetWarehouse === String(rec.warehouse)) {
+        if (
+          !input.targetWarehouse ||
+          input.targetWarehouse === String(rec.warehouse)
+        ) {
           return {
             ok: false,
             field: "targetWarehouse",
@@ -745,8 +814,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           )
           if (input.type === "transfer" && input.targetWarehouse) {
             const dest = updatedRecords.find(
-              (r) =>
-                r.sku === rec.sku && r.warehouse === input.targetWarehouse
+              (r) => r.sku === rec.sku && r.warehouse === input.targetWarehouse
             )
             if (dest) {
               updatedRecords = updatedRecords.map((r) =>
