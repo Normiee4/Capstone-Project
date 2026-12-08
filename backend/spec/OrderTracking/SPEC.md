@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v1.5` (modified: Accounting withholding and total-computation rules; see Revision History)
+- **Version:** `v1.6` (modified: Accounting review persistence, validate/approve contract, and warnings; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -13,6 +13,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v1.6 | **Modified (2026-12-08).** Defined Accounting review persistence and validate/approve contracts; restored the v1.5 canonical handler payload and eight-check order; clarified server-built amounts and unpaid-balance input, nullable withholding-rate mapping, same-person approval for v1, and explicit `deal_reviews` uniqueness and unresolved FK deletion behavior. | 3, 3A, 4, 5, 7, 8, 9 |
 | v1.5 | **Modified (2026-12-07).** Defined Accounting withholding and total-computation rules from iFixz sample invoices; documented the new canonical inputs, fixed-rate/table behavior, rounding assumption, and unresolved combinations. | 1, 3, 3A, 5, 7, 8, 9 |
 | v1.4 | **Modified (2026-12-05).** Defined the partial Accounting CoR branch, its canonical payload, warning-only result behavior, and deferred checks; clarified that this partial chain does not establish approval readiness. | 3A, 7, 8 |
 | v1.3 | **Modified (2026-12-04).** Clarified import-time stage statuses and canonical Lead CRM payload; allowed unattached `check.failed` history only for failed imports; documented retry source availability, repeated failure updates, and pending Bitrix24 client verification. | 3, 3A, 5, 6, 7, 8 |
@@ -144,17 +145,19 @@ On successful import, `lead_crm` is `done`, `accounting` is `in_progress`, and e
 | Column | Type | Constraints / Default | Notes |
 | --- | --- | --- | --- |
 | `deal_review_id` | `bigint` | PK | |
-| `deal_id` | `foreignId` | unique, FK -> `deals.deal_id` | |
+| `deal_id` | `foreignId` | unique, FK -> `deals.deal_id` | One review row per deal; this is the table's only unique constraint besides the primary key. |
 | `payment_mode_id` | `foreignId` | FK -> `payment_modes` | |
-| `payment_term_id` | `foreignId` | nullable, FK -> `payment_terms` | Must fit the mode |
+| `payment_term_id` | `foreignId` | nullable, FK -> `payment_terms` | Client term selected for the review; fit is not enforced yet (Open Item 35) |
 | `vat_type_id` | `foreignId` | FK -> `vat_types` | inclusive / zero-rated / exempt |
-| `withholding_2307_rate_id` | `foreignId` | nullable, FK -> `withholding_rates` | |
+| `sale_category` | `enum('products','services')` | | Persisted Accounting input used by the withholding calculation |
 | `is_government` | `boolean` | default `false` | Triggers extra VAT withholding |
-| `subtotal`, `vat_amount`, `withholding_amount`, `total` | `decimal(15,2)` | computed by system | |
-| `unpaid_balance_warning` | `decimal(15,2)` | nullable | Client's unpaid balance in Zentra and Bitrix24 (warn, do not block) |
-| `validated_by`, `approved_by` | `foreignId` | nullable, FK -> `users.id` | Two separate fields; may be the same user (see Open Items) |
+| `withholding_2307_rate_id` | `foreignId` | nullable, FK -> `withholding_rates` | Proposed: server-derived rate; stays `null` until the lookup mapping is confirmed because `withholding_rates` currently contains only `none` (Open Items 30 and 36). No rate ID is accepted from the request. |
+| `subtotal`, `vat_amount`, `withholding_amount`, `total` | `decimal(15,2)` | computed by system | `subtotal` is gross; `total` is amount due (gross less withholding, without subtracting VAT again) |
+| `validated_by`, `approved_by` | `foreignId` | nullable, FK -> `users.id` | Separate fields; the same user may fill both in v1, pending iFixz confirmation (Open Item 3) |
 | `validated_at`, `approved_at` | `timestamp` | nullable | |
 | `return_reason` | `text` | nullable | |
+
+All `deal_reviews` foreign keys reference the tables shown above. Their `ON DELETE` behavior is unspecified; no cascade, restrict, or null-on-delete behavior is assumed (Open Item 34). There are no other unique constraints on `deal_reviews`.
 
 #### `purchase_orders` and `purchase_order_items`
 | Column | Type | Constraints / Default | Notes |
@@ -312,25 +315,25 @@ The import service accepts only these canonical payload keys: `bitrix_deal_id`, 
 
 **What happens**
 - OT-AC-01: Validate deal details.
-- OT-AC-02: Check the client's unpaid deals in **both** Zentra and Bitrix24. **Warn, do not block.** The approver decides.
+- OT-AC-02: Check the client's unpaid deals using Zentra data only until the Bitrix24 field is confirmed (Open Item 6). Return any unpaid-balance warning from `validate`; it is non-blocking and is not persisted. The approver decides.
 - OT-AC-03: Auto-compute cost plus tax from the deal's selling prices.
 - OT-AC-04: Assign 2307 withholding, payment terms and payment mode.
-- OT-AC-05: **Validation** (Sir Don's role) then **approval** (Sir Kai's role) are separate steps recorded separately (`validated_by`, `approved_by`).
+- OT-AC-05: **Validation** (Sir Don's role) then **approval** (Sir Kai's role) are separate steps recorded separately (`validated_by`, `approved_by`). The same user may perform both in v1, pending iFixz confirmation.
 - OT-AC-06: "Request PO" means **moving the deal to Purchasing**. It is triggered by approval (no separate manual process).
 - OT-AC-07: Items can be added to a deal after approval (client orders more). Handling of re-approval is open (Section 9).
 
-**CoR (stops at first failure)**
+**CoR (stops at first blocking failure)**
 The eight checks and their order are:
 1. `DealDetails` - client, items and prices complete. **Included in this branch.**
 2. `UnpaidBalance` - previous unpaid deals: **warning only**. **Included in this branch.**
 3. `PaymentMode` - mode is selected. **Included in this branch.**
-4. `PaymentTerms` - terms fit the mode. **Deferred:** Section 3 defines payment-term types and days, but not which terms fit which payment modes. Do not infer compatibility rules.
+4. `PaymentTerms` - terms fit the mode. **Not enforced yet:** no compatibility rules are inferred; return the non-blocking warning `payment-term check not enforced yet` (Open Item 35).
 5. `VatType` - inclusive, zero-rated or exempt. **Included in this branch.**
-6. `Withholding2307` - checks the VAT type and `sale_category`; receives `is_government`, items and gross total as inputs to the profile calculation. For VAT-inclusive non-government sales, computes 1% of net of VAT for products or 2% for services. For zero-rated non-government sales, computes 1% of gross, regardless of category. VAT-exempt withholding is unresolved (Open Item 31).
-7. `Government` - checks `is_government`, the VAT type and `sale_category`; receives net of VAT and the `Withholding2307` result. For VAT-inclusive government products only, computes total withholding as 6% of net of VAT (1% + 5%). For non-government sales it leaves the `Withholding2307` result unchanged. Government with zero-rated VAT is unresolved (Open Item 32), and government services are unresolved (Open Item 33).
-8. `TotalComputation` - recomputes gross total from the submitted item quantities and unit prices, then recomputes VAT, net of VAT, withholding and amount due from the items and VAT/withholding profile. It compares recomputed `subtotal` (gross total), `vat_amount`, `withholding_amount` and `total` (amount due) with the supplied amounts. Amount due is gross total minus withholding; VAT is not subtracted again. A mismatch fails this check. Rounding is half-up to two decimals as an assumption pending iFixz confirmation (Open Item 28). The calculation rules for unresolved VAT/withholding combinations are not defined.
+6. `Withholding2307` - checks VAT type and `sale_category`; receives `is_government`, items and gross total as inputs to the profile calculation. For VAT-inclusive non-government sales, computes 1% of net of VAT for products or 2% for services. For zero-rated non-government sales, computes 1% of gross, regardless of category. VAT-exempt withholding is unresolved (Open Item 31). The server derives the rate; the request does not supply a rate ID. The stored rate ID remains null until the lookup mapping is confirmed (Open Items 30 and 36).
+7. `Government` - checks `is_government`, VAT type and `sale_category`; receives net of VAT and the `Withholding2307` result. For VAT-inclusive government products only, computes total withholding as 6% of net of VAT (1% + 5%). For non-government sales, it leaves the `Withholding2307` result unchanged. Government with zero-rated VAT is unresolved (Open Item 32), and government services are unresolved (Open Item 33).
+8. `TotalComputation` - recomputes gross total from the item quantities and unit prices, then recomputes VAT, net of VAT, withholding and amount due from the items and VAT/withholding profile. It compares recomputed `subtotal` (gross total), `vat_amount`, `withholding_amount` and `total` (amount due) with the amounts in the canonical payload. Amount due is gross total minus withholding; VAT is not subtracted again. Rounding is half-up to two decimals as an assumption pending iFixz confirmation (Open Item 28). The calculation rules for unresolved VAT/withholding combinations are not defined.
 
-The canonical Accounting payload uses only the key names below; handlers enforce requiredness, and aliases are not part of this contract. The exact names and required status of `sale_category` and `is_government` are assumptions pending iFixz confirmation (Open Item 29).
+The canonical Accounting handler payload uses only the key names below; handlers enforce requiredness, and aliases are not part of this contract. This is the service-to-handler payload, not the HTTP request.
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -339,9 +342,9 @@ The canonical Accounting payload uses only the key names below; handlers enforce
 | `items[].product_name` | non-empty string | Yes | Item description. |
 | `items[].quantity` | positive integer | Yes | Item quantity. |
 | `items[].unit_price` | positive `decimal(15,2)` value, represented as a decimal string | Yes | Selling price for the item. |
-| `sale_category` | string enum: `products` or `services` | Yes | Category used by `Withholding2307`. |
-| `is_government` | boolean | Yes | Government profile flag used by `Government`. |
-| `unpaid_balance_result` | boolean | Yes | Result supplied to `UnpaidBalance`: whether previous unpaid deals were found. `true` produces a warning; `false` produces no warning. The Zentra/Bitrix24 data source and how this result is obtained remain open. |
+| `sale_category` | string enum: `products` or `services` | Yes | Category used by `Withholding2307`; requiredness is an assumption pending iFixz confirmation (Open Item 29). |
+| `is_government` | boolean | Yes | Government profile flag used by `Government`; requiredness is an assumption pending iFixz confirmation (Open Item 29). |
+| `unpaid_balance_result` | boolean | Yes | Result supplied to `UnpaidBalance`: whether previous unpaid deals were found. `true` produces a warning; `false` produces no warning. The service builds it from Zentra data only (Open Item 6). |
 | `payment_mode_id` | positive integer or `null` | Yes | Selected payment-mode lookup ID checked by `PaymentMode`; `null` or a missing key fails the check. |
 | `payment_term_id` | positive integer or `null` | Deferred | Selected client payment-term lookup ID passed to `PaymentTerms`; compatibility and requiredness remain deferred. |
 | `vat_type_id` | positive integer or `null` | Yes | Selected VAT-type lookup ID checked by `VatType`; `null` or a missing key fails the check. The ID must identify `inclusive`, `zero-rated` or `exempt`. |
@@ -350,7 +353,9 @@ The canonical Accounting payload uses only the key names below; handlers enforce
 | `withholding_amount` | non-negative `decimal(15,2)` value, represented as a decimal string | Yes | Supplied withholding compared by `TotalComputation`. |
 | `total` | non-negative `decimal(15,2)` value, represented as a decimal string | Yes | Supplied amount due compared by `TotalComputation`. |
 
-The Accounting chain returns warnings separately from blocking failures. `UnpaidBalance` adds a warning and the chain continues to `PaymentMode`; a warning is not a failure and is not recorded as `check.failed`. A blocking failure still stops the chain as specified in Section 7. The eight checks remain in the order above; `PaymentTerms` stays deferred, while the withholding and total-computation rules are defined subject to the assumptions and open combinations in Section 9. Passing checks does not merge validation and approval, which remain separate workflow steps.
+The `validate` HTTP request carries only five Accounting selections: `payment_mode_id`, `payment_term_id`, `vat_type_id`, `sale_category`, and `is_government`. The service builds the canonical payload from the deal's `bitrix_client_ref` and `items`, those selections, amounts calculated server-side with `AccountingTotalsCalculator`, and `unpaid_balance_result` from Zentra data only (Open Item 6). Clients can never supply amounts. `TotalComputation` re-verifies those server-calculated amounts; the merged handlers and their canonical payload contract are unchanged.
+
+The Accounting chain returns warnings separately from blocking failures. The unpaid-balance warning and the payment-term warning are non-blocking, are returned by `validate`, are not persisted, and are not recorded as `check.failed`. A blocking failure stops the chain as specified in Section 7 and does not create or update a `deal_reviews` row or persist any review fields. On successful validation, one review row is created or overwritten for the deal and `validated_by` / `validated_at` are set; re-validating before approval overwrites the review. Once approved, `validate` returns `409` and does not change the review. Passing validation does not merge validation and approval.
 
 **Class `DealReview`:** `dealId`, `terms`, `paymentMode`, `taxProfile`, `total`, `validatedBy`, `approvedBy`. **Behaviors:** `computeTotals()`, `validate()`, `approve()`, `returnDeal()`, `requestPo()`.
 
@@ -503,7 +508,7 @@ These check names and exact blocking behavior are provisional until the open com
 ## 4. Roles, Permissions & Authorization
 
 ### Actors
-Super Admin, Department Head and Department Employee (the three platform roles). Sir Don and Sir Kai are **Super Admin and Department Head at the same time**. Both may have separate logins with the same role; the system records who validated and who approved. Sales employees get a Zentra login to view progress.
+Super Admin, Department Head and Department Employee (the three platform roles). Sir Don and Sir Kai are **Super Admin and Department Head at the same time**. Both may have separate logins with the same role; the system records `validated_by` and `approved_by` separately, even if the same user performs both in v1 pending iFixz confirmation. Sales employees get a Zentra login to view progress.
 
 ### Actions (defined in `Auth/SPEC.md`, Sections 4 and 4A)
 
@@ -523,7 +528,7 @@ Super Admin, Department Head and Department Employee (the three platform roles).
 - **Read-only guard:** a user can view other stages' deals but never act on them.
 - **Technician assignment guard:** proposed per-deal technician assignments do not grant access; technicians still need `stage_assignments` for Technical stage access. Who may assign technicians remains open.
 - **Sales guard:** Sales employees (employees with no stage assignment) see only their own won deals and never pass an action check.
-- **Approval guard:** Accounting `validate` and `approve` are separate calls; both are recorded with the user id. Whether the same user may do both is open. Any stage approval, including the proposed Technical approval, requires `tracking.stage.approve` checked against that specific deal and stage.
+- **Approval guard:** Accounting `validate` and `approve` are separate calls; both are recorded with the user id. The same user may perform both in v1, pending iFixz confirmation (Open Item 3). Any stage approval, including the proposed Technical approval, requires `tracking.stage.approve` checked against that specific deal and stage.
 - **Auth dependency (drafted):** `Auth/SPEC.md` Section 4A defines the `tracking.*` actions, the seeded matrix and how `own` scope is resolved for deals and stages. `stage_assignments` stays owned by this module. A route middleware check without a bound model passes any granted scope, so controllers must re-check with the `Deal` or `DealStage` as the target before acting.
 - **Specific-target authorization:** every endpoint operating on a deal or stage must authorize against the resolved deal and relevant stage, not only the route-level permission or an unbound action. List endpoints must filter each result by the same deal/stage rules. Assignment endpoints must check the target employee and requested stage(s). An unauthorized request is refused (`403`); tests must prove a user authorized for one deal/stage cannot access or act on another.
 
@@ -538,8 +543,8 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `GET` | `/deals` | `can:tracking.view` | Query: `stage`, `status`, `q` (deal number), `page` | `200` paginated deals with per-stage status, scoped by role |
 | `GET` | `/deals/{deal}` | `can:tracking.view,deal` | | `200` deal, items, `deal_stages`, derived overall status |
 | `GET` | `/deals/{deal}/timeline` | `can:tracking.view,deal` | | `200` `stage_events` in order (history) |
-| `POST` | `/deals/{deal}/accounting/validate` | `can:tracking.act` + stage guard | Canonical Accounting payload keys listed in Stage 2, including `sale_category` and `is_government`; `PaymentTerms` behavior remains deferred; no alias keys | `200` review with recomputed totals, or `422` with failed check |
-| `POST` | `/deals/{deal}/accounting/approve` | `can:tracking.stage.approve` | | `200`; moves deal to Purchasing |
+| `POST` | `/deals/{deal}/accounting/validate` | `can:tracking.act` + stage guard | Accounting selections listed in Stage 2; no alias keys | `200` validated review and non-persisted warnings; `422` blocking check failure; `409` if already approved |
+| `POST` | `/deals/{deal}/accounting/approve` | `can:tracking.stage.approve` + stage guard | No body | `200` approved review and stage statuses; `422` if never validated; `409` if already approved |
 | `POST` | `/deals/{deal}/accounting/return` | `can:tracking.stage.approve` | `reason` | `200`; status `returned` |
 | `POST` | `/deals/{deal}/purchase-orders` | `can:tracking.act` + stage guard | `source_type`, `supplier_name`, `items[]` | `201` draft PO, or `422` with failed check |
 | `POST` | `/purchase-orders/{po}/items` | `can:tracking.act` | `product_name`, `quantity`, `unit_cost` | `200`, or `422` (`PoLocked`) if the PO is already `generated` |
@@ -569,8 +574,15 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 
 **Authorization note:** route middleware without a bound model (for example `can:tracking.act`) returns `true` for any granted scope. Every deal/stage endpoint must resolve the deal and its relevant `DealStage`, then call `$user->hasAction($action, $dealStage)` before acting; where the operation is deal-wide, also check the deal target. This applies to PO, RR, Technical, invoice, delivery and payment routes. `tracking.stage.approve` is mandatory for approval actions. List endpoints filter their query by the same rules (see `Auth/SPEC.md`, Section 4A).
 
+**Accounting API response contract**
+- `validate` returns `200` with `{ "review": { "deal_review_id", "deal_id", "payment_mode_id", "payment_term_id", "vat_type_id", "sale_category", "is_government", "withholding_2307_rate_id", "subtotal", "vat_amount", "withholding_amount", "total", "validated_by", "validated_at", "approved_by", "approved_at" }, "warnings": [{ "code", "message" }] }`. Before approval, `approved_by` and `approved_at` are `null`. `subtotal`, VAT, withholding and amount due are server-calculated; `total` means amount due. `withholding_2307_rate_id` remains `null` until the `withholding_rates` mapping is confirmed (Open Item 30). `warnings` contains any unpaid-balance warning and a warning with message `payment-term check not enforced yet`. Warning contents are response-only and not stored on `deal_reviews`.
+- `approve` returns `200` with `{ "deal_review_id", "deal_id", "approved_by", "approved_at", "stages": { "accounting": "done", "purchasing": "in_progress" } }`.
+- `review.approved` is an Accounting `stage_events` entry. Its payload is `{ "deal_review_id", "validated_by", "approved_by", "approved_at" }`; the event's `actor_user_id` is the approving user.
+
 ### Laravel event contract
 - Write the action's `stage_events` row synchronously in the same database transaction as the action; this includes `check.failed`. Rows remain append-only.
+- A successful Accounting validation persists or overwrites the deal's single `deal_reviews` row, sets `validated_by` and `validated_at`, and writes `review.validated` in the same transaction. A failed validation writes no review data; its blocking `check.failed` history follows the CoR rule.
+- Accounting approval writes `approved_by`, `approved_at`, Accounting `done`, Purchasing `in_progress`, and `review.approved` in one database transaction. A repeat approval or validation after approval makes no change and returns `409`.
 - A failed import with no deal writes `stage_events.deal_id = null` only for `stage = lead_crm` and `event_type = check.failed`; the payload identifies the Bitrix24 deal and failure.
 - Dispatch `TrackingActionCompleted` only after the transaction commits; dispatch `DealStageCompleted` after the transaction commits when a stage transitions to `done`. Both carry the deal, stage, actor, event type and relevant payload.
 - `WriteTrackingChangeToBitrix24` listens for applicable changes and queues the outbound write-back.
@@ -616,8 +628,8 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
   2. Write failing feature/unit tests matching the spec (use the requirement IDs `OT-*` and the CoR check names).
   3. Implement the code until all tests pass.
 - **Sanitize before comparing.** Any Bitrix24 value used for matching or filtering (stage names such as "Deal won", payment terms, remarks) must first have invisible characters removed (zero-width characters `U+200B`-`U+200D`, `U+2060`, `U+FEFF`, non-breaking spaces), whitespace collapsed and trimmed, and be compared case-insensitively.
-- **CoR rule:** checks run synchronously in the listed order. The first blocking failure stops the chain, returns the check name and reason, and writes a `check.failed` row synchronously in the same database transaction. Warning-only results are returned separately from failures, do not stop the chain, and are not written as `check.failed`. For Accounting, `UnpaidBalance` is warning-only. Passing a partial Accounting chain does not establish that the deal is ready for approval. CoR determines whether an action is allowed; events announce actions that have already happened.
-- **Accounting amounts:** compute item gross total from quantity times unit price. For VAT-inclusive sales, VAT = gross total / 1.12 * 0.12 and net of VAT = gross total - VAT. For zero-rated sales, VAT = 0 and net of VAT = gross total. For VAT-inclusive non-government sales, 2307 withholding is 1% of net of VAT for products or 2% for services; for zero-rated non-government sales it is 1% of gross. For VAT-inclusive government products only, total withholding is 6% of net of VAT. Amount due = gross total - withholding, without subtracting VAT again. Round computed amounts half-up to two decimals as an assumption pending iFixz confirmation; see Section 9. Do not calculate unresolved VAT-exempt withholding, government zero-rated withholding or government-services withholding.
+- **CoR rule:** checks run synchronously in the listed order. The first blocking failure stops the chain, returns the check name and reason, and writes a `check.failed` row synchronously in the same database transaction. Warning-only results are returned separately from failures, do not stop the chain, and are not written as `check.failed`. For Accounting, the unpaid-balance and payment-term warnings are warning-only. A failed Accounting validation writes no review data; passing validation persists the review. A successful validation, with payment-term fit explicitly not enforced yet, is the precondition for `approve`. CoR determines whether an action is allowed; events announce actions that have already happened.
+- **Accounting amounts:** compute item gross total from deal-item quantity times unit price. For VAT-inclusive sales, VAT = gross total / 1.12 * 0.12 and net of VAT = gross total - VAT. For zero-rated sales, VAT = 0 and net of VAT = gross total. For VAT-inclusive non-government sales, 2307 withholding is 1% of net of VAT for products or 2% for services; for zero-rated non-government sales it is 1% of gross. For VAT-inclusive government products only, total withholding is 6% of net of VAT. Amount due (`total`) = gross total - withholding, without subtracting VAT again. Round computed amounts half-up to two decimals as an assumption pending iFixz confirmation; see Section 9. The server derives the 2307 rate from `sale_category`, the government flag and the VAT type; the request does not accept a rate ID. `withholding_2307_rate_id` remains null until the `withholding_rates` mapping is confirmed; the lookup currently contains only `none` (Open Items 30 and 36). Do not calculate unresolved VAT-exempt withholding, government zero-rated withholding or government-services withholding.
 - **Import payload:** `DealImportService` forwards only the canonical keys listed in Stage 1 to the handlers. The service additionally rejects missing/blank `items[].product_name` as `ItemLines`; existing handlers remain unchanged.
 - **Retry source:** `DealSource` supplies the current payload for a `bitrix_deal_id`. The default implementation reports `503` while Bitrix24 is disconnected and leaves the failure unchanged. No Bitrix24 call is made by this slice.
 - **Event rule:** Laravel publish-subscribe events/listeners run without an external message broker. Dispatch `TrackingActionCompleted` after the action transaction commits and `DealStageCompleted` after the stage-completion transaction commits. Listeners handle Bitrix24 write-back and notifications only; history is already committed with the action. Listener failures do not undo the committed action/history; Bitrix24 write-back is retried.
@@ -635,11 +647,14 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 - [ ] Happy paths: a "Deal won" deal imports and reaches a closed deal through both routes: Inventory -> Technical -> Invoicing, and Inventory -> Invoicing when Technical is not required.
 - [ ] Validation & error handling: each stage's CoR stops at the first failing check and returns its name.
 - [ ] Authorization / role-scope boundaries verified (`401` / `403`); deal and stage endpoints check the specific target, and unauthorized users are refused.
-- [ ] Approval actions require `tracking.stage.approve`.
+- [ ] Accounting `validate` persists the review and sets `validated_by` / `validated_at` only after all blocking checks pass. A blocking failure writes no review data; re-validation before approval overwrites the review; validation after approval returns `409`.
+- [ ] Accounting validation returns unpaid-balance and payment-term warnings separately; both are non-blocking and not persisted. Payment-term fit is not enforced.
+- [ ] Accounting `approve` has no request body; it returns `422` if never validated and `409` on repeat approval. One transaction writes Accounting `done`, Purchasing `in_progress`, `approved_by`, `approved_at`, and `review.approved`.
+- [ ] Approval actions require `tracking.stage.approve`; the same user may validate and approve in v1, pending iFixz confirmation. `validated_by` and `approved_by` remain separate fields.
 - [ ] History is append-only and every stage action, including a failed CoR check, writes its `stage_events` row synchronously in the same database transaction.
 - [ ] Laravel events are dispatched after commit; listeners handle Bitrix24 write-back and applicable notifications only. Listener failures do not undo committed actions/history and failed Bitrix24 write-back is retried.
 - [ ] Technical duration is derived from the existing stage timestamps, from `in_progress` until `done`; only the target duration is open and no duration field is added.
-- [ ] Accounting totals are recomputed from items and the VAT/withholding profile and compared with supplied amounts; amount due is gross less withholding, not gross less VAT and withholding.
+- [ ] The `validate` HTTP request carries only `payment_mode_id`, `payment_term_id`, `vat_type_id`, `sale_category`, and `is_government`. The service builds the canonical handler payload from deal details, those selections, `AccountingTotalsCalculator` amounts, and the unpaid-balance result from Zentra data only; clients cannot supply amounts and `TotalComputation` re-verifies the calculated amounts. `subtotal` is gross and `total` is amount due (gross less withholding, not gross less VAT and withholding).
 
 **Given / When / Then**
 
@@ -652,10 +667,10 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-03b | The Bitrix24 source is disconnected | A retry is requested | Response is `503`; failure status, attempts, and last-attempt time are unchanged |
 | AC-03c | The same Bitrix24 deal fails again | An import attempt runs | The open failure row is updated, attempts increment, and another `check.failed` event is written |
 | AC-04 | An item with quantity 0 | Import runs | Chain stops at `ItemLines` |
-| AC-05 | `UnpaidBalance` receives `unpaid_balance_result = true` | The partial Accounting chain runs | The warning is returned separately from failures, the chain continues to `PaymentMode`, and no `check.failed` is written for the warning; the partial chain alone does not establish approval readiness |
-| AC-06 | Accounting submits VAT type, sale category, government flag, items and supplied amounts | The full Accounting workflow runs `Withholding2307`, `Government` and `TotalComputation` in the listed order | VAT-inclusive products at 112.00 produce VAT 12.00, net 100.00, withholding 1.00 and amount due 111.00; services at 112.00 produce withholding 2.00 and due 110.00; zero-rated non-government gross 1,000.00 produces VAT 0, withholding 10.00 and due 990.00; VAT-inclusive government products gross 112.00 produce withholding 6.00 and due 106.00. Recomputed values are compared with supplied amounts, and Zentra's computed totals win over Bitrix24 |
+| AC-05 | Zentra data indicates the deal has an unpaid balance | Accounting validation runs | The unpaid-balance warning is returned separately, does not block validation, is not persisted, and does not create `check.failed`; which Zentra field supplies the result remains open (Open Item 6) |
+| AC-06 | The validate request has the five Accounting selections; deal details and items are available, and Zentra supplies the unpaid-balance result | The service builds the canonical payload with `AccountingTotalsCalculator` amounts, and unchanged handlers run `Withholding2307`, `Government` and `TotalComputation` in order | Clients supply no amounts; `TotalComputation` re-verifies the server-calculated amounts. VAT-inclusive products at 112.00 produce VAT 12.00, net 100.00, withholding 1.00 and amount due (`total`) 111.00; services at 112.00 produce withholding 2.00 and due 110.00; zero-rated non-government gross 1,000.00 produces VAT 0, withholding 10.00 and due 990.00; VAT-inclusive government products gross 112.00 produce withholding 6.00 and due 106.00 |
 | AC-07 | Validation done, not approved | Purchasing tries to create a PO | `422`, chain stops at `DealApproved` |
-| AC-08 | A deal approved | Approve is called | Accounting `done`, Purchasing `in_progress`, event `review.approved` with `approved_by` |
+| AC-08 | A deal has a successfully validated review | Approve is called | In one transaction, Accounting becomes `done`, Purchasing becomes `in_progress`, `approved_by` / `approved_at` are set, and `review.approved` is recorded with payload `{deal_review_id, validated_by, approved_by, approved_at}`; response contains the approved review identifiers and stage statuses |
 | AC-09 | A deal with items from two suppliers | Two POs are created | Both POs are linked to the deal; the same item on a second active PO stops at `DuplicatePo` |
 | AC-10 | A PO with 10 units | An RR receives 4 units | RR is `partial`, Inventory `partial`, PO `partially_received`; receiving more than the open 6 stops at `Quantity` |
 | AC-11 | A serialized item | Same serial recorded twice | Second stops at `SerialUnique` |
@@ -685,6 +700,13 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-35 | A listener fails after a stage action is committed | Listener handling/retry runs | The action and history remain committed; failed Bitrix24 write-back is retried |
 | AC-36 | A stage assignment is made for `technical` | The assignment is saved | The assigned employee can act on Technical and not on unassigned stages, subject to deal/stage authorization |
 | AC-37 | A caller is authorized against a specific deal and its Technical stage and assigns multiple technicians | The proposed technician-assignment endpoint is called | Each technician is recorded against the deal with `assigned_by` and `assigned_at`; per-unit allocation is not inferred, and stage access still requires `stage_assignments` |
+| AC-38 | One or more blocking Accounting checks fail | `validate` is called | No `deal_reviews` row or review field is created or changed; the failed check is returned and recorded as `check.failed` |
+| AC-39 | A review has validated but is not approved | `validate` is called again with valid selections | The existing single review row is overwritten with the new selections and computed values, and `validated_by` / `validated_at` reflect the latest validation |
+| AC-40 | A deal has been approved | `validate` is called | Response is `409`; the approved review is unchanged |
+| AC-41 | An Accounting review has never been validated | `approve` is called with no body | Response is `422`; no stage, review approval fields or `review.approved` event is written |
+| AC-42 | An Accounting review has already been approved | `approve` is called again with no body | Response is `409`; no fields, stages or history are changed |
+| AC-43 | A payment term is absent or does not fit the selected payment mode | Accounting validation runs | The payment-term check is not enforced; response includes `payment-term check not enforced yet` as a non-blocking, non-persisted warning |
+| AC-44 | The same authorized user validates and approves a deal | Each Accounting action is called separately | Both actions are allowed in v1; `validated_by` and `approved_by` are separately recorded, even when they contain the same user ID |
 
 ### Existing Test Suites to extend
 - `tests/Feature/IAM/UserAuthorizationTest.php` (new `tracking.*` actions)
@@ -717,7 +739,7 @@ Not blockers. The full question list for iFixz (split by stage and by employee/h
 | --- | --- | --- | --- |
 | 1 | Official module name (replacing "BAM") | `Order Tracking` | Team |
 | 2 | **Drafted:** Auth changes (`tracking.*`, scope resolution, `tracking.assign`) are in `Auth/SPEC.md` Section 4A and need lead dev approval. Still open: per-user module limits beyond stage assignments | `stage_assignments` as in Section 3 | Lead dev |
-| 3 | Separate logins for Sir Don and Sir Kai with the same role; can one person validate and approve | Allow it, but record both fields | Lead dev / iFixz |
+| 3 | Separate logins for Sir Don and Sir Kai with the same role; can one person validate and approve | Allow the same user to validate and approve in v1; keep `validated_by` and `approved_by` as separate fields; pending iFixz confirmation | iFixz |
 | 4 | How Zentra knows the Sales employee who won the deal (Bitrix24 assigned person matched to a Zentra user) | Match by `sales_owner_user_id` set at import; unmatched = no Sales visibility | Lead dev |
 | 5 | Malformed or missing deal title (not `Deal # n`) and duplicate titles. See also [Open Item 27](#open-item-27) for JO# repair-job scope | Reject at `RequiredFields` / `DuplicateDeal` | iFixz |
 | 6 | Which Bitrix24 field holds the client's unpaid balance | Warn from Zentra data only until confirmed | iFixz (friend) |
@@ -744,7 +766,10 @@ Not blockers. The full question list for iFixz (split by stage and by employee/h
 | <a id="open-item-27"></a>27 | Whether `JO#` repair jobs shown as cards in Bitrix24's Technical column are in scope for Order Tracking | Undecided; do not include or exclude them until confirmed | iFixz |
 | 28 | Rounding each computed amount to two decimals using half-up rounding | **Assumption pending iFixz confirmation:** round each computed amount half-up to 2 decimals | iFixz |
 | 29 | Canonical Accounting payload key names and requiredness for sale category and government flag | **Assumption pending iFixz confirmation:** required `sale_category` string enum (`products` or `services`) and required `is_government` boolean; no alias keys | iFixz |
-| 30 | Fixed rates in the spec now and admin-editable rates later; whether `withholding_rates` drives the calculation | **Assumption pending iFixz confirmation:** use the fixed rates in Section 3A for calculations, do not use the existing lookup; make rates admin-editable later. The table is a name-only lookup currently seeded with the value `none`. Schema mismatch noted: Section 3 still lists `deal_reviews.withholding_2307_rate_id` and `sales_invoices.withholding_2307_rate_id`, but neither is in the canonical Accounting payload or used by the fixed-rate calculation. This spec update does not change the schema | iFixz / Lead dev |
+| 30 | Fixed rates in the spec now and admin-editable rates later; how the calculated rate maps to `withholding_rates` | **Proposed:** server-side rules in Section 3A select the rate; the request does not accept a rate ID. `deal_reviews.withholding_2307_rate_id` remains null until the lookup rows/ID mapping is confirmed, then records the rate used. The lookup currently contains only `none`; confirm its mapping and whether admin-editable rates drive the calculation | iFixz / Lead dev |
 | 31 | Whether VAT-exempt transactions have withholding and, if so, the applicable base/rate | Unresolved; do not infer a withholding rule | iFixz |
 | 32 | Withholding for government transactions with zero-rated VAT | Unresolved; do not infer a withholding rule | iFixz |
 | 33 | Withholding for government transactions that are services | Unresolved; do not infer a rule | iFixz |
+| 34 | `ON DELETE` behavior for the foreign keys on `deal_reviews` | Unspecified; do not assume cascade, restrict, or null-on-delete behavior until confirmed | Lead dev / iFixz |
+| 35 | Whether client payment terms are required and which terms fit each payment mode | Do not enforce fit yet; `validate` returns the non-blocking `payment-term check not enforced yet` warning. Confirm requiredness and compatibility rules before enforcing them | iFixz |
+| 36 | Whether Accounting needs to manually override the server-derived 2307 rate | Proposed: derive the rate server-side from sale category, government flag and VAT type; the rate ID remains null until the mapping in Open Item 30 is confirmed. No manual override is in this contract; revisit if iFixz requires one | iFixz |
