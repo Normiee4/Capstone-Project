@@ -1,0 +1,310 @@
+<?php
+
+namespace App\Http\Controllers\OrderTracking;
+
+use App\Http\Controllers\Controller;
+use App\Models\OrderTracking\Deal;
+use App\Models\OrderTracking\StageAssignment;
+use App\Models\User;
+use App\Modules\OrderTracking\Services\DealImportService;
+use App\Support\Action;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+
+class DealController extends Controller
+{
+    private const STAGE_ORDER = [
+        'lead_crm',
+        'accounting',
+        'purchasing',
+        'inventory',
+        'technical',
+        'invoice',
+        'delivery',
+        'collection',
+    ];
+
+    public function __construct(private readonly DealImportService $dealImportService)
+    {
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'bitrix_deal_id' => ['required', 'string'],
+            'deal_number' => ['required', 'string'],
+            'bitrix_client_ref' => ['required', 'string'],
+            'stage_name' => ['required', 'string'],
+            'client_exists' => ['present', 'boolean'],
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.product_name' => ['required', 'string'],
+            'items.*.quantity' => ['required', 'numeric'],
+            'items.*.unit_price' => ['required', 'numeric'],
+            'stage' => ['prohibited'],
+            'stageName' => ['prohibited'],
+            'client_reference' => ['prohibited'],
+            'clientReference' => ['prohibited'],
+            'client_id' => ['prohibited'],
+            'selling_price' => ['prohibited'],
+            'price' => ['prohibited'],
+            'items.*.stage' => ['prohibited'],
+            'items.*.stageName' => ['prohibited'],
+            'items.*.client_reference' => ['prohibited'],
+            'items.*.clientReference' => ['prohibited'],
+            'items.*.client_id' => ['prohibited'],
+            'items.*.selling_price' => ['prohibited'],
+            'items.*.price' => ['prohibited'],
+        ]);
+
+        $result = $this->dealImportService->import($validated);
+
+        if ($result instanceof Deal) {
+            return response()->json([
+                'data' => $this->detailResponse($result),
+            ], 201);
+        }
+
+        return response()->json([
+            'message' => 'The deal failed Lead CRM import checks.',
+            'failure' => [
+                'import_failure_id' => $result->import_failure_id,
+                'bitrix_deal_id' => $result->bitrix_deal_id,
+                'deal_number' => $result->deal_number,
+                'failed_check' => $result->failed_check,
+                'reason' => $result->reason,
+                'status' => $result->status,
+                'attempts' => $result->attempts,
+                'last_attempt_at' => $result->last_attempt_at?->toISOString(),
+            ],
+        ], 422);
+    }
+
+    public function index(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'stage' => ['sometimes', 'string', Rule::in(self::STAGE_ORDER)],
+            'status' => ['sometimes', 'string', Rule::in(['active', 'completed', 'cancelled'])],
+            'q' => ['sometimes', 'string', 'max:100'],
+            'page' => ['sometimes', 'integer', 'min:1'],
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
+            'sort' => ['sometimes', 'string', Rule::in([
+                'deal_number',
+                '-deal_number',
+                'imported_at',
+                '-imported_at',
+            ])],
+        ]);
+
+        /** @var User $actor */
+        $actor = $request->user();
+        $query = Deal::query()->with(['stages']);
+        $this->applyVisibility($query, $actor);
+
+        if (isset($validated['stage'])) {
+            $query->whereHas('stages', fn (Builder $stages) => $stages
+                ->where('stage', $validated['stage']));
+        }
+        if (isset($validated['status'])) {
+            $query->where('status', $validated['status']);
+        }
+        if (isset($validated['q'])) {
+            $query->where('deal_number', 'like', '%'.$validated['q'].'%');
+        }
+
+        $sort = $validated['sort'] ?? '-imported_at';
+        $descending = str_starts_with($sort, '-');
+        $column = ltrim($sort, '-');
+        $query->orderBy($column, $descending ? 'desc' : 'asc');
+
+        $perPage = (int) ($validated['per_page'] ?? 15);
+        $paginator = $query->paginate($perPage)->appends($request->only([
+            'stage',
+            'status',
+            'q',
+            'per_page',
+            'sort',
+        ]));
+
+        $data = collect($paginator->items())->map(fn (Deal $deal): array => [
+            'id' => $deal->deal_id,
+            'deal_number' => $deal->deal_number,
+            'bitrix_deal_id' => $deal->bitrix_deal_id,
+            'status' => $deal->status,
+            'imported_at' => $deal->imported_at?->toISOString(),
+            'stages' => $this->stageSummary($deal),
+        ])->values()->all();
+
+        return response()->json([
+            'data' => $data,
+            'links' => [
+                'first' => $paginator->url(1),
+                'last' => $paginator->url($paginator->lastPage()),
+                'prev' => $paginator->previousPageUrl(),
+                'next' => $paginator->nextPageUrl(),
+            ],
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'from' => $paginator->firstItem(),
+                'last_page' => $paginator->lastPage(),
+                'path' => $paginator->path(),
+                'per_page' => $paginator->perPage(),
+                'to' => $paginator->lastItem(),
+                'total' => $paginator->total(),
+            ],
+        ]);
+    }
+
+    public function show(Request $request, Deal $deal): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->hasAction(Action::TRACKING_VIEW, $deal), 403);
+
+        return response()->json([
+            'data' => $this->detailResponse($deal),
+        ]);
+    }
+
+    public function timeline(Request $request, Deal $deal): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+        abort_unless($actor->hasAction(Action::TRACKING_VIEW, $deal), 403);
+
+        $events = $deal->stageEvents()
+            ->whereIn('event_type', [
+                'deal.imported',
+                'check.failed',
+                'review.validated',
+                'review.approved',
+            ])
+            ->orderBy('created_at')
+            ->orderBy('event_id')
+            ->get()
+            ->map(fn ($event): array => [
+                'event_id' => $event->event_id,
+                'type' => $event->event_type,
+                'stage' => $event->stage,
+                'user_id' => $event->actor_user_id,
+                'occurred_at' => $event->created_at?->toISOString(),
+            ])
+            ->values();
+
+        $deal->loadMissing(['stages', 'review']);
+
+        return response()->json([
+            'data' => [
+                'deal_id' => $deal->deal_id,
+                'timeline' => $events,
+                'stages' => $this->stageDetail($deal),
+                'accounting_review' => $this->accountingReviewSummary($deal),
+            ],
+        ]);
+    }
+
+    public function myStages(Request $request): JsonResponse
+    {
+        /** @var User $actor */
+        $actor = $request->user();
+
+        $stages = StageAssignment::query()
+            ->where('user_id', $actor->getKey())
+            ->distinct()
+            ->orderBy('stage')
+            ->pluck('stage')
+            ->map(fn (string $stage): array => ['stage' => $stage])
+            ->values();
+
+        return response()->json(['data' => $stages]);
+    }
+
+    private function applyVisibility(Builder $query, User $actor): void
+    {
+        Deal::scopeVisibleTo($query, $actor);
+    }
+
+    private function detailResponse(Deal $deal): array
+    {
+        $deal->loadMissing(['items', 'stages', 'review']);
+
+        return [
+            'id' => $deal->deal_id,
+            'deal_number' => $deal->deal_number,
+            'bitrix_deal_id' => $deal->bitrix_deal_id,
+            'bitrix_client_ref' => $deal->bitrix_client_ref,
+            'status' => $deal->status,
+            'overall_status' => in_array($deal->status, ['completed', 'cancelled'], true)
+                ? $deal->status
+                : 'active',
+            'imported_at' => $deal->imported_at?->toISOString(),
+            'sales_owner_user_id' => $deal->sales_owner_user_id,
+            'items' => $deal->items->map(fn ($item): array => [
+                'deal_item_id' => $item->deal_item_id,
+                'product_name' => $item->product_name,
+                'quantity' => $item->quantity,
+                'unit_price' => (string) $item->unit_price,
+            ])->values()->all(),
+            'stages' => $this->stageDetail($deal),
+            'accounting_review' => $this->accountingReviewSummary($deal),
+        ];
+    }
+
+    private function stageSummary(Deal $deal): array
+    {
+        $stages = $deal->stages->keyBy('stage');
+
+        return collect(self::STAGE_ORDER)
+            ->filter(fn (string $stage) => $stages->has($stage))
+            ->map(fn (string $stage): array => [
+                'stage' => $stage,
+                'status' => $stages->get($stage)->status,
+            ])
+            ->values()
+            ->all();
+    }
+
+    private function stageDetail(Deal $deal): array
+    {
+        $stages = $deal->stages->keyBy('stage');
+
+        return collect(self::STAGE_ORDER)
+            ->filter(fn (string $stage) => $stages->has($stage))
+            ->map(fn (string $stage): array => [
+                'stage' => $stage,
+                'status' => $stages->get($stage)->status,
+                'started_at' => $stages->get($stage)->started_at?->toISOString(),
+                'completed_at' => $stages->get($stage)->completed_at?->toISOString(),
+            ])
+            ->values()
+            ->all();
+    }
+
+    private function accountingReviewSummary(Deal $deal): ?array
+    {
+        $review = $deal->review;
+        if ($review === null) {
+            return null;
+        }
+
+        return [
+            'deal_review_id' => $review->deal_review_id,
+            'deal_id' => $review->deal_id,
+            'payment_mode_id' => $review->payment_mode_id,
+            'payment_term_id' => $review->payment_term_id,
+            'vat_type_id' => $review->vat_type_id,
+            'sale_category' => $review->sale_category,
+            'is_government' => $review->is_government,
+            'withholding_2307_rate_id' => $review->withholding_2307_rate_id,
+            'subtotal' => (string) $review->subtotal,
+            'vat_amount' => (string) $review->vat_amount,
+            'withholding_amount' => (string) $review->withholding_amount,
+            'total' => (string) $review->total,
+            'validated_by' => $review->validated_by,
+            'approved_by' => $review->approved_by,
+            'validated_at' => $review->validated_at?->toISOString(),
+            'approved_at' => $review->approved_at?->toISOString(),
+        ];
+    }
+}

@@ -4,7 +4,9 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ModuleController;
 use App\Http\Controllers\ModuleRecordController;
 use App\Http\Controllers\OrderTracking\AccountingApprovalController;
+use App\Http\Controllers\OrderTracking\DealController;
 use App\Http\Controllers\OrderTracking\ImportFailureController;
+use App\Http\Controllers\OrderTracking\LookupController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
@@ -25,6 +27,19 @@ Route::prefix('v1')->group(function () {
         });
 
         Route::prefix('order-tracking')->group(function () {
+            Route::post('/deals', [DealController::class, 'store'])
+                ->middleware('can:tracking.import.retry');
+            Route::get('/deals', [DealController::class, 'index'])
+                ->middleware('can:tracking.view');
+            Route::get('/deals/{deal}', [DealController::class, 'show'])
+                ->middleware('can:tracking.view,deal');
+            Route::get('/deals/{deal}/timeline', [DealController::class, 'timeline'])
+                ->middleware('can:tracking.view,deal');
+            Route::get('/lookups/{type}', [LookupController::class, 'show'])
+                ->middleware('can:tracking.view');
+            Route::get('/my-stages', [DealController::class, 'myStages'])
+                ->middleware('can:tracking.view');
+
             Route::post('/deals/{deal}/accounting/validate', [AccountingApprovalController::class, 'validate'])
                 ->middleware('can:tracking.act');
             Route::post('/deals/{deal}/accounting/approve', [AccountingApprovalController::class, 'approve'])

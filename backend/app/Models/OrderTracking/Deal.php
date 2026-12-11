@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Builder;
 
 class Deal extends Model implements ScopeResolvable
 {
@@ -71,12 +72,7 @@ class Deal extends Model implements ScopeResolvable
                 return false;
             }
 
-            if ($this->sales_owner_user_id !== null
-                && (int) $this->sales_owner_user_id === (int) $user->getKey()) {
-                return true;
-            }
-
-            return StageAssignment::where('user_id', $user->getKey())->exists();
+            return self::userCanViewOwnScope($this, $user);
         }
 
         if (in_array($action, ['tracking.approve_process', 'tracking.import.retry'], true)) {
@@ -84,5 +80,38 @@ class Deal extends Model implements ScopeResolvable
         }
 
         return false;
+    }
+
+    public static function scopeVisibleTo(Builder $query, User $user): Builder
+    {
+        $grant = $user->role?->permissions->firstWhere('action', 'tracking.view');
+
+        if ($grant === null) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        if ($grant->scope === 'all') {
+            return $query;
+        }
+
+        if ($grant->scope !== 'own') {
+            return $query->whereRaw('1 = 0');
+        }
+
+        if (StageAssignment::where('user_id', $user->getKey())->exists()) {
+            return $query;
+        }
+
+        return $query->where('sales_owner_user_id', $user->getKey());
+    }
+
+    public static function userCanViewOwnScope(self $deal, User $user): bool
+    {
+        if ($deal->sales_owner_user_id !== null
+            && (int) $deal->sales_owner_user_id === (int) $user->getKey()) {
+            return true;
+        }
+
+        return StageAssignment::where('user_id', $user->getKey())->exists();
     }
 }
