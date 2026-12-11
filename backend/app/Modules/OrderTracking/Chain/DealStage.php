@@ -8,10 +8,7 @@ class DealStage implements Handler
 {
     public function handle(array $payload): ?CheckFailure
     {
-        $stageName = $payload['stage_name']
-            ?? $payload['stageName']
-            ?? $payload['stage']
-            ?? null;
+        $stageName = $payload['stage_name'] ?? null;
 
         if (!is_string($stageName) || !TextSanitizer::equals($stageName, 'Deal won')) {
             return new CheckFailure(

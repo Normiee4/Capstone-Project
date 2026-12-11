@@ -4,6 +4,8 @@ namespace App\Modules\OrderTracking\Chain;
 
 class ItemLines implements Handler
 {
+    public const PRODUCT_NAME_REASON = 'Each item must have a product name, quantity, and price above zero.';
+
     public function handle(array $payload): ?CheckFailure
     {
         $items = $payload['items'] ?? null;
@@ -24,10 +26,7 @@ class ItemLines implements Handler
             }
 
             $quantity = $item['quantity'] ?? null;
-            $price = $item['unit_price']
-                ?? $item['selling_price']
-                ?? $item['price']
-                ?? null;
+            $price = $item['unit_price'] ?? null;
 
             if (!is_numeric($quantity) || (float) $quantity <= 0
                 || !is_numeric($price) || (float) $price <= 0) {
@@ -38,7 +37,12 @@ class ItemLines implements Handler
             }
         }
 
+        foreach ($items as $item) {
+            if (!is_string($item['product_name'] ?? null) || trim($item['product_name']) === '') {
+                return new CheckFailure('ItemLines', self::PRODUCT_NAME_REASON);
+            }
+        }
+
         return null;
-        
     }
 }

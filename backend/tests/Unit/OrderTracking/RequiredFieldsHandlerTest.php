@@ -48,4 +48,27 @@ class RequiredFieldsHandlerTest extends TestCase
         $this->assertSame('RequiredFields', $failure->checkName);
         $this->assertSame('Deal number, client reference, and items are required.', $failure->reason);
     }
+
+    public function test_it_rejects_client_reference_aliases_without_the_canonical_key(): void
+    {
+        $handler = new RequiredFields();
+        $failures = [];
+
+        foreach (['client_reference', 'clientReference', 'client_id'] as $alias) {
+            $failure = $handler->handle([
+                'deal_number' => 'Deal #52837',
+                $alias => 'CLIENT-100',
+                'items' => [['product_name' => 'Router', 'quantity' => 1, 'unit_price' => 100]],
+            ]);
+
+            $failures[$alias] = $failure instanceof CheckFailure
+                ? [$failure->checkName, $failure->reason]
+                : null;
+        }
+
+        $this->assertSame(array_fill_keys(
+            ['client_reference', 'clientReference', 'client_id'],
+            ['RequiredFields', 'Deal number, client reference, and items are required.'],
+        ), $failures);
+    }
 }

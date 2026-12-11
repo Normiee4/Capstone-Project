@@ -198,7 +198,9 @@ class DealImportService
         ]);
         $checkFailure = $remainingChecks->run($payload);
 
-        if ($checkFailure !== null) {
+        if ($checkFailure !== null
+            && !($checkFailure->checkName === 'ItemLines'
+                && $checkFailure->reason === ItemLines::PRODUCT_NAME_REASON)) {
             return $checkFailure;
         }
 
@@ -208,7 +210,7 @@ class DealImportService
                 || trim($item['product_name']) === '') {
                 return new CheckFailure(
                     'ItemLines',
-                    'Each item must have a product name, quantity, and price above zero.',
+                    ItemLines::PRODUCT_NAME_REASON,
                 );
             }
 

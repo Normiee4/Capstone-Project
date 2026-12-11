@@ -29,4 +29,23 @@ class DealStageHandlerTest extends TestCase
         $this->assertSame('DealStage', $failure->checkName);
         $this->assertSame('The deal has not reached Deal won.', $failure->reason);
     }
+
+    public function test_it_rejects_stage_aliases_without_the_canonical_key(): void
+    {
+        $handler = new DealStage();
+        $failures = [];
+
+        foreach (['stageName', 'stage'] as $alias) {
+            $failure = $handler->handle([$alias => 'Deal won']);
+
+            $failures[$alias] = $failure instanceof CheckFailure
+                ? [$failure->checkName, $failure->reason]
+                : null;
+        }
+
+        $this->assertSame(array_fill_keys(
+            ['stageName', 'stage'],
+            ['DealStage', 'The deal has not reached Deal won.'],
+        ), $failures);
+    }
 }
