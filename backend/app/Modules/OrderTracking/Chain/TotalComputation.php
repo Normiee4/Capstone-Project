@@ -2,8 +2,6 @@
 
 namespace App\Modules\OrderTracking\Chain;
 
-use App\Models\OrderTracking\VatType as VatTypeModel;
-
 class TotalComputation implements Handler
 {
     private const AMOUNT_KEYS = ['subtotal', 'vat_amount', 'withholding_amount', 'total'];
@@ -16,7 +14,7 @@ class TotalComputation implements Handler
             return $this->failure();
         }
 
-        $vatType = $this->requestedVatType($payload);
+        $vatType = VatTypeResolver::resolve($payload['vat_type_id'] ?? null);
 
         if ($vatType === null) {
             return $this->failure();
@@ -65,23 +63,6 @@ class TotalComputation implements Handler
         }
 
         return $amounts;
-    }
-
-    private function requestedVatType(array $payload): ?string
-    {
-        $vatTypeId = $payload['vat_type_id'] ?? null;
-
-        if (!is_int($vatTypeId) || $vatTypeId <= 0) {
-            return null;
-        }
-
-        $vatType = VatTypeModel::query()->find($vatTypeId);
-
-        if ($vatType === null || !in_array($vatType->name, ['inclusive', 'zero-rated', 'exempt'], true)) {
-            return null;
-        }
-
-        return $vatType->name;
     }
 
     private function failure(): CheckFailure
