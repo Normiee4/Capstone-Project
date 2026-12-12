@@ -117,8 +117,19 @@ class AccountingValidationService
                 'validated_at' => $validatedAt,
                 'approved_by' => null,
                 'approved_at' => null,
+                'return_reason' => null,
             ]);
             $review->save();
+
+            $accountingStage = $deal->stages()
+                ->where('stage', 'accounting')
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($accountingStage->status === 'returned') {
+                $accountingStage->status = 'in_progress';
+                $accountingStage->save();
+            }
 
             $eventPayload = [
                 'deal_review_id' => $review->deal_review_id,

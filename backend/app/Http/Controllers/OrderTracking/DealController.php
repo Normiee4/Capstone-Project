@@ -179,17 +179,27 @@ class DealController extends Controller
                 'check.failed',
                 'review.validated',
                 'review.approved',
+                'review.returned',
             ])
             ->orderBy('created_at')
             ->orderBy('event_id')
             ->get()
-            ->map(fn ($event): array => [
-                'event_id' => $event->event_id,
-                'type' => $event->event_type,
-                'stage' => $event->stage,
-                'user_id' => $event->actor_user_id,
-                'occurred_at' => $event->created_at?->toISOString(),
-            ])
+            ->map(function ($event): array {
+                $timelineEvent = [
+                    'event_id' => $event->event_id,
+                    'type' => $event->event_type,
+                    'stage' => $event->stage,
+                    'user_id' => $event->actor_user_id,
+                    'occurred_at' => $event->created_at?->toISOString(),
+                ];
+
+                if ($event->event_type === 'review.returned') {
+                    $timelineEvent['reason'] = $event->payload['reason'] ?? null;
+                    $timelineEvent['deal_review_id'] = $event->payload['deal_review_id'] ?? null;
+                }
+
+                return $timelineEvent;
+            })
             ->values();
 
         $deal->loadMissing(['stages', 'review']);
