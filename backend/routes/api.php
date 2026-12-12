@@ -44,6 +44,8 @@ Route::prefix('v1')->group(function () {
                 ->middleware('can:tracking.act');
             Route::post('/deals/{deal}/accounting/approve', [AccountingApprovalController::class, 'approve'])
                 ->middleware('can:tracking.stage.approve');
+            Route::post('/deals/{deal}/accounting/return', [AccountingApprovalController::class, 'returnDeal'])
+                ->middleware('can:tracking.stage.approve');
         });
 
         Route::get('/users', [UserController::class, 'index'])->middleware('can:users.view');
