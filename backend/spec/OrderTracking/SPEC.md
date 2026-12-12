@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v1.7` (modified: canonical import-handler keys and ItemLines product-name check; see Revision History)
+- **Version:** `v1.8` (modified: manual deal import and read contracts; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -13,6 +13,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v1.8 | **Modified (2026-12-11).** Added the canonical JSON manual-deal import contract for employee testing, formalized deal read/list/timeline, lookup, and my-stage response shapes, and specified provisional import authorization. | 3A, 4, 5, 8 |
 | v1.7 | **Modified (2026-12-08).** Specified canonical-key-only import handlers without changing the import API behavior; added the missing/blank `product_name` check to `ItemLines` after its existing quantity and price checks. | 3A, 6, 8 |
 | v1.6 | **Modified (2026-12-08).** Defined Accounting review persistence and validate/approve contracts; restored the v1.5 canonical handler payload and eight-check order; clarified server-built amounts and unpaid-balance input, nullable withholding-rate mapping, same-person approval for v1, and explicit `deal_reviews` uniqueness and unresolved FK deletion behavior. | 3, 3A, 4, 5, 7, 8, 9 |
 | v1.5 | **Modified (2026-12-07).** Defined Accounting withholding and total-computation rules from iFixz sample invoices; documented the new canonical inputs, fixed-rate/table behavior, rounding assumption, and unresolved combinations. | 1, 3, 3A, 5, 7, 8, 9 |
@@ -312,6 +313,8 @@ Each stage has **What happens** (behavior), **CoR checks** (run synchronously in
 
 `RequiredFields`, `DealStage` and `ItemLines` read canonical keys only and do not accept aliases: `client_reference`, `clientReference` or `client_id` for `bitrix_client_ref`; `stageName` or `stage` for `stage_name`; and `selling_price` or `price` for `unit_price`. `DealImportService` allowlists only these canonical payload keys: `bitrix_deal_id`, `deal_number`, `bitrix_client_ref`, `stage_name`, `client_exists`, and `items[]` with `product_name`, `quantity`, and `unit_price`, so import API behavior does not change. The `ItemLines` handler checks each item's `product_name` for direct callers after its existing quantity and price checks; a missing or blank name fails with check name `ItemLines` and reason `Each item must have a product name, quantity, and price above zero.` `DealImportService` retains its own per-item `product_name` check to preserve import error precedence and results. Its whole-number quantity check and ordering remain unchanged. A duplicate Bitrix24 deal id fails `DuplicateDeal`, including a collision caught by the database unique constraint. Real Bitrix24 client existence verification remains pending; the `ClientRecord` handler is not changed by this import slice.
 
+For employee testing while Bitrix24 is disconnected, `POST /api/v1/order-tracking/deals` accepts the canonical JSON payload above and calls `DealImportService::import()` directly. Laravel validation checks structure only; Lead CRM business-value failures remain in the import chain and are returned as `422` responses with an `import_failures` record.
+
 ### Stage 2 - Accounting (class `DealReview`)
 
 **What happens**
@@ -533,6 +536,8 @@ Super Admin, Department Head and Department Employee (the three platform roles).
 - **Auth dependency (drafted):** `Auth/SPEC.md` Section 4A defines the `tracking.*` actions, the seeded matrix and how `own` scope is resolved for deals and stages. `stage_assignments` stays owned by this module. A route middleware check without a bound model passes any granted scope, so controllers must re-check with the `Deal` or `DealStage` as the target before acting.
 - **Specific-target authorization:** every endpoint operating on a deal or stage must authorize against the resolved deal and relevant stage, not only the route-level permission or an unbound action. List endpoints must filter each result by the same deal/stage rules. Assignment endpoints must check the target employee and requested stage(s). An unauthorized request is refused (`403`); tests must prove a user authorized for one deal/stage cannot access or act on another.
 
+- **Manual import in this slice:** `POST /api/v1/order-tracking/deals` requires `tracking.import.retry`; this permission is provisional pending iFixz confirmation.
+
 ---
 
 ## 5. API Endpoints & Contracts
@@ -579,6 +584,14 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 - `validate` returns `200` with `{ "review": { "deal_review_id", "deal_id", "payment_mode_id", "payment_term_id", "vat_type_id", "sale_category", "is_government", "withholding_2307_rate_id", "subtotal", "vat_amount", "withholding_amount", "total", "validated_by", "validated_at", "approved_by", "approved_at" }, "warnings": [{ "code", "message" }] }`. Before approval, `approved_by` and `approved_at` are `null`. `subtotal`, VAT, withholding and amount due are server-calculated; `total` means amount due. `withholding_2307_rate_id` remains `null` until the `withholding_rates` mapping is confirmed (Open Item 30). `warnings` contains any unpaid-balance warning and a warning with message `payment-term check not enforced yet`. Warning contents are response-only and not stored on `deal_reviews`.
 - `approve` returns `200` with `{ "deal_review_id", "deal_id", "approved_by", "approved_at", "stages": { "accounting": "done", "purchasing": "in_progress" } }`.
 - `review.approved` is an Accounting `stage_events` entry. Its payload is `{ "deal_review_id", "validated_by", "approved_by", "approved_at" }`; the event's `actor_user_id` is the approving user.
+
+Manual and read contracts for this slice:
+
+- `POST /deals` accepts the canonical Lead CRM JSON payload and calls `DealImportService::import()`; success is `201`, import-chain failures are `422`, and structural validation uses Laravel's default `422` shape.
+- `GET /deals` uses the existing deal-stage and role visibility rules, with `stage`, `status`, `q`, `page`, `per_page`, and `sort` query parameters.
+- `GET /deals/{deal}` returns the deal, items, ordered stage statuses, and Accounting review summary.
+- `GET /deals/{deal}/timeline` returns deal-bound stage events in order; later-stage tables that do not exist yet do not add invented timeline events.
+- `GET /lookups/{type}` and `GET /my-stages` return active lookup rows and the authenticated user's deduplicated stage assignments respectively.
 
 ### Laravel event contract
 - Write the action's `stage_events` row synchronously in the same database transaction as the action; this includes `check.failed`. Rows remain append-only.
@@ -714,6 +727,10 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-43 | A payment term is absent or does not fit the selected payment mode | Accounting validation runs | The payment-term check is not enforced; response includes `payment-term check not enforced yet` as a non-blocking, non-persisted warning |
 | AC-44 | The same authorized user validates and approves a deal | Each Accounting action is called separately | Both actions are allowed in v1; `validated_by` and `approved_by` are separately recorded, even when they contain the same user ID |
 
+Manual import and read-contract verification for this slice:
+- [ ] Synthetic JSON deals import through `POST /deals` and business-invalid values create `import_failures` with `422` responses.
+- [ ] Deal list/detail/timeline, lookup, and my-stage endpoints enforce deal visibility and return the documented JSON shapes.
+
 ### Existing Test Suites to extend
 - `tests/Feature/IAM/UserAuthorizationTest.php` (new `tracking.*` actions)
 - `tests/Feature/IAM/TrackingScopeTest.php` (specific Technical stage/deal authorization)
@@ -779,3 +796,6 @@ Not blockers. The full question list for iFixz (split by stage and by employee/h
 | 34 | `ON DELETE` behavior for the foreign keys on `deal_reviews` | Unspecified; do not assume cascade, restrict, or null-on-delete behavior until confirmed | Lead dev / iFixz |
 | 35 | Whether client payment terms are required and which terms fit each payment mode | Do not enforce fit yet; `validate` returns the non-blocking `payment-term check not enforced yet` warning. Confirm requiredness and compatibility rules before enforcing them | iFixz |
 | 36 | Whether Accounting needs to manually override the server-derived 2307 rate | Proposed: derive the rate server-side from sale category, government flag and VAT type; the rate ID remains null until the mapping in Open Item 30 is confirmed. No manual override is in this contract; revisit if iFixz requires one | iFixz |
+| 37 | Manual deal-import permission | **Provisional:** use `tracking.import.retry` for `POST /deals` until iFixz confirms a separate permission or role policy | iFixz / Lead dev |
+| 38 | Sales owner for manually/JSON-imported deals | Manual/JSON import does not set `sales_owner_user_id`; confirm how synthetic and real manual imports assign Sales ownership | iFixz / Lead dev |
+| 39 | Accounting stage-status guard enforcement | The Accounting validate/approve guard for `in_progress` or `partial` stages is deferred; route authorization remains required | iFixz / Lead dev |
