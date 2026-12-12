@@ -220,6 +220,7 @@ class AccountingReturnTest extends TestCase
         $dispatchCount = 0;
         $transactionLevel = null;
         $eventPayload = null;
+        $baselineLevel = DB::transactionLevel();
 
         Event::listen(TrackingActionCompleted::class, function (TrackingActionCompleted $event) use (&$dispatchCount, &$transactionLevel, &$eventPayload): void {
             $dispatchCount++;
@@ -238,7 +239,7 @@ class AccountingReturnTest extends TestCase
             ->assertOk();
 
         $this->assertSame(1, $dispatchCount);
-        $this->assertSame(0, $transactionLevel);
+        $this->assertSame($baselineLevel, $transactionLevel);
         $this->assertSame($deal->deal_id, $eventPayload['deal_id']);
         $this->assertSame('accounting', $eventPayload['stage']);
         $this->assertSame($approver->id, $eventPayload['actor_id']);
