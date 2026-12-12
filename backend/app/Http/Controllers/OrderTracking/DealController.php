@@ -180,6 +180,8 @@ class DealController extends Controller
                 'review.validated',
                 'review.approved',
                 'review.returned',
+                'po.drafted',
+                'po.generated',
             ])
             ->orderBy('created_at')
             ->orderBy('event_id')
