@@ -452,6 +452,7 @@ class PurchasingStageTest extends TestCase
             ->postJson($this->createUrl($deal), $payload)
             ->assertCreated();
 
+        $this->app['auth']->forgetGuards();
         $this->postJson("/api/v1/order-tracking/purchase-orders/{$created->json('po_id')}/generate")
             ->assertUnauthorized();
 
