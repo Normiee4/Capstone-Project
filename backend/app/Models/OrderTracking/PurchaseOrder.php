@@ -48,4 +48,14 @@ class PurchaseOrder extends Model
     {
         return $this->belongsTo(PurchaseOrder::class, 'replaces_po_id', 'po_id');
     }
+
+    public function receivingReports(): HasMany
+    {
+        return $this->hasMany(ReceivingReport::class, 'po_id', 'po_id');
+    }
+
+    public function itemSerials(): HasMany
+    {
+        return $this->hasMany(ItemSerial::class, 'po_id', 'po_id');
+    }
 }

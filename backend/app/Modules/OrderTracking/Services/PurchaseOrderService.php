@@ -61,7 +61,7 @@ class PurchaseOrderService
             $generatedDealItemIds = PurchaseOrderItem::query()
                 ->whereHas('purchaseOrder', function ($query) use ($deal): void {
                     $query->where('deal_id', $deal->deal_id)
-                        ->where('status', 'generated');
+                        ->whereIn('status', ['generated', 'partially_received', 'received']);
                 })
                 ->distinct()
                 ->pluck('deal_item_id')
@@ -213,7 +213,7 @@ class PurchaseOrderService
             $generatedDealItemIds = PurchaseOrderItem::query()
                 ->whereHas('purchaseOrder', function ($query) use ($deal, $lockedPo): void {
                     $query->where('deal_id', $deal->deal_id)
-                        ->where('status', 'generated')
+                        ->whereIn('status', ['generated', 'partially_received', 'received'])
                         ->where('po_id', '!=', $lockedPo->po_id);
                 })
                 ->distinct()
@@ -258,7 +258,7 @@ class PurchaseOrderService
             $generatedDealItemIds = PurchaseOrderItem::query()
                 ->whereHas('purchaseOrder', function ($query) use ($deal): void {
                     $query->where('deal_id', $deal->deal_id)
-                        ->where('status', 'generated');
+                        ->whereIn('status', ['generated', 'partially_received', 'received']);
                 })
                 ->distinct()
                 ->pluck('deal_item_id')
