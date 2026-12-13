@@ -20,6 +20,7 @@ import {
   PanelLeft,
   ShieldCheck,
   LogOut,
+  Route,
 } from "lucide-react"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { cn } from "@/lib/utils"
@@ -33,6 +34,7 @@ import { StatusChip } from "@/components/ui/workspace-ui"
 
 const PRIMARY_NAV = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
+  { href: "/order-tracking", label: "Order tracking", icon: Route },
   { href: "/pipeline", label: "Data pipeline", icon: GitBranch },
   { href: "/workspace/modules", label: "Module registry", icon: Boxes },
   { href: "/workspace/integrations", label: "Integration hub", icon: Network },
@@ -80,6 +82,18 @@ function getPageMeta(pathname: string, moduleName?: string) {
       title: "Backups & restore",
       subtitle:
         "Snapshot schedule, retention policy, and verified restore points",
+    }
+  }
+  if (pathname === "/order-tracking") {
+    return {
+      title: "Order tracking",
+      subtitle: "Deals, stage progress, and Accounting review actions",
+    }
+  }
+  if (pathname.startsWith("/order-tracking/")) {
+    return {
+      title: "Deal details",
+      subtitle: "Stage progress, order activity, and Accounting actions",
     }
   }
   if (pathname.startsWith("/module/")) {

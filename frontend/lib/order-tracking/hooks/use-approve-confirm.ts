@@ -1,0 +1,34 @@
+"use client"
+
+import * as React from "react"
+import { ApiError } from "@/lib/api/client"
+import { useApproveDeal } from "@/lib/order-tracking/queries"
+import { useWorkspace } from "@/lib/workspace/store"
+
+function approveErrorMessage(error: ApiError): string {
+  if (error.status === 422) return "Validate the deal before approving."
+  if (error.status === 409) return "This deal has already been approved."
+  if (error.status === 403) {
+    return "You don't have permission to act on Accounting for this deal."
+  }
+  return error.message
+}
+
+export function useApproveConfirm(dealId: string, onClose: () => void) {
+  const approve = useApproveDeal(dealId)
+  const { pushToast } = useWorkspace()
+  const [error, setError] = React.useState<string | null>(null)
+
+  function confirm() {
+    setError(null)
+    approve.mutate(undefined, {
+      onSuccess: () => {
+        pushToast({ tone: "ok", title: "Deal approved" })
+        onClose()
+      },
+      onError: (apiError) => setError(approveErrorMessage(apiError)),
+    })
+  }
+
+  return { error, isPending: approve.isPending, confirm }
+}
