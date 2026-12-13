@@ -143,6 +143,62 @@ class DealCreationTest extends TestCase
         $this->assertSame(0, ImportFailure::count());
     }
 
+    public function test_post_deals_rejects_mysql_over_limit_values_without_writes(): void
+    {
+        $admin = $this->actor('super_admin');
+        $cases = [
+            ['bitrix_deal_id', 'bitrix_deal_id', str_repeat('a', 51)],
+            ['deal_number', 'deal_number', str_repeat('d', 101)],
+            ['bitrix_client_ref', 'bitrix_client_ref', str_repeat('c', 101)],
+            ['items[].product_name', 'items.0.product_name', str_repeat('p', 256)],
+            ['items[].quantity', 'items.0.quantity', 4294967296],
+            ['items[].unit_price', 'items.0.unit_price', '10000000000000.00'],
+            ['items[].unit_price', 'items.0.unit_price', '9999999999999.999'],
+        ];
+
+        foreach ($cases as [$fieldLabel, $errorField, $value]) {
+            $payload = $this->payload();
+
+            if (str_starts_with($fieldLabel, 'items[].')) {
+                $itemField = substr($fieldLabel, 8);
+                $payload['items'][0][$itemField] = $value;
+            } else {
+                $payload[$fieldLabel] = $value;
+            }
+
+            $this->actingAs($admin, 'sanctum')
+                ->postJson('/api/v1/order-tracking/deals', $payload)
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors($errorField);
+
+            $this->assertSame(0, Deal::count(), "Deal written for over-limit {$fieldLabel}");
+            $this->assertSame(0, ImportFailure::count(), "Import failure written for over-limit {$fieldLabel}");
+            $this->assertSame(0, DealStage::count(), "Deal stage written for over-limit {$fieldLabel}");
+            $this->assertSame(0, StageEvent::count(), "Stage event written for over-limit {$fieldLabel}");
+            $this->assertDatabaseCount('deal_items', 0);
+        }
+    }
+
+    public function test_post_deals_accepts_values_at_mysql_field_limits(): void
+    {
+        $admin = $this->actor('super_admin');
+        $payload = $this->payload();
+        $payload['bitrix_deal_id'] = str_repeat('b', 50);
+        $payload['deal_number'] = str_repeat('n', 100);
+        $payload['bitrix_client_ref'] = str_repeat('r', 100);
+        $payload['items'][0]['product_name'] = str_repeat('p', 255);
+        $payload['items'][0]['quantity'] = 4294967295;
+        $payload['items'][0]['unit_price'] = '9999999999999.99';
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/order-tracking/deals', $payload)
+            ->assertCreated();
+
+        $this->assertSame(1, Deal::count());
+        $this->assertDatabaseCount('deal_items', 1);
+        $this->assertDatabaseCount('deal_stages', 8);
+    }
+
     private function actor(string $roleName): User
     {
         return User::factory()->create([
