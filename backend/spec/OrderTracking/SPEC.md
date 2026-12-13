@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v1.10` (modified: Purchasing create, preview and generate contract; see Revision History)
+- **Version:** `v1.11` (modified: iFixz company answers for cancellation, JO cards, approvals, payments, inventory, delivery and Collection; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -13,6 +13,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v1.11 | **Modified (2026-12-12).** Reconciled iFixz company answers: managers may cancel deals at any stage with reservation/PO cancellation rules; JO cards follow the deal process; card types and problem-card handling are defined; Don Don validates and approves with staff-edit approval rules; payment modes, terms, payment completeness and overdue Collection behavior are specified; restocking, serial handling, DR/warranty delivery documents, delivery dates and 2307 tracking are specified. Withholding/rounding rules remain open. The earlier same-user/v1 approval assumption and the JO scope uncertainty are corrected. Team assumptions, pending iFixz confirmation: Don Don's validation and approval are performed and recorded in the system with user and time; staff edits can happen in every stage and the Don Don edit-adjustment approval rule applies to every stage. | 1, 2, 3, 3A, 4, 5, 7, 8, 9 |
 | v1.10 | **Modified (2026-12-12).** Specified the Purchasing create, preview and generate contract: draft PO creation, preview and money shapes, generate-stage transitions, duplicate/generated-PO rules, purchasing timeline events, authorization, and acceptance criteria. Add-item, re-PO, item-edit `PoLocked`, restock and PO lookup remain deferred. | 3A, 5, 7, 8 |
 | v1.9 | **Modified (2026-12-12).** Added the Accounting return contract: permission and stage rules, transactional review/stage/history updates, returned-stage validation and approve behavior, timeline payload rules, and acceptance criteria. | 3A, 4, 5, 7, 8, 9 |
 | v1.8 | **Modified (2026-12-11).** Added the canonical JSON manual-deal import contract for employee testing, formalized deal read/list/timeline, lookup, and my-stage response shapes, and specified provisional import authorization. | 3A, 4, 5, 8 |
@@ -37,7 +38,7 @@
 | In scope | Out of scope (for this spec) |
 | --- | --- |
 | Workflow stages: Lead CRM (import), Accounting, Purchasing, Inventory, optional Technical, Invoicing, Delivery, Collection | Client records (Zentra keeps only a Bitrix24 client reference) |
-| Per-stage CoR checks, per-stage status, append-only history | Bitrix24 columns outside this workflow (RMA, Sales & Tech Fee, etc.); whether `JO#` repair jobs shown in the Technical column are in scope is open (see [Open Item 27](#open-item-27)) |
+| Per-stage CoR checks, per-stage status, append-only history | Bitrix24 columns outside this workflow (RMA, Sales & Tech Fee, etc.) |
 | Automatic import from Bitrix24 and write-back to Bitrix24 | PO document layout and what "generate" outputs (deferred; stage movement comes first) |
 | Role/stage-based access, including Sales read-only progress view | Admin editor for lookup lists (later; fixed defaults ship first) |
 | Dashboards per stage (Inventory, Delivery, Collection) | Where the Python ETL runs long term (lead dev decision; see Section 9) |
@@ -58,6 +59,16 @@
 - **A deal can have several POs.** Example: Deal #52837 carries four supplier PO numbers (`PO00022108`, `PO00022109`, `PO00022177`, `PO00022237`) in one Bitrix24 "Supplier PO Number" field, next to "PO Created Date" and "Supplier Name".
 - **A generated (approved) PO cannot be changed.** To change it, Purchasing issues a new PO (a "re-PO") that replaces it.
 - **Unit cost is what iFixz paid the supplier.** Sales gives the selling price, with the margin already included, and **the selling price is what goes on the invoice**.
+- **Cards are explicitly typed:** each card is a Lead, Deal or JO.
+- **JO cards use the same stage process as deals:** JO follows Lead CRM -> Accounting -> Purchasing -> Inventory -> Technical when required -> Invoicing -> Delivery -> Collection.
+- **Don Don both validates and approves in Accounting.** Sir Kai only views and edits in operations and does not approve.
+- **Cancellation is available to managers at any stage.** Reserved stock that is not yet invoiced is released; an existing PO is cancelled when the stock has not been received.
+- **Accepted payment modes are:** cash, GCash, card, installment, COD and PDC.
+- **Client terms are:** 7, 15, 30, 45 and 60 days for installment/PDC; COD is collected on arrival.
+- **Restocking without a deal is allowed** only with manager approval and an Open Stock tag.
+- **Serial entry is performed by Ace or the Inventory Assistant;** the technician checks the item, serial and specifications.
+- **SI is not required before every release.** DR and warranty certificate are required before delivery or turnover.
+- **Collection records payment amounts and terms, and the cashier currently responsible is RB.**
 - Accounting sample-invoice rules: VAT-inclusive VAT is gross total / 1.12 * 0.12, and net of VAT is gross total minus VAT. Zero-rated VAT is 0. For VAT-inclusive withholding, products use 1% of net of VAT and services use 2%; zero-rated withholding is 1% of gross. For VAT-inclusive government products, withholding is 6% of net of VAT (1% + 5%). Amount due is gross total minus withholding; VAT is not subtracted again. Amounts are expressed to two decimal places. Open Items record the remaining assumptions and unresolved combinations.
 
 ---
@@ -93,10 +104,11 @@ Types follow the existing specs (`bigint` PKs, `foreignId`, `enum`). Money colum
 | --- | --- | --- | --- |
 | `deal_id` | `bigint` | PK, auto-increment | |
 | `deal_number` | `string(100)` | unique | Bitrix24 deal title, usually `Deal # <n>`. A won lead creates a deal titled like `Lead #1999`. |
+| `card_type` | `enum('lead','deal','jo')` | required | Card type must be clearly displayed as Lead, Deal or JO. |
 | `bitrix_deal_id` | `string(50)` | unique, nullable | Bitrix24 internal id (for write-back) |
 | `bitrix_client_ref` | `string(100)` | | Reference only; client data lives in Bitrix24 |
 | `sales_owner_user_id` | `foreignId` | nullable, FK -> `users.id` | Sales employee who won the deal. Used for Sales visibility. |
-| `status` | `enum('active','completed','cancelled')` | default `'active'` | Derived from stages; `completed` when Collection closes the deal |
+| `status` | `enum('active','completed','cancelled')` | default `'active'` | Derived from stages; `completed` when Collection closes the deal; managers may cancel at any stage |
 | `imported_at` | `timestamp` | | |
 
 #### `deal_items`
@@ -157,7 +169,7 @@ On successful import, `lead_crm` is `done`, `accounting` is `in_progress`, and e
 | `is_government` | `boolean` | default `false` | Triggers extra VAT withholding |
 | `withholding_2307_rate_id` | `foreignId` | nullable, FK -> `withholding_rates` | Proposed: server-derived rate; stays `null` until the lookup mapping is confirmed because `withholding_rates` currently contains only `none` (Open Items 30 and 36). No rate ID is accepted from the request. |
 | `subtotal`, `vat_amount`, `withholding_amount`, `total` | `decimal(15,2)` | computed by system | `subtotal` is gross; `total` is amount due (gross less withholding, without subtracting VAT again) |
-| `validated_by`, `approved_by` | `foreignId` | nullable, FK -> `users.id` | Separate fields; the same user may fill both in v1, pending iFixz confirmation (Open Item 3) |
+| `validated_by`, `approved_by` | `foreignId` | nullable, FK -> `users.id` | Separate fields; Don Don validates and approves |
 | `validated_at`, `approved_at` | `timestamp` | nullable | |
 | `return_reason` | `text` | nullable | |
 
@@ -171,7 +183,7 @@ All `deal_reviews` foreign keys reference the tables shown above. Their `ON DELE
 | `deal_id` | `foreignId` | nullable, FK -> `deals.deal_id` | Required unless `source_type = restock` |
 | `supplier_id` / `supplier_name` | `string` | nullable | Required when buying |
 | `source_type` | `enum('customer_order','restock','reserved')` | | `reserved` = stock allocation |
-| `status` | `enum('draft','generated','partially_received','received','superseded')` | default `'draft'` | A `generated` PO is locked: no edits. `superseded` = replaced by a re-PO |
+| `status` | `enum('draft','generated','partially_received','received','superseded','cancelled')` | default `'draft'` | A `generated` PO is locked: no edits. `superseded` = replaced by a re-PO; `cancelled` = cancelled because stock was not received |
 | `payment_term_id` | `foreignId` | nullable, FK -> `payment_terms` (type `supplier`) | Supplier terms, e.g. "30 DAYS PDC" |
 | `replaces_po_id` | `foreignId` | nullable, FK -> `purchase_orders.po_id` | Set on a re-PO; points to the PO it replaces |
 | `long_description` | `text` | nullable | |
@@ -198,11 +210,12 @@ Several POs per deal are allowed (confirmed by iFixz).
 | `invoice_id` | `bigint` | PK | |
 | `invoice_number` | `string(100)` | unique | |
 | `deal_id` | `foreignId` | FK -> `deals.deal_id` | |
+| `si_date` | `date` | nullable | Due-date start date for credit terms |
 | `vat_type_id`, `withholding_2307_rate_id` | `foreignId` | | Must equal the approved profile |
 | `gross`, `vat_amount`, `net`, `total`, `gross_profit` | `decimal(15,2)` | computed | |
 | `status` | `enum('draft','issued')` | default `'draft'` | |
 
-An invoice may be missing for deliveries made with only a DR ("partial: has DR but no SI"). See Open Items for whether Delivery requires an SI.
+An SI is not required before every release. Delivery or turnover requires a DR and warranty certificate; a delivery may have no SI.
 
 #### `deliveries`
 | Column | Type | Constraints / Default | Notes |
@@ -215,6 +228,7 @@ An invoice may be missing for deliveries made with only a DR ("partial: has DR b
 | `address` | `text` | required | |
 | `personnel` | `json` | | Delivery staff assigned |
 | `cod_collected_amount` | `decimal(15,2)` | nullable | Required for COD |
+| `delivered_at` | `timestamp` | nullable | Actual delivery date/time recorded for Collection |
 | `status` | `enum('scheduled','delivered','partial')` | default `'scheduled'` | |
 
 #### `payments`
@@ -224,12 +238,13 @@ An invoice may be missing for deliveries made with only a DR ("partial: has DR b
 | `invoice_id` | `foreignId` | FK -> `sales_invoices` | Required |
 | `amount` | `decimal(15,2)` | > 0, <= balance | |
 | `method` | `foreignId` | FK -> `payment_modes` | |
-| `reference_no` | `string(100)` | nullable, unique when method is check/transfer | |
+| `reference_no` | `string(100)` | nullable | Cheque numbers need not be unique |
 | `paid_at` | `date` | | |
-| `due_date` | `date` | nullable | From credit terms; flag if overdue |
+| `due_date` | `date` | nullable | Counted from the SI date; flag if overdue |
 | `has_2307` | `boolean` | default `false` | Certificate received when tax was withheld |
 | `applied_taxes` | `json` | nullable | |
 | `salesman` | `string` | nullable | |
+| `recorded_by` | `foreignId` | FK -> `users.id` | Cashier currently responsible: RB |
 | `status` | `enum('recorded','verified')` | default `'recorded'` | |
 
 Derived per deal (not stored as columns on `payments`): `paid_amount`, `unpaid_amount`, `latest_payment_date`.
@@ -249,7 +264,7 @@ Derived per deal (not stored as columns on `payments`): `paid_amount`, `unpaid_a
 | 50% CASH | 60 DAYS TERMS |
 | 50% - 30DAYS | |
 
-(PDC = post-dated check.) Still unconfirmed and seeded with sensible defaults only: `payment_modes` (cash, check, bank transfer), `vat_types` (inclusive, zero-rated, exempt) and `withholding_rates` (currently contains the name-only lookup value `none`; see Open Items). The Accounting calculation below uses the fixed rates stated in this spec rather than the `withholding_rates` lookup (assumption pending iFixz confirmation).
+(PDC = post-dated check.) Seed `payment_modes` as cash, GCash, card, installment, COD and PDC. Use VAT types inclusive, zero-rated and exempt, and keep withholding rules/rates pending. Client terms use 7, 15, 30, 45 and 60 days for installment/PDC; COD is collected on arrival. Cash and GCash are straight payment; card is also straight payment. The Accounting calculation below currently states fixed rules as assumptions and not as confirmed withholding requirements.
 
 #### `stage_assignments`
 | Column | Type | Constraints / Default | Notes |
@@ -296,6 +311,13 @@ Each stage has **What happens** (behavior), **CoR checks** (run synchronously in
 - OT-LC-03: A deal has many items (product name, quantity, manually typed selling price).
 - OT-LC-04: Sales employees can view progress of the deals **they won** that Operations is processing.
 - OT-LC-05: Import is **automatic** when the deal reaches the Bitrix24 stage **"Deal won"**. The stage name is compared after sanitizing (see Rules).
+- OT-LC-06: Every card must clearly show whether it is a Lead, Deal or JO.
+- OT-LC-07: JO cards follow the same process as deals. After Accounting, Purchasing processes the JO order; if stock exists, it is invoiced and delivered.
+- OT-LC-08: Purchasing adds status labels or remarks to cards.
+- OT-LC-09: Ace or Don Don fixes problem cards and is notified.
+- OT-LC-10: A manager may cancel a Lead, Deal or JO card at any stage. Cancellation stops the workflow.
+- OT-LC-11: On cancellation, release reserved stock only if it has been reserved and is not yet invoiced.
+- OT-LC-12: On cancellation, cancel the supplier PO if it exists and stock has not been received.
 
 **CoR (stops at first failure)**
 1. `RequiredFields` - deal number, client reference and items present.
@@ -323,10 +345,15 @@ For employee testing while Bitrix24 is disconnected, `POST /api/v1/order-trackin
 - OT-AC-01: Validate deal details.
 - OT-AC-02: Check the client's unpaid deals using Zentra data only until the Bitrix24 field is confirmed (Open Item 6). Return any unpaid-balance warning from `validate`; it is non-blocking and is not persisted. The approver decides.
 - OT-AC-03: Auto-compute cost plus tax from the deal's selling prices.
-- OT-AC-04: Assign 2307 withholding, payment terms and payment mode.
-- OT-AC-05: **Validation** (Sir Don's role) then **approval** (Sir Kai's role) are separate steps recorded separately (`validated_by`, `approved_by`). The same user may perform both in v1, pending iFixz confirmation.
+- OT-AC-04: Record payment status or terms for the company's unpaid items and GP when the client has a TPC. Store these details in remarks or comments as the record.
+- OT-AC-04a: Assign withholding, payment terms and payment mode.
+- OT-AC-05: **Validation is not verbal.** Don Don validates in Accounting and records payment status or terms plus GP if applicable. Don Don also approves; Sir Kai does not approve in operations and only views and edits.
+- OT-AC-05a: Validation and approval are separate recorded steps (`validated_by`, `approved_by`), but both belong to Don Don.
+- OT-AC-05b: **Team assumption, pending iFixz confirmation:** Don Don's validation and approval are performed and recorded in the system. Validation records the validating user and time; approval records the approving user and time.
 - OT-AC-06: "Request PO" means **moving the deal to Purchasing**. It is triggered by approval (no separate manual process).
-- OT-AC-07: Items can be added to a deal after approval (client orders more). Handling of re-approval is open (Section 9).
+- OT-AC-07: Items can be added to a deal after approval (client orders more). Editing and adjustment require Don Don's approval when it moves to Purchasing or when a PO already exists.
+- OT-AC-07a: A returned deal is never invalidated. Someone with the right credentials edits or adjusts it and it usually returns to Don Don, depending on the concern.
+- OT-AC-07b: **Team assumption, pending iFixz confirmation:** staff edits can happen in every stage. In every stage, Don Don approves staff edits, all adjustments when moving to Purchasing, and any adjustment once a PO exists.
 
 **CoR (stops at first blocking failure)**
 The eight checks and their order are:
@@ -382,6 +409,12 @@ An Accounting approver may return an `in_progress` Accounting stage to be correc
 - OT-PU-08: A **generated PO is locked.** To change it, the employee creates a **re-PO**: a new PO copying the old one's items with `replaces_po_id` set. When the re-PO is generated, the old PO becomes `superseded`.
 - OT-PU-09: `unit_cost` on a PO item is the supplier buying price. It is never the price shown to the client.
 - OT-PU-10: A PO carries **supplier terms** (see the seeded supplier list); the deal carries **client terms**.
+- OT-PU-11: The `PO #` in the Bitrix24 card is the company's PO to its supplier.
+- OT-PU-12: Restocking without a deal is allowed only with manager approval and an Open Stock tag. All employees may use open stock.
+- OT-PU-13: Employees must be notified when stock exists so they use it before ordering, unless the stock is reserved for another deal.
+- OT-PU-14: Purchasing adds status labels or remarks to problem cards. Ace or Don Don fixes problem cards and is notified.
+- OT-PU-15: Don Don approves staff edits and all adjustments when a card moves to Purchasing.
+- OT-PU-16: Any adjustment after a PO exists requires Don Don's approval.
 
 **v1.10 Purchasing slice**
 - The implemented create, preview and generate actions are `POST /deals/{deal}/purchase-orders`, `GET /purchase-orders/{po}/preview`, and `POST /purchase-orders/{po}/generate`.
@@ -395,7 +428,7 @@ An Accounting approver may return an `in_progress` Accounting stage to be correc
 - `DealApproved` requires the deal review's `approved_at` to be set.
 - `HasItems` requires at least one item.
 - `ItemQuantity` requires every `deal_item_id` to belong to the resolved deal and every requested quantity to exactly equal that deal item's quantity.
-- `SourceType` permits only `customer_order` or `reserved` in this slice. `restock` is deferred and a request using it fails `SourceType`.
+- `SourceType` permits only `customer_order` or `reserved` in this historical slice. Manager-approved restocking without a deal is handled by the separate restock endpoint and does not use this deal-create action.
 - `Supplier` requires `supplier_name` for `customer_order`; it does not require a supplier name for `reserved`.
 - `ItemPrice` requires `unit_cost` to be present and greater than zero.
 - `DuplicatePo` rejects a repeated `deal_item_id` in one create request or an item already present on a generated PO. A draft PO does not block duplicate checks.
@@ -408,7 +441,7 @@ An Accounting approver may return an `in_progress` Accounting stage to be correc
 - Generate dispatches `TrackingActionCompleted` after commit and dispatches `DealStageCompleted` after commit when Purchasing becomes `done`.
 - Create and preview return the preview shape: `po_id`, `po_number`, `deal_id`, `deal_number`, `source_type`, `supplier_name`, `payment_term_id`, `status`, `items[]`, and `total`. Each item contains `po_item_id`, `deal_item_id`, `product_name`, `quantity`, `unit_cost`, and `line_total`. Generate returns the same preview shape plus `stages: { "purchasing", "inventory" }`. Money values, including `unit_cost`, `line_total`, and `total`, are two-decimal strings.
 - `po.drafted` and `po.generated` are `stage_events` timeline entries.
-- The add-item endpoint, re-PO endpoint, item-edit `PoLocked` behavior, restock behavior and PO lookup endpoint remain deferred and are not implemented by this slice.
+- The add-item endpoint, re-PO endpoint, item-edit `PoLocked` behavior, manager-approved restock endpoint and PO lookup endpoint remain deferred and are not implemented by this historical slice.
 
 **CoR (stops at first failure)**
 1. `DealApproved` - validated and approved in Accounting.
@@ -434,7 +467,11 @@ An Accounting approver may return an `in_progress` Accounting stage to be correc
 - OT-IN-06: Preview, then generate the RR.
 - OT-IN-07: Item history with serial number (S/N) per deal and per PO.
 - OT-IN-08: Reservation figures on the Inventory dashboard.
-- OT-IN-09: **Proposed, unconfirmed:** at Inventory completion, a permitted user decides whether the deal proceeds through Technical; if not, the proposed status for Technical is `not_required` and the deal proceeds directly to Invoicing.
+- OT-IN-09: Ace or the Inventory Assistant enters serial numbers.
+- OT-IN-10: The technician checks the item, serial number and specifications.
+- OT-IN-11: A mismatch is reported to Ace or the Inventory Assistant.
+- OT-IN-12: A standard unit takes about 30 minutes to assemble.
+- OT-IN-13: At Inventory completion, a permitted user decides whether the deal proceeds through Technical; if not, Technical is `not_required` and the deal proceeds directly to Invoicing.
 
 **CoR (stops at first failure)**
 1. `PoExists` - PO number is valid.
@@ -455,7 +492,7 @@ An Accounting approver may return an `in_progress` Accounting stage to be correc
 **What happens**
 - OT-TE-01: Technical is an optional stage between Inventory and Invoicing. Deals requiring technical work (mostly unit/PC assembly and repairs) pass through it; other deals go directly from Inventory to Invoicing.
 - OT-TE-02: Technicians are assigned to assemble the units, and completion of the technical work is monitored. The proposed per-deal assignment representation is in Section 3; per-unit allocation and who may assign remain open.
-- OT-TE-03: Users can view item information and the completed product with its serial. The serial's source and how it is recorded for a newly assembled unit are open; do not assume `item_serials` represents it or design a new field until confirmed.
+- OT-TE-03: Users can view item information and the completed product with its serial. Ace or the Inventory Assistant enters the serial; the technician verifies the item, serial number and specifications.
 - OT-TE-04: Users verify that sales PO information from Bitrix24 matches the purchasing PO created in Zentra. Bitrix24 has sales PO information but no sales PO document. The fields compared and whether a mismatch blocks are unconfirmed; do not implement `SalesPoMatch` until confirmed.
 - OT-TE-05: Monitor how long a deal stays in Technical, derived from the Technical `deal_stages.started_at` and `completed_at` values (`completed_at - started_at`), from when the stage becomes `in_progress` until it becomes `done`. No duration field is added; the target duration remains open.
 - OT-TE-06: The proposed, unconfirmed defaults are that a permitted user decides at Inventory completion whether Technical is required, a skipped Technical stage has status `not_required`, and Technical ends with an approval like other stages (Section 9).
@@ -478,7 +515,7 @@ These check names and exact blocking behavior are provisional until the open com
 - OT-IV-02: Apply the VAT type (inclusive, zero-rated, government) and withholding from the approved profile.
 - OT-IV-03: Compute gross, VAT and net.
 - OT-IV-04: Generate the sales invoice (SI) from the deal.
-- OT-IV-05: **Partial:** a delivery can exist with a DR but no SI.
+- OT-IV-05: **Partial:** an SI is not required before every release; a delivery or turnover may proceed with a DR and warranty certificate.
 - OT-IV-06: The employee assigned to the Invoicing stage invoices. (iFixz's current invoicer is JD; no separate role.)
 - OT-IV-07: The invoice uses the **selling price** from the deal (set by Sales, margin included), never the PO `unit_cost`.
 - OT-IV-08: Gross profit (default, not yet confirmed) = selling-price total minus PO `unit_cost` total.
@@ -501,18 +538,21 @@ These check names and exact blocking behavior are provisional until the open com
 - OT-DL-02: The delivery crew sees items, payment type and address.
 - OT-DL-03: Confirm the delivery status of items (partial deliveries allowed, using the DR).
 - OT-DL-04: **COD:** confirm the payment was collected. For other payment modes, follow what Accounting set.
-- OT-DL-05: Walk-in handling: to be confirmed (Section 9).
+- OT-DL-05: Walk-in and pick-up go through Delivery only if the client wants it; this is rare.
 - OT-DL-06: Delivery dashboard.
+- OT-DL-07: Before delivery or turnover, a DR and warranty certificate are required. An SI is not required before every release.
+- OT-DL-08: Record the actual delivery date so Logistec knows when the item was delivered.
 
 **CoR (stops at first failure)**
-1. `InvoiceIssued` - SI exists (DR-only case is open).
+1. `InvoiceOptional` - an SI is not required before every release; do not block delivery solely for a missing SI.
 2. `ItemsAvailable` - in stock for this deal.
 3. `Schedule` - date and AM or PM set.
 4. `Address` - delivery address present.
 5. `Personnel` - delivery staff assigned.
 6. `SerialMatch` - units match the record.
 7. `CodAmount` - collected amount recorded if COD.
-8. `Confirmation` - delivered items marked.
+8. `ReleaseDocuments` - DR and warranty certificate exist before delivery or turnover.
+9. `Confirmation` - delivered items marked and actual delivery date recorded.
 
 **Class `Delivery`:** `deliveryId`, `invoiceNumber`, `scheduleDate`, `slot (AM/PM)`, `address`, `status`. **Behaviors:** `schedule()`, `confirm()`, `collectCod()`.
 
@@ -527,16 +567,28 @@ These check names and exact blocking behavior are provisional until the open com
 - OT-CO-06: Show salesman and credit terms.
 - OT-CO-07: Collection dashboard.
 - OT-CO-08: `closeDeal()` completes the deal when the balance is zero.
+- OT-CO-09: Supported straight payments are cash, GCash and card. Supported terms are installment/PDC with 7, 15, 30, 45 or 60 days; COD is collected on arrival.
+- OT-CO-10: A Complete button is available. Completeness is determined by the PO tagged to the deal.
+- OT-CO-11: Notify on partial payment even after items have been released.
+- OT-CO-12: Cheque numbers need not be unique.
+- OT-CO-13: The cashier (currently RB) records payments.
+- OT-CO-14: If the collected amount differs from the amount due, report it to the Delivery manager (Logistec head) so Sales can update the deal.
+- OT-CO-15: The due date is counted from the SI date.
+- OT-CO-16: Record the actual delivery date so it is available to Logistec.
+- OT-CO-17: Send an SOA reminder to the client when the balance is overdue.
+- OT-CO-18: Whether to hold or continue a new deal despite an overdue balance depends on payment terms and is decided in Accounting.
+- OT-CO-19: The client gives 2307 after collection, with timing dependent on the client. Until confirmed, track only companies with 2307 not yet given; do not record real client names in this specification.
 
 **CoR (stops at first failure)**
 1. `InvoiceExists` - payment links to an SI.
 2. `PaymentMode` - method is recorded.
-3. `PaymentDetails` - amount and date present.
-4. `Reference` - check or transfer number is unique.
-5. `AmountLimit` - not above the balance.
-6. `Certificate2307` - received if tax was withheld.
-7. `TermsDueDate` - flag if overdue.
-8. `Verification` - payment is confirmed.
+3. `PaymentDetails` - amount and date present; cashier records the payment.
+4. `Reference` - record cheque or transfer reference when applicable. Cheque numbers need not be unique.
+5. `AmountLimit` - a difference from the amount due is reported to the Delivery manager, not silently accepted or rejected.
+6. `Certificate2307` - record 2307 status and the companies where 2307 is not yet given.
+7. `TermsDueDate` - due date is counted from the SI date; delivery date is recorded; overdue sends an SOA reminder.
+8. `Verification` - payment is confirmed; notify on partial payment even after release.
+9. `Completeness` - the Complete button is available; completeness is based on the PO tagged to the deal.
 
 **Class `Payment`:** `paymentId`, `invoiceNumber`, `amount`, `method`, `paidAt`, `dueDate`, `has2307`, `paidAmount`, `unpaidAmount`, `latestPaymentDate`, `appliedTaxes`, `salesman`, `creditTerms`. **Behaviors:** `record()`, `verify()`, `getBalance()`, `closeDeal()`.
 
@@ -545,7 +597,7 @@ These check names and exact blocking behavior are provisional until the open com
 ## 4. Roles, Permissions & Authorization
 
 ### Actors
-Super Admin, Department Head and Department Employee (the three platform roles). Sir Don and Sir Kai are **Super Admin and Department Head at the same time**. Both may have separate logins with the same role; the system records `validated_by` and `approved_by` separately, even if the same user performs both in v1 pending iFixz confirmation. Sales employees get a Zentra login to view progress.
+Super Admin, Department Head and Department Employee (the three platform roles). Don Don validates and approves Accounting. Sir Kai only views and edits in operations and does not approve. Separate logins may exist; the system records `validated_by` and `approved_by` separately. Sales employees get a Zentra login to view progress.
 
 ### Actions (defined in `Auth/SPEC.md`, Sections 4 and 4A)
 
@@ -566,7 +618,7 @@ Super Admin, Department Head and Department Employee (the three platform roles).
 - **Read-only guard:** a user can view other stages' deals but never act on them.
 - **Technician assignment guard:** proposed per-deal technician assignments do not grant access; technicians still need `stage_assignments` for Technical stage access. Who may assign technicians remains open.
 - **Sales guard:** Sales employees (employees with no stage assignment) see only their own won deals and never pass an action check.
-- **Approval guard:** Accounting `validate` and `approve` are separate calls; both are recorded with the user id. The same user may perform both in v1, pending iFixz confirmation (Open Item 3). Any stage approval, including the proposed Technical approval, requires `tracking.stage.approve` checked against that specific deal and stage.
+- **Approval guard:** Accounting `validate` and `approve` are separate calls; both are recorded with the user id and timestamp. Don Don performs both. Sir Kai has no operation approval authority. Don Don approves staff edits, adjustments made when moving to Purchasing, and adjustments after a PO exists. **Team assumption, pending iFixz confirmation:** staff edits are allowed in every stage and this Don Don edit-adjustment approval rule applies in every stage. Sir Kai otherwise only views and edits. Any stage approval requires `tracking.stage.approve` checked against that specific deal and stage.
 - **Auth dependency (drafted):** `Auth/SPEC.md` Section 4A defines the `tracking.*` actions, the seeded matrix and how `own` scope is resolved for deals and stages. `stage_assignments` stays owned by this module. A route middleware check without a bound model passes any granted scope, so controllers must re-check with the `Deal` or `DealStage` as the target before acting.
 - **Specific-target authorization:** every endpoint operating on a deal or stage must authorize against the resolved deal and relevant stage, not only the route-level permission or an unbound action. List endpoints must filter each result by the same deal/stage rules. Assignment endpoints must check the target employee and requested stage(s). An unauthorized request is refused (`403`); tests must prove a user authorized for one deal/stage cannot access or act on another.
 
@@ -583,6 +635,7 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `GET` | `/deals` | `can:tracking.view` | Query: `stage`, `status`, `q` (deal number), `page` | `200` paginated deals with per-stage status, scoped by role |
 | `GET` | `/deals/{deal}` | `can:tracking.view,deal` | | `200` deal, items, `deal_stages`, derived overall status |
 | `GET` | `/deals/{deal}/timeline` | `can:tracking.view,deal` | | `200` `stage_events` in order (history) |
+| `POST` | `/deals/{deal}/cancel` | `can:tracking.stage.approve,dealStage` + manager role | No body or required reason | `200` deal cancelled; release reserved stock not yet invoiced and cancel the PO if stock has not been received; `403` for non-managers |
 | `POST` | `/deals/{deal}/accounting/validate` | `can:tracking.act` + stage guard; `returned` is explicitly allowed | Accounting selections listed in Stage 2; no alias keys | `200` validated review and non-persisted warnings; `422` blocking check failure; `409` if already approved |
 | `POST` | `/deals/{deal}/accounting/approve` | `can:tracking.stage.approve` + stage guard | No body | `200` approved review and stage statuses; `422` if never validated or if not revalidated after return; `409` if already approved |
 | `POST` | `/deals/{deal}/accounting/return` | `auth:sanctum` + `can:tracking.stage.approve,dealStage` | JSON `{ "reason": "required string, max 1000" }` | `200` `{ "deal_id", "stage": "accounting", "status": "returned", "reason", "returned_by", "returned_at" }`; `422` missing/invalid reason; `409` if Accounting is not `in_progress`; `403` missing permission; `401` unauthenticated |
@@ -591,6 +644,7 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `GET` | `/purchase-orders/{po}/preview` | `can:tracking.view` | | `200` the preview shape defined in Stage 3; `403` without deal-view authorization |
 | `POST` | `/purchase-orders/{po}/generate` | `can:tracking.act` + stage guard | | `200` preview shape plus Purchasing/Inventory stages; PO `generated` and locked; `422` `PoLocked` for a generated PO or other generate-time check failure; `403` permission or Purchasing stage guard |
 | `POST` | `/purchase-orders/{po}/re-po` | `can:tracking.act` + stage guard | | **Deferred (not in the v1.10 slice).** Existing contract retained: `201` new draft PO copying the items, with `replaces_po_id` set; `422` if the PO is not `generated` |
+| `POST` | `/purchase-orders/restock` | `can:tracking.act` + manager approval | Open-stock restock details | `201` restock PO tagged `Open Stock`; stock visibility notification is sent to employees |
 | `GET` | `/purchase-orders/lookup/{po_number}` | `can:tracking.act` | | **Deferred (not in the v1.10 slice).** Existing contract retained: `200` PO with open items (RR autofill) |
 | `POST` | `/receiving-reports` | `can:tracking.act` + stage guard | `po_number`, `dr_number`, `items[]{po_item_id, quantity, serials[]}` | `201` RR (partial or complete), or `422` |
 | `GET` | `/deals/{deal}/technical` | `can:tracking.view,deal` + specific deal/stage check | | `200` item details, completed unit information and its serial when available; serial source remains open; Technical duration from `in_progress` to `done` |
@@ -602,6 +656,7 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `POST` | `/deals/{deal}/deliveries` | `can:tracking.act` + stage guard | `schedule_date`, `slot`, `address`, `personnel[]` | `201` |
 | `POST` | `/deliveries/{delivery}/confirm` | `can:tracking.act` | `delivered_items[]`, `cod_collected_amount` | `200` |
 | `POST` | `/invoices/{invoice}/payments` | `can:tracking.act` + stage guard | `amount`, `method`, `paid_at`, `reference_no`, `has_2307` | `201`, or `422` |
+| `POST` | `/deals/{deal}/complete` | `can:tracking.act` + Collection stage guard | | `200` if the PO tagged to the deal establishes completeness; otherwise `422` |
 | `POST` | `/payments/{payment}/verify` | `can:tracking.act` | | `200` |
 | `GET` | `/invoices/{invoice}/balance` | `can:tracking.view` | | `200` paid, unpaid, latest payment date, due date |
 | `GET` | `/dashboards/{stage}` | `can:tracking.view` | `stage` in `inventory`, `delivery`, `collection` | `200` stage figures (Inventory includes reservation figures) |
@@ -694,6 +749,13 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 - **Append-only history:** `stage_events` rows are never updated or deleted.
 - **Authorization:** Every endpoint checks permission against its specific deal and relevant stage; approvals require `tracking.stage.approve`. Unauthorized access is refused and covered by tests. Bitrix24 keys and all other secrets live only in `.env`, never in source code or committed configuration.
 - **Zentra totals win** over Bitrix24 totals.
+- **Card/cancellation rule:** cards are Lead, Deal or JO. JO cards use the same stage process as deals. Managers may cancel at any stage; cancellation releases un-invoiced reservations and cancels supplier POs only when stock has not been received.
+- **Problem-card rule:** Purchasing adds status labels or remarks. Ace or Don Don fixes problem cards and is notified.
+- **Approval rule:** Don Don validates and approves Accounting. Sir Kai only views and edits and has no operations approval authority. Staff edits require Don Don approval when moving to Purchasing or when a PO exists; scope outside those stages remains open.
+- **Serial and assembly rule:** Ace or the Inventory Assistant enters serial numbers. The technician checks the item, serial and specifications and reports mismatches to Ace or the Inventory Assistant. Standard unit assembly takes about 30 minutes.
+- **Delivery-document rule:** SI is not required before every release. A DR and warranty certificate are required before delivery or turnover.
+- **Restock rule:** restocking without a deal requires manager approval and an Open Stock tag. Employees are notified when stock exists and use it before ordering unless it is reserved for another deal.
+- **Collection rule:** due date is counted from SI date; delivery date is recorded. Overdue balances trigger an SOA reminder. Partial payment triggers notification even after release. Cheque numbers need not be unique. The cashier records payments. Amount differences are reported to the Delivery manager for Sales to update the deal.
 - **Lookup lists:** fixed defaults now (seeded); an admin editor is a later feature and both Super Admin and Dept Head are expected to use it.
 - Any change to auth, roles or permissions must update `Auth/SPEC.md` first.
 
@@ -712,7 +774,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 - [ ] A successful Accounting return is one transaction that sets the stage `returned`, updates only an existing review's `return_reason`/validation fields, writes `review.returned` with nullable `deal_review_id`, leaves Purchasing unchanged, and dispatches `TrackingActionCompleted` after commit.
 - [ ] `validate` is allowed on a returned Accounting stage. Success sets it `in_progress` and clears `return_reason`; blocking failure leaves it `returned` and makes no review change. `approve` on a returned stage before re-validation returns `422`, not `403`.
 - [ ] `GET /deals/{deal}/timeline` includes `review.returned`, and only that event type carries a `reason` field.
-- [ ] Approval actions require `tracking.stage.approve`; the same user may validate and approve in v1, pending iFixz confirmation. `validated_by` and `approved_by` remain separate fields.
+- [ ] Approval actions require `tracking.stage.approve`; Don Don validates and approves Accounting. Sir Kai only views and edits and does not approve. `validated_by` and `approved_by` remain separate fields.
 - [ ] History is append-only and every stage action, including a failed CoR check, writes its `stage_events` row synchronously in the same database transaction.
 - [ ] Laravel events are dispatched after commit; listeners handle Bitrix24 write-back and applicable notifications only. Listener failures do not undo committed actions/history and failed Bitrix24 write-back is retried.
 - [ ] Technical duration is derived from the existing stage timestamps, from `in_progress` until `done`; only the target duration is open and no duration field is added.
@@ -773,7 +835,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-41 | An Accounting review has never been validated | `approve` is called with no body | Response is `422`; no stage, review approval fields or `review.approved` event is written |
 | AC-42 | An Accounting review has already been approved | `approve` is called again with no body | Response is `409`; no fields, stages or history are changed |
 | AC-43 | A payment term is absent or does not fit the selected payment mode | Accounting validation runs | The payment-term check is not enforced; response includes `payment-term check not enforced yet` as a non-blocking, non-persisted warning |
-| AC-44 | The same authorized user validates and approves a deal | Each Accounting action is called separately | Both actions are allowed in v1; `validated_by` and `approved_by` are separately recorded, even when they contain the same user ID |
+| AC-44 | Don Don validates and approves a deal | Each Accounting action is called separately | Both actions are recorded with `validated_by` and `approved_by`; Sir Kai cannot approve |
 | AC-50 | An authenticated user lacks `tracking.stage.approve` for Accounting on a deal | Calls the Accounting return endpoint | `403`; no stage, review or history change |
 | AC-51 | The caller is unauthenticated | Calls the Accounting return endpoint | `401`; no stage, review or history change |
 | AC-52 | An authorized Accounting approver calls return with missing or invalid `reason` | The request has no `reason`, is not a string, or exceeds 1000 characters | `422`; no stage, review or history change |
@@ -794,7 +856,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-67 | A deal is approved and valid Purchasing data is submitted | Create is called | `201`, the PO is `draft`, deal-item names are copied to PO items, `po.drafted` is recorded, and Purchasing remains unchanged |
 | AC-68 | An approved deal receives a create request with no items | Create is called | `422` `HasItems`, `check.failed` is recorded, and no PO is created |
 | AC-69 | An approved deal receives wrong item quantities or an item belonging to another deal | Create is called | `422` `ItemQuantity`, `check.failed` is recorded, and no PO is created |
-| AC-70 | An approved deal receives `source_type = restock` | Create is called | `422` `SourceType`; restock behavior remains deferred |
+| AC-70 | A deal-create request receives `source_type = restock` | Create is called | `422` `SourceType`; restocking without a deal uses the separately authorized restock endpoint |
 | AC-71 | An approved deal creates a customer-order PO without `supplier_name`, then reserves an item without a supplier | Customer-order create and reserved create are called | Customer order returns `422` `Supplier`; reserved returns `201` |
 | AC-72 | A create request omits `unit_cost` or supplies zero | Create is called | `422` `ItemPrice`, `check.failed` is recorded, and no PO is created |
 | AC-73 | A deal item is already on a generated PO, or is repeated in a create request | Another create or duplicate create is attempted | `422` `DuplicatePo`; a draft PO containing the item does not block creating or generating a later draft |
@@ -802,6 +864,24 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-75 | A deal has items split across two POs | The first PO is generated, then the second PO is generated | First generate leaves Purchasing `partial`; second generate sets Purchasing `done` and Inventory `in_progress` |
 | AC-76 | A PO is already `generated` | Generate is called again | `422` `PoLocked`; PO, stage statuses and history make no change |
 | AC-77 | A caller is unauthenticated or lacks Purchasing assignment | Create or generate is called | Unauthenticated requests return `401`; authorized authentication without Purchasing assignment returns `403` on create and generate; create after Purchasing is `done` returns `403` |
+| AC-78 | A manager cancels a card at any stage | Cancel is called | The deal/card is cancelled; an un-invoiced reservation is released; a PO is cancelled only if it exists and stock has not been received |
+| AC-79 | A JO card is imported | It follows the deal process | It moves through Accounting, Purchasing, optional Technical, Invoicing, Delivery and Collection; Purchasing processes it after Accounting |
+| AC-80 | A Lead, Deal or JO card is viewed | Card details are shown | The card clearly identifies its type and Purchasing status/remarks are visible |
+| AC-81 | Don Don validates and approves Accounting | Validation and approval are submitted | Validation records payment status/terms and GP where applicable in remarks/comments; approval is recorded separately |
+| AC-82 | A returned deal is corrected | A credentialed user edits or adjusts it | The deal is not invalidated and the correction is appended as history; it normally returns to Don Don |
+| AC-83 | Stock is restocked without a deal | A manager approves a restock | The restock PO is tagged Open Stock and employees are notified when stock is available |
+| AC-84 | Available stock is reserved for another deal | An employee checks before ordering | It is not used for a new order; the employee receives the reservation status |
+| AC-85 | Ace or the Inventory Assistant enters a serial | The technician verifies the unit | A matching item, serial and specification passes; mismatch is reported to Ace or the Inventory Assistant |
+| AC-86 | A standard unit is assembled | Technical completion is recorded | The recorded target duration is about 30 minutes, with actual timing derived from stage timestamps |
+| AC-87 | Delivery or turnover is requested | Release is prepared | A DR and warranty certificate are required; a missing SI does not by itself block release |
+| AC-88 | Walk-in or pick-up is requested | Delivery is considered | Delivery is used only if the client wants it |
+| AC-89 | The cashier records a straight or term payment | Payment is submitted | Cash, GCash, card, installment, COD or PDC is accepted as applicable; partial payment notifies even after release |
+| AC-90 | A cheque payment uses a previously used cheque number | Payment is submitted | The payment is accepted; cheque numbers are not unique |
+| AC-91 | Collected amount differs from amount due | Collection records it | The difference is reported to the Delivery manager for Sales to update the deal |
+| AC-92 | An SI has a date and credit terms | Collection calculates due date and overdue status | Due date is counted from SI date; delivery date is recorded; overdue sends an SOA reminder |
+| AC-93 | A deal has an overdue balance | A new deal is considered | Accounting decides whether to hold or continue based on payment terms |
+| AC-94 | A Complete button is used | The PO tagged to the deal is checked | Completeness reflects that PO; a partial PO/payment is marked partial |
+| AC-95 | A client has not given a 2307 after collection | Collection status is recorded | The company is tracked as a 2307 not-yet-given item; no withholding rule or real client name is inferred |
 
 Manual import and read-contract verification for this slice:
 - [ ] Synthetic JSON deals import through `POST /deals` and business-invalid values create `import_failures` with `422` responses.
@@ -838,31 +918,31 @@ Not blockers. The full question list for iFixz (split by stage and by employee/h
 | --- | --- | --- | --- |
 | 1 | Official module name (replacing "BAM") | `Order Tracking` | Team |
 | 2 | **Drafted:** Auth changes (`tracking.*`, scope resolution, `tracking.assign`) are in `Auth/SPEC.md` Section 4A and need lead dev approval. Still open: per-user module limits beyond stage assignments | `stage_assignments` as in Section 3 | Lead dev |
-| 3 | Separate logins for Sir Don and Sir Kai with the same role; can one person validate and approve | Allow the same user to validate and approve in v1; keep `validated_by` and `approved_by` as separate fields; pending iFixz confirmation | iFixz |
+| 3 | **Resolved:** separate logins and validation/approval authority | Don Don validates and approves; Sir Kai does not approve in operations and only views and edits; keep separate recorded fields | iFixz |
 | 4 | How Zentra knows the Sales employee who won the deal (Bitrix24 assigned person matched to a Zentra user) | Match by `sales_owner_user_id` set at import; unmatched = no Sales visibility | Lead dev |
 | 5 | Malformed or missing deal title (not `Deal # n`) and duplicate titles. See also [Open Item 27](#open-item-27) for JO# repair-job scope | Reject at `RequiredFields` / `DuplicateDeal` | iFixz |
 | 6 | Which Bitrix24 field holds the client's unpaid balance | Warn from Zentra data only until confirmed | iFixz (friend) |
-| 7 | `returnDeal()`: returns to Sales or to Accounting, reason required | **Default:** stay in Accounting, with a required reason; the Accounting stage becomes `returned`, Purchasing remains unchanged, and successful re-validation restores it to `in_progress`. Waiting iFixz confirmation whether a separate Sales route is needed | iFixz |
-| 8 | Adding items after approval: re-validation/approval of the deal | New PO for new items (**PO side resolved**: generated POs are locked, changes are re-POs); no re-approval of the whole deal until confirmed | iFixz |
+| 7 | **Resolved:** returned deals | The deal is not invalidated and is edited or adjusted by someone with credentials; the correction usually goes to Don Don depending on the concern | iFixz |
+| 8 | **Partly resolved:** editing items after approval | New items use a PO process; generated POs are locked and changed by re-PO; Don Don approves adjustments moving to Purchasing or after a PO exists | iFixz |
 | 9 | Who generates the PO number (old system today). Observed format is `PO` + 8 digits | Accept a typed PO number; unique per PO; do not hard-enforce the pattern | iFixz / Lead dev |
-| 10 | **Waiting:** Restock POs (no deal) in Order Tracking, and why stock-allocation POs are issued when stock exists | Allowed with `source_type = restock` / `reserved`; not shown in deal views | iFixz |
+| 10 | **Resolved:** restock POs and stock allocation | Restock POs require manager approval and the Open Stock tag; reserved stock is not available for another deal | iFixz |
 | 11 | **Resolved:** `unit_cost` is the supplier buying price; the invoice uses the selling price from Sales (margin included). The gross profit formula itself was not stated | Gross profit = selling-price total minus `unit_cost` total | Team |
-| 12 | What "generate PO" outputs; PO cancellation (not only re-PO); re-PO of a PO that already has receipts | "Generate" records the PO and moves the deal forward. **Edits after generation resolved** (locked, re-PO). Cancellation and re-PO with receipts: block the re-PO until iFixz answers | Team / iFixz |
-| 13 | Does Delivery need an SI, or is a DR enough | Require SI; allow DR-only only after iFixz confirms | iFixz |
-| 14 | Walk-in handling in Delivery | Not implemented | iFixz |
-| 15 | **Partly resolved:** payment terms lists are confirmed and seeded; payment modes, VAT types, and the withholding rules and rates still require confirmation. The rules from sample invoices are specified in Section 3A, with assumptions listed below | Seed cash/COD, check, bank transfer; VAT inclusive, zero-rated, exempt; fixed rates in this spec for now, admin-editable later | iFixz |
+| 12 | **Resolved:** PO cancellation and generated-PO changes | A cancelled deal releases un-invoiced reservations and cancels POs before receipt; a generated PO remains locked and changes require re-PO | Team / iFixz |
+| 13 | **Resolved:** Delivery release documents | SI is not required before every release; DR and warranty certificate are required before delivery or turnover | iFixz |
+| 14 | **Resolved:** walk-in and pick-up handling | Delivery is used only if the client wants it; this is rare | iFixz |
+| 15 | **Partly resolved:** payment terms and modes are confirmed; withholding rules and rounding remain pending | Seed cash, GCash, card, installment, COD and PDC; terms 7/15/30/45/60 and COD; keep withholding/rates pending | iFixz |
 | 16 | Bitrix24 trigger mechanism (webhook or polling) and retry interval/limit | Polling plus manual retry; one retry at a time | Lead dev |
 | 17 | Python ETL vs Laravel for the ETL | No dependency from Order Tracking | Lead dev |
-| 18 | Supplier POs live in the "Supplier PO Number" field (several values per deal). The separate "PO #" on the deal card is still unconfirmed and likely the client's PO | Treat the card "PO #" as a client reference only; write supplier POs to "Supplier PO Number" | iFixz |
+| 18 | **Resolved:** the Bitrix24 "PO #" field | It is the company's PO to its supplier; supplier POs continue to use "Supplier PO Number" fields | iFixz |
 | 19 | Is the rule one PO per supplier, or one PO per group of items? iFixz pointed to Deal #52837 (four PO numbers) rather than stating a rule | Allow several POs per deal and enforce no rule beyond `DuplicatePo` | iFixz |
 | 20 | For Technical, which Bitrix24 sales PO / Zentra purchasing PO fields are compared and whether a mismatch blocks | Do not implement `SalesPoMatch` until fields and blocking behavior are confirmed; do not assume a resolution workflow | iFixz |
 | 21 | Who may assign technicians and whether technicians are allocated per unit (including whether a unit can have several) | Proposed per-deal assignment table is in Section 3; per-unit allocation and assignment authority remain undecided. `stage_assignments` continues to control stage access | iFixz / Lead dev |
-| 22 | What is the source of a completed assembled unit's serial, who enters it and when | Open. `item_serials` requires `rr_item_id` and may not represent a serial for a newly assembled unit. Do not design a Technical serial field until confirmed | iFixz |
-| 23 | Technical target duration | Duration is confirmed as the time from Technical becoming `in_progress` until it becomes `done`; target duration is open. One day was mentioned only as an example, not a confirmed target | iFixz / Lead dev |
-| 24 | Whether repair deals skip Purchasing or Inventory | No route is assumed beyond the confirmed optional Technical stage; confirm the repair workflow | iFixz |
+| 22 | **Resolved:** assembled-unit serial entry | Ace or the Inventory Assistant enters the serial; the technician checks item, serial and specifications and reports mismatch | iFixz |
+| 23 | **Partly resolved:** Technical target duration | Stage duration is derived from timestamps. A standard unit takes about 30 minutes to assemble; overall Technical deal duration targets remain open | iFixz / Lead dev |
+| 24 | **Resolved:** JO repair routing | JO cards follow the deal stage process and do not skip the stages that are required for the order | iFixz |
 | 25 | Which Technical fields/checks are required and which values are confirmed against company records | Do not invent fields or checks beyond the workflow descriptions; confirm company records and CoR behavior | iFixz |
 | 26 | Technical route decision, skipped-stage status and Technical completion approval | **Unconfirmed proposed defaults:** a permitted user decides at Inventory completion whether Technical is required; skipped Technical is `not_required`; Technical ends with an approval like other stages | iFixz / Lead dev |
-| <a id="open-item-27"></a>27 | Whether `JO#` repair jobs shown as cards in Bitrix24's Technical column are in scope for Order Tracking | Undecided; do not include or exclude them until confirmed | iFixz |
+| <a id="open-item-27"></a>27 | **Resolved:** JO repair cards | JO cards are in scope and follow the same process as deals | iFixz |
 | 28 | Rounding each computed amount to two decimals using half-up rounding | **Assumption pending iFixz confirmation:** round each computed amount half-up to 2 decimals | iFixz |
 | 29 | Canonical Accounting payload key names and requiredness for sale category and government flag | **Assumption pending iFixz confirmation:** required `sale_category` string enum (`products` or `services`) and required `is_government` boolean; no alias keys | iFixz |
 | 30 | Fixed rates in the spec now and admin-editable rates later; how the calculated rate maps to `withholding_rates` | **Proposed:** server-side rules in Section 3A select the rate; the request does not accept a rate ID. `deal_reviews.withholding_2307_rate_id` remains null until the lookup rows/ID mapping is confirmed, then records the rate used. The lookup currently contains only `none`; confirm its mapping and whether admin-editable rates drive the calculation | iFixz / Lead dev |
@@ -870,8 +950,10 @@ Not blockers. The full question list for iFixz (split by stage and by employee/h
 | 32 | Withholding for government transactions with zero-rated VAT | Unresolved; do not infer a withholding rule | iFixz |
 | 33 | Withholding for government transactions that are services | Unresolved; do not infer a rule | iFixz |
 | 34 | `ON DELETE` behavior for the foreign keys on `deal_reviews` | Unspecified; do not assume cascade, restrict, or null-on-delete behavior until confirmed | Lead dev / iFixz |
-| 35 | Whether client payment terms are required and which terms fit each payment mode | Do not enforce fit yet; `validate` returns the non-blocking `payment-term check not enforced yet` warning. Confirm requiredness and compatibility rules before enforcing them | iFixz |
+| 35 | **Partly resolved:** client term values and payment-mode fit | 7/15/30/45/60 apply to installment/PDC; COD is on arrival; cash, GCash and card are straight. Confirm remaining requiredness or compatibility exceptions | iFixz |
 | 36 | Whether Accounting needs to manually override the server-derived 2307 rate | Proposed: derive the rate server-side from sale category, government flag and VAT type; the rate ID remains null until the mapping in Open Item 30 is confirmed. No manual override is in this contract; revisit if iFixz requires one | iFixz |
 | 37 | Manual deal-import permission | **Provisional:** use `tracking.import.retry` for `POST /deals` until iFixz confirms a separate permission or role policy | iFixz / Lead dev |
 | 38 | Sales owner for manually/JSON-imported deals | Manual/JSON import does not set `sales_owner_user_id`; confirm how synthetic and real manual imports assign Sales ownership | iFixz / Lead dev |
 | 39 | Accounting stage-status guard enforcement | The Accounting validate/approve guard for `in_progress` or `partial` stages is deferred; route authorization remains required | iFixz / Lead dev |
+| 40 | **Team assumption, pending iFixz confirmation:** Don Don's validation and approval are performed and recorded in the system, each with the user and time. Confirm with iFixz. | Implement system-recorded validation and approval with `validated_by`/`validated_at` and `approved_by`/`approved_at` | iFixz |
+| 41 | **Team assumption, pending iFixz confirmation:** staff edits can happen in every stage, and Don Don approves staff edits, all adjustments when moving to Purchasing, and any adjustment once a PO exists. Confirm with iFixz. | Apply the edit-adjustment approval rule in every stage | iFixz |
