@@ -545,6 +545,7 @@ class InventoryStageTest extends TestCase
             $item = $this->dealItem($deal, 3);
             $po = $this->directPo($deal, 'generated', $item);
             $poItemId = $po->items()->value('po_item_id');
+            $serial = 'SER-LESS-'.uniqid();
 
             $response = $this->actingAs($actor, 'sanctum')
                 ->postJson('/api/v1/order-tracking/receiving-reports', [
@@ -553,7 +554,7 @@ class InventoryStageTest extends TestCase
                     'items' => [[
                         'po_item_id' => $poItemId,
                         'quantity' => 2,
-                        'serials' => ['SER-LESS-THAN-QTY'],
+                        'serials' => [$serial],
                     ]],
                 ])
                 ->assertCreated();
@@ -568,7 +569,7 @@ class InventoryStageTest extends TestCase
             );
             $this->assertSame($drNumber, $response->json('dr_number'));
             $this->assertSame(2, $response->json('items.0.quantity_received'));
-            $this->assertSame(['SER-LESS-THAN-QTY'], $response->json('items.0.serials'));
+            $this->assertSame([$serial], $response->json('items.0.serials'));
         }
     }
 
