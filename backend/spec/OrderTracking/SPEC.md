@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v1.12` (modified: specified MySQL-compatible POST /deals input limits; see Revision History)
+- **Version:** `v1.13` (modified: specified the first Inventory slice and receiving migrations; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -13,6 +13,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v1.13 | **Modified (2026-12-13).** Specified the first Inventory slice: PO lookup, receiving-report creation, ordered CoR checks, serial and receipt behavior, PO/stage completion rules, MySQL/SQLite migrations, and acceptance criteria. RR preview, Inventory reservation figures, restock receiving, PO cancellation, role-specific serial entry, technician verification, and the Technical route decision remain deferred. | 3, 3A, 5, 7, 8, 9 |
 | v1.12 | **Modified (2026-12-13).** Specified MySQL-compatible `POST /deals` limits for deal identifiers and item values, including Laravel default `422` validation and no database writes for rejected payloads. | 3, 5, 8 |
 | v1.11 | **Modified (2026-12-12).** Reconciled iFixz company answers: managers may cancel deals at any stage with reservation/PO cancellation rules; JO cards follow the deal process; card types and problem-card handling are defined; Don Don validates and approves with staff-edit approval rules; payment modes, terms, payment completeness and overdue Collection behavior are specified; restocking, serial handling, DR/warranty delivery documents, delivery dates and 2307 tracking are specified. Withholding/rounding rules remain open. The earlier same-user/v1 approval assumption and the JO scope uncertainty are corrected. Team assumptions, pending iFixz confirmation: Don Don's validation and approval are performed and recorded in the system with user and time; staff edits can happen in every stage and the Don Don edit-adjustment approval rule applies to every stage. | 1, 2, 3, 3A, 4, 5, 7, 8, 9 |
 | v1.10 | **Modified (2026-12-12).** Specified the Purchasing create, preview and generate contract: draft PO creation, preview and money shapes, generate-stage transitions, duplicate/generated-PO rules, purchasing timeline events, authorization, and acceptance criteria. Add-item, re-PO, item-edit `PoLocked`, restock and PO lookup remain deferred. | 3A, 5, 7, 8 |
@@ -204,6 +205,13 @@ Several POs per deal are allowed (confirmed by iFixz).
 
 `receiving_report_items`: `rr_item_id`, `rr_id`, `po_item_id`, `quantity_received` (cannot exceed the open quantity on the PO item).
 `item_serials`: `serial_id`, `serial_number` (**unique**), `rr_item_id`, `deal_id` (the deal the unit is attached to), `po_id`. Item history per deal/PO is built from this table plus `stage_events`. No manual "add item" in Inventory: only confirmed PO items add stock.
+
+**v1.13 migrations**
+- Add migrations for `receiving_reports`, `receiving_report_items`, and `item_serials`.
+- `receiving_reports.rr_id` is the primary key; `rr_number` is `string(100)` and unique; `po_id` is a required foreign key to `purchase_orders.po_id`; `dr_number` is nullable `string(100)`; `status` is `enum('partial','complete')`; `timestamps` are included.
+- `receiving_report_items.rr_item_id` is the primary key; `rr_id` and `po_item_id` are required foreign keys; `quantity_received` is an unsigned integer. `rr_id` uses cascade deletion, and `po_item_id` uses restrict behavior unless another existing project convention applies.
+- `item_serials.serial_id` is the primary key; `serial_number` is `string(255)` and unique; `rr_item_id`, `deal_id`, and `po_id` are required foreign keys. `rr_item_id` and `deal_id` use cascade deletion where the parent is deleted; `po_id` uses the established foreign-key convention for PO references.
+- Add `partially_received`, `received`, and `cancelled` to `purchase_orders.status`. The migration must work on MySQL and SQLite. It must not use an unsupported MySQL-only enum `ALTER` or an SQLite-incompatible enum change. It may convert/rebuild the column and must preserve `draft`, `generated`, `superseded`, `partially_received`, `received`, and `cancelled`. A cancelled PO is not active and remains non-receivable.
 
 #### `sales_invoices`
 | Column | Type | Constraints / Default | Notes |
@@ -452,7 +460,7 @@ An Accounting approver may return an `in_progress` Accounting stage to be correc
 5. `DealLink` - required unless restock.
 6. `Supplier` - set when buying.
 7. `ItemPrice` - unit cost is set.
-8. `DuplicatePo` - item not already on a **generated** PO (a draft PO does not block, and a superseded PO does not count, so a re-PO remains allowed when implemented).
+8. `DuplicatePo` - item not already on an **active** PO (active means `generated`, `partially_received`, or `received`; draft, superseded, and cancelled POs do not count).
 9. `PoLocked` - applies when editing: a `generated` PO cannot be changed (the employee must create a re-PO).
 
 **Class `PurchaseOrder`:** `poNumber`, `dealId`, `supplierId`, `items`, `sourceType`, `status`, `longDescription`. **Behaviors:** `addItem()`, `setSource()`, `preview()`, `generate()`. **Note:** "generate" must at least create the PO record and move the deal forward; document output is deferred.
@@ -465,24 +473,42 @@ An Accounting approver may return an `in_progress` Accounting stage to be correc
 - OT-IN-03: Only confirmed PO items add stock. **No manual add item.**
 - OT-IN-04: Entering a PO number autofills the RR.
 - OT-IN-05: **Partial RR is allowed.**
-- OT-IN-06: Preview, then generate the RR.
+- OT-IN-06: **Deferred:** RR preview is not implemented in this slice. Generate the RR directly.
 - OT-IN-07: Item history with serial number (S/N) per deal and per PO.
-- OT-IN-08: Reservation figures on the Inventory dashboard.
+- OT-IN-08: **Deferred:** reservation figures on the Inventory dashboard are not implemented in this slice.
 - OT-IN-09: Ace or the Inventory Assistant enters serial numbers.
 - OT-IN-10: The technician checks the item, serial number and specifications.
 - OT-IN-11: A mismatch is reported to Ace or the Inventory Assistant.
 - OT-IN-12: A standard unit takes about 30 minutes to assemble.
 - OT-IN-13: At Inventory completion, a permitted user decides whether the deal proceeds through Technical; if not, Technical is `not_required` and the deal proceeds directly to Invoicing.
 
+Active PO status is `generated`, `partially_received`, or `received`. `draft`, `superseded`, and `cancelled` POs are not active.
+
+**v1.13 Inventory slice**
+- `GET /purchase-orders/lookup/{po_number}` is a read-only lookup. Only an unknown PO number uses route-level `tracking.act`. A known PO lookup requires `tracking.act` against that deal's Inventory stage and has no Inventory stage-status guard, so received POs can be looked up.
+- The lookup response contains `po_id`, `po_number`, `deal_id`, `deal_number`, `source_type`, `supplier_name`, `status`, and `items[]` with `po_item_id`, `product_name`, `quantity_ordered`, `quantity_received`, and `quantity_open`. No costs are returned.
+- Lookup on `draft` returns `422 PoExists`. Lookup on `superseded`, `cancelled`, or another closed/non-active PO returns `422 PoOpen`. Lookup on `received` returns `200` with `quantity_open = 0`. Lookup never writes history.
+- `POST /receiving-reports` requires `tracking.act` against the resolved deal's Inventory stage. The stage guard permits only Inventory `in_progress` or `partial`; a known PO also uses the PO/CoR checks below.
+- Request fields are `po_number` required, nullable `dr_number` maximum 100, and required non-empty `items[]` containing `po_item_id`, `quantity`, and optional `serials[]`. A missing or non-integer `quantity` is Laravel structural validation `422`; it does not run a CoR check or write history.
+- Laravel structural validation uses the default `422` shape for `po_number`, `dr_number`, `items[]`, and item structure. `po_number` and non-empty `items[]` are required.
+- A success response is `201` with `rr_id`, `rr_number`, `po_id`, `po_number`, `deal_id`, `dr_number`, `status`, `items[]`, `po_status`, and `stages: { "inventory" }`.
+- Response `items[]` contains exactly `rr_item_id`, `po_item_id`, `product_name`, `quantity_received`, and `serials[]`.
+- `rr_number` is generated by the server and unique. `dr_number` is nullable. `SerialNumber` and `DeliveryReceipt` requiredness are deferred; no serialized-item or DR-required flag exists.
+- `Completeness` never fails. It sets RR `complete` if nothing on the PO remains open, otherwise `partial`. The PO becomes `received` if fully received and `partially_received` otherwise.
+- Inventory becomes `done` only when every non-draft, non-superseded, non-cancelled PO for the deal is fully received. In this slice, this means every active PO has status `received`; an open or partially received active PO leaves Inventory `partial`.
+- Inventory `done` sets `completed_at` and dispatches `DealStageCompleted` after commit. Partial leaves `completed_at` null. Neither transition changes Technical or Invoicing.
+- Receiving restock POs, which have no deal, is deferred. The cancellation endpoint and PO cancellation behavior remain in the v1.11 contract but are not added to this receiving slice.
+- Role-specific serial entry in OT-IN-09, technician verification in OT-IN-10 and OT-IN-11, and the Technical route decision in OT-IN-13 are not enforced as CoR checks in this slice.
+
 **CoR (stops at first failure)**
-1. `PoExists` - PO number is valid.
-2. `PoOpen` - PO not yet fully received.
-3. `ItemOnPo` - received item is listed on the PO.
-4. `Quantity` - not more than ordered.
-5. `SerialNumber` - present for serialized items.
-6. `SerialUnique` - not already recorded.
-7. `DeliveryReceipt` - attached if needed.
-8. `Completeness` - mark complete or partial.
+1. `PoExists` - the PO exists and is not draft.
+2. `PoOpen` - the PO status is `generated` or `partially_received`.
+3. `ItemOnPo` - every received item belongs to the resolved PO.
+4. `Quantity` - every quantity is positive, not above the PO item's open quantity, and no `po_item_id` is repeated in the request.
+5. `SerialUnique` - serials are unique within the request and within `item_serials`, and serial count does not exceed quantity.
+6. `Completeness` - sets RR status and never fails.
+
+An unknown PO number uses route-level `tracking.act` and returns `422 PoExists` with no history. Every check failure for a known PO, including `draft`, `superseded`, and `cancelled`, writes `check.failed` on that PO deal's Inventory stage in the same transaction. Known PO authorization is checked against the resolved deal and Inventory stage. An unknown PO writes no history. A structural 422 also writes no history.
 
 **Class `ReceivingReport`:** `rrNumber`, `poNumber`, `drNumber`, `items`, `serialNumbers`, `status`, `longDescription`, `history`. **Behaviors:** `matchPo()`, `markComplete()`, `generate()`, `updateStock()`.
 
@@ -646,8 +672,8 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `POST` | `/purchase-orders/{po}/generate` | `can:tracking.act` + stage guard | | `200` preview shape plus Purchasing/Inventory stages; PO `generated` and locked; `422` `PoLocked` for a generated PO or other generate-time check failure; `403` permission or Purchasing stage guard |
 | `POST` | `/purchase-orders/{po}/re-po` | `can:tracking.act` + stage guard | | **Deferred (not in the v1.10 slice).** Existing contract retained: `201` new draft PO copying the items, with `replaces_po_id` set; `422` if the PO is not `generated` |
 | `POST` | `/purchase-orders/restock` | `can:tracking.act` + manager approval | Open-stock restock details | `201` restock PO tagged `Open Stock`; stock visibility notification is sent to employees |
-| `GET` | `/purchase-orders/lookup/{po_number}` | `can:tracking.act` | | **Deferred (not in the v1.10 slice).** Existing contract retained: `200` PO with open items (RR autofill) |
-| `POST` | `/receiving-reports` | `can:tracking.act` + stage guard | `po_number`, `dr_number`, `items[]{po_item_id, quantity, serials[]}` | `201` RR (partial or complete), or `422` |
+| `GET` | `/purchase-orders/lookup/{po_number}` | Unknown PO: route-level `tracking.act`; known PO: `tracking.act` on resolved Inventory stage, no stage-status guard | | `200` PO lookup with open-item quantities and no costs; `422 PoExists` for draft, `422 PoOpen` for superseded/cancelled/non-active, received lookup succeeds with zero open quantities; no history |
+| `POST` | `/receiving-reports` | `can:tracking.act` against resolved Inventory stage + stage guard | `po_number` required; nullable `dr_number` max 100; required non-empty `items[]` `{po_item_id, quantity, serials[] optional}` | `201` `{rr_id, rr_number, po_id, po_number, deal_id, dr_number, status, items[], po_status, stages: {inventory}}`; Laravel structural `422`; known-PO CoR `422` with `check.failed`; unknown PO `422 PoExists` with no history |
 | `GET` | `/deals/{deal}/technical` | `can:tracking.view,deal` + specific deal/stage check | | `200` item details, completed unit information and its serial when available; serial source remains open; Technical duration from `in_progress` to `done` |
 | `POST` | `/deals/{deal}/technical/verify` | `can:tracking.act` + Technical stage guard | | Proposed only; do not implement the `SalesPoMatch` check until compared fields and whether mismatch blocks are confirmed |
 | `POST` | `/deals/{deal}/technical/approve` | `can:tracking.stage.approve` + Technical stage guard | | Proposed, unconfirmed endpoint: approve Technical and move to Invoicing |
@@ -660,7 +686,7 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `POST` | `/deals/{deal}/complete` | `can:tracking.act` + Collection stage guard | | `200` if the PO tagged to the deal establishes completeness; otherwise `422` |
 | `POST` | `/payments/{payment}/verify` | `can:tracking.act` | | `200` |
 | `GET` | `/invoices/{invoice}/balance` | `can:tracking.view` | | `200` paid, unpaid, latest payment date, due date |
-| `GET` | `/dashboards/{stage}` | `can:tracking.view` | `stage` in `inventory`, `delivery`, `collection` | `200` stage figures (Inventory includes reservation figures) |
+| `GET` | `/dashboards/{stage}` | `can:tracking.view` | `stage` in `inventory`, `delivery`, `collection` | `200` stage figures; Inventory reservation figures are deferred |
 | `GET` | `/import-failures` | `can:tracking.import.retry` | Query: `status` | `200` |
 | `POST` | `/import-failures/{failure}/retry` | `can:tracking.import.retry` | | `200` (re-runs Lead CRM checks) or `422` (fails again, notify); `503` if the deal source is unavailable, without changing the failure |
 | `GET` | `/lookups/{type}` | `can:tracking.view` | `type` in `payment-modes`, `payment-terms`, `vat-types`, `withholding-rates`. For `payment-terms`, query `kind=supplier` or `kind=client` | `200` |
@@ -738,7 +764,12 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 - **Sanitize before comparing.** Any Bitrix24 value used for matching or filtering (stage names such as "Deal won", payment terms, remarks) must first have invisible characters removed (zero-width characters `U+200B`-`U+200D`, `U+2060`, `U+FEFF`, non-breaking spaces), whitespace collapsed and trimmed, and be compared case-insensitively.
 - **CoR rule:** checks run synchronously in the listed order. The first blocking failure stops the chain, returns the check name and reason, and writes a `check.failed` row synchronously in the same database transaction. Warning-only results are returned separately from failures, do not stop the chain, and are not written as `check.failed`. For Accounting, the unpaid-balance and payment-term warnings are warning-only. A failed Accounting validation writes no review data; passing validation persists the review. A successful validation, with payment-term fit explicitly not enforced yet, is the precondition for `approve`. CoR determines whether an action is allowed; events announce actions that have already happened.
 - **Purchasing create/generate rule:** create requires `tracking.act` against the resolved deal's Purchasing stage and is allowed only when the Purchasing stage is `in_progress` or `partial`; missing permission or an unauthorized target returns `403`, and create after Purchasing is `done` also returns `403`. Create runs `DealApproved` before the create CoR. Create must then pass `HasItems`, `ItemQuantity`, `SourceType`, `Supplier`, `ItemPrice`, and `DuplicatePo` in that order. `DealLink` is satisfied by the route and the item-link check. A failed check returns `{ "check_name", "reason" }`, writes `check.failed` for the Purchasing stage synchronously, and creates no PO. Laravel structural validation failures use the framework's default `422` response. A successful create is `201` with status `draft` and writes `po.drafted`; stage statuses remain unchanged.
-- **Draft PO rule:** draft POs are not active POs. A draft PO does not block item creation, generation coverage, or `DuplicatePo`; only a generated PO claims an item for duplicate and coverage checks. Restock POs and PO item editing are deferred.
+- **Draft PO rule:** draft POs are not active POs. A draft PO does not block item creation or generation coverage. It does not satisfy receiving or active-PO duplicate/coverage checks. Restock POs and PO item editing are deferred.
+- **Active PO rule:** active PO status is `generated`, `partially_received`, or `received`. Purchasing `DuplicatePo` and coverage checks treat every active PO like a generated PO for item ownership and deal-item coverage. Draft, superseded, and cancelled POs do not claim items.
+- **Inventory receiving rule:** lookup is read-only. Unknown PO numbers use route-level `tracking.act`; known PO lookup uses `tracking.act` against the resolved deal's Inventory stage without a stage-status guard. Draft lookup fails `422 PoExists`, superseded/cancelled lookup fails `422 PoOpen`, received lookup succeeds with zero open quantities, and lookup never writes history.
+- **Receiving transaction rule:** receiving runs in one transaction with row locks on the resolved PO and Inventory stage. `po_number` and non-empty `items[]` are structural requirements; missing or non-integer `quantity` is Laravel structural `422` and writes no history. The known-PO CoR runs `PoExists`, `PoOpen`, `ItemOnPo`, `Quantity`, `SerialUnique`, and `Completeness` in order. Structural validation and unknown-PO `PoExists` create no receiving or stage data and unknown-PO `PoExists` writes no history.
+- **Receiving failure rule:** every check failure for a known PO, including `PoExists` for draft, `PoOpen` for superseded/cancelled, `ItemOnPo`, `Quantity`, `SerialUnique`, and later chain failures, writes `check.failed` against the resolved deal's Inventory stage in the same transaction and creates no RR, RR item, or serial. It changes no PO or stage status. An unknown PO writes no history.
+- **Receiving persistence rule:** success writes RR, RR items, and serial rows; sets RR `complete` or `partial`; sets PO `received` or `partially_received`; and updates Inventory `done` or `partial` in one transaction. Inventory `done` sets `completed_at`, writes `rr.generated`, and dispatches `TrackingActionCompleted` plus `DealStageCompleted` after commit. Partial leaves `completed_at` null and dispatches `TrackingActionCompleted` after commit for `rr.generated`. `check.failed` dispatches `TrackingActionCompleted` after commit. Technical and Invoicing remain unchanged.
 - **Purchasing preview/generate rule:** preview requires `tracking.view` against the deal. Generate requires `tracking.act` against the deal and requires a `draft` PO; a generated PO fails `422 PoLocked` without changes. Generate requires Purchasing `in_progress` or `partial`, re-runs `DuplicatePo`, and then performs the PO/stage/history updates in one transaction with a row lock on the Purchasing stage. It sets Purchasing `done` only when every deal item is covered by a generated PO, otherwise `partial`; if Purchasing becomes `done`, Inventory becomes `in_progress`. `po.generated` is written in the same transaction and appears in the timeline. Dispatch `TrackingActionCompleted` after commit, and dispatch `DealStageCompleted` after commit when Purchasing becomes `done`.
 - **Purchasing response and money rule:** create and preview return `po_id`, `po_number`, `deal_id`, `deal_number`, `source_type`, `supplier_name`, `payment_term_id`, `status`, `items[]`, and `total`. PO items contain `po_item_id`, `deal_item_id`, `product_name`, `quantity`, `unit_cost`, and `line_total`. Generate returns the preview shape plus `stages: { "purchasing", "inventory" }`. Unit cost, line totals and total are two-decimal strings.
 - **Accounting return rule:** the Accounting stage must be `in_progress` for return. Return has no CoR chain and no stage guard `403` for a non-`in_progress` status: an authorized request returns `409` instead. Missing or invalid `reason` returns `422`. The stage update, existing-review update or unchanged no-review state, and append-only `review.returned` event commit as one transaction. Dispatch `TrackingActionCompleted` only after commit. Purchasing is unchanged.
@@ -884,6 +915,28 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-94 | A Complete button is used | The PO tagged to the deal is checked | Completeness reflects that PO; a partial PO/payment is marked partial |
 | AC-95 | A client has not given a 2307 after collection | Collection status is recorded | The company is tracked as a 2307 not-yet-given item; no withholding rule or real client name is inferred |
 | AC-96 | `POST /deals` receives a value over a MySQL-compatible field limit, or receives a string value exactly at its maximum length | The request is submitted | Over-limit `bitrix_deal_id`, `deal_number`, `bitrix_client_ref`, `items[].product_name`, `items[].quantity`, or `items[].unit_price` values return Laravel's default `422` with that field in `errors` and create no deal, import failure, deal stage, or stage event; exactly 50, 100, 100, and 255 characters respectively for the string fields are accepted |
+| AC-97 | An active generated or partially received PO is looked up | `GET /purchase-orders/lookup/{po_number}` is called with Inventory-stage `tracking.act` | `200` returns the PO and open-item quantities in the specified lookup shape without cost fields or history |
+| AC-98 | A received PO is looked up while Inventory is not `in_progress` or `partial` | Lookup is called by a user authorized for the deal's Inventory stage | `200` succeeds and returns `quantity_open = 0`; the lookup stage-status guard does not apply |
+| AC-99 | An unknown PO number is looked up or submitted for receiving | Route-level lookup or receiving authorization is checked | Unknown receiving/lookup `PoExists` returns `422`; route-level `tracking.act` is used and no `stage_events` history is written |
+| AC-100 | A known draft PO is submitted for lookup or receiving | Lookup or receiving runs | Lookup returns `422 PoExists`; receiving runs `PoExists`, writes `check.failed` on Inventory, and creates no receiving data |
+| AC-101 | A known superseded or cancelled PO is submitted for lookup or receiving | Lookup or receiving runs | Lookup and receiving return `422 PoOpen`; receiving writes `check.failed` on Inventory and creates no receiving data |
+| AC-102 | Receiving request quantity is missing or non-integer | Laravel structural validation runs | `422` uses Laravel's default response; no CoR check and no history are written |
+| AC-103 | Receiving quantity is zero, negative, above open quantity, or repeats a `po_item_id` | CoR runs | `422 Quantity`, `check.failed` is written for the known PO, and no receiving or state data changes |
+| AC-104 | An item does not belong to the resolved PO | CoR runs | `422 ItemOnPo`, `check.failed` is written for the known PO, and no receiving data or state changes |
+| AC-105 | Serial is repeated in the request or exists in `item_serials`, or serial count exceeds quantity | CoR runs | `422 SerialUnique`, `check.failed` is written for the known PO, and no receiving or state data changes |
+| AC-106 | A partial receipt leaves open PO quantity | Receiving succeeds | RR is `partial`, PO is `partially_received`, Inventory remains `partial`, `completed_at` stays null, and `rr.generated` dispatches `TrackingActionCompleted` |
+| AC-107 | A receipt completes the final active PO for a deal | Receiving succeeds | RR is `complete`, PO is `received`, Inventory becomes `done`, `completed_at` is set, and `rr.generated`/Inventory completion dispatch after commit |
+| AC-108 | Receiving completes an inventory PO but other active POs remain open | Receiving succeeds | Inventory remains `partial`, `completed_at` stays null, and Technical/Invoicing do not change |
+| AC-109 | Inventory is completed | After-commit events dispatch | `TrackingActionCompleted` is dispatched for `rr.generated` and `DealStageCompleted` is dispatched for Inventory |
+| AC-110 | Inventory receiving fails for a known PO at a CoR check | A known-PO check failure rejects it | The synchronous `check.failed` is written on Inventory; no RR, RR item, serial, PO change, or stage change occurs |
+| AC-111 | Receiving response is built | A successful receipt commits | `items[]` contains exactly `rr_item_id`, `po_item_id`, `product_name`, `quantity_received`, and `serials[]`; top-level fields match the v1.13 response |
+| AC-112 | A successful receipt has a nullable DR number | Receiving completes | `dr_number` is preserved as submitted or `null`; no DR-required check is inferred |
+| AC-113 | Serial count is lower than quantity | Receiving succeeds | No serial-count completeness failure is imposed; serial count above quantity fails `SerialUnique` |
+| AC-114 | Any active PO status is tested for Purchasing duplicate or coverage logic | Duplicate or coverage runs | `generated`, `partially_received`, and `received` claim items like a generated PO; draft, superseded, and cancelled POs do not |
+| AC-115 | Known PO lookup lacks Inventory-stage `tracking.act` | Lookup is called | `403`; no history or receiving data is written |
+| AC-116 | Known PO receiving lacks Inventory-stage `tracking.act` or the stage guard fails | Receiving is called | `403`; no check.failed history or receiving/PO/stage changes are written |
+| AC-117 | PO status enum migration runs on MySQL or SQLite | Migration and rollback are tested | Existing statuses plus `partially_received`, `received`, and `cancelled` work on both engines without data loss |
+| AC-118 | Restock receiving or PO cancellation is requested in this slice | The request is considered | Restock receiving remains deferred; PO cancellation uses the existing v1.11 cancellation contract and is not implemented as receiving behavior |
 
 Manual import and read-contract verification for this slice:
 - [ ] Synthetic JSON deals import through `POST /deals` and business-invalid values create `import_failures` with `422` responses.
@@ -959,3 +1012,6 @@ Not blockers. The full question list for iFixz (split by stage and by employee/h
 | 39 | Accounting stage-status guard enforcement | The Accounting validate/approve guard for `in_progress` or `partial` stages is deferred; route authorization remains required | iFixz / Lead dev |
 | 40 | **Team assumption, pending iFixz confirmation:** Don Don's validation and approval are performed and recorded in the system, each with the user and time. Confirm with iFixz. | Implement system-recorded validation and approval with `validated_by`/`validated_at` and `approved_by`/`approved_at` | iFixz |
 | 41 | **Team assumption, pending iFixz confirmation:** staff edits can happen in every stage, and Don Don approves staff edits, all adjustments when moving to Purchasing, and any adjustment once a PO exists. Confirm with iFixz. | Apply the edit-adjustment approval rule in every stage | iFixz |
+| 42 | **Deferred in v1.13:** RR preview, Inventory reservation figures, and the finalized Technical route decision | Do not implement RR preview or reservation calculations; do not enforce a final Technical route decision in this slice | iFixz / Lead dev |
+| 43 | **Deferred in v1.13:** receiving restock POs and PO cancellation as receiving behavior | Receiving remains for deal-backed POs only; cancellation continues under the v1.11 card/PO cancellation contract and is not implemented as receiving | iFixz / Lead dev |
+| 44 | **Deferred in v1.13:** role-specific serial entry and technician verification | OT-IN-09 through OT-IN-11 remain workflow descriptions, but this receiving slice does not enforce Ace/Inventory Assistant entry or technician verification as CoR checks | iFixz / Lead dev |
