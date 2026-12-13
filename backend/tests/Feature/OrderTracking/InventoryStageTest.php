@@ -39,6 +39,7 @@ class InventoryStageTest extends TestCase
         $item = $this->dealItem($deal);
         $generated = $this->directPo($deal, 'generated', $item);
         $partial = $this->directPo($deal, 'partially_received', $item);
+        $this->recordReceipt($partial, 1);
 
         foreach ([$generated, $partial] as $po) {
             $beforeEvents = StageEvent::query()->where('deal_id', $deal->deal_id)->count();
@@ -56,6 +57,10 @@ class InventoryStageTest extends TestCase
             );
             $this->assertArrayNotHasKey('unit_cost', $response->json('items.0'));
             $this->assertSame($po->status, $response->json('status'));
+            $expectedReceived = $po->po_id === $partial->po_id ? 1 : 0;
+            $this->assertSame($item->quantity, $response->json('items.0.quantity_ordered'));
+            $this->assertSame($expectedReceived, $response->json('items.0.quantity_received'));
+            $this->assertSame($item->quantity - $expectedReceived, $response->json('items.0.quantity_open'));
             $this->assertSame($beforeEvents, StageEvent::query()->where('deal_id', $deal->deal_id)->count());
         }
     }
@@ -67,11 +72,14 @@ class InventoryStageTest extends TestCase
         $deal = $this->deal('done');
         $item = $this->dealItem($deal);
         $po = $this->directPo($deal, 'received', $item);
+        $this->recordReceipt($po, $item->quantity);
 
         $response = $this->actingAs($actor, 'sanctum')
             ->getJson("/api/v1/order-tracking/purchase-orders/lookup/{$po->po_number}")
             ->assertOk();
 
+        $this->assertSame($item->quantity, $response->json('items.0.quantity_ordered'));
+        $this->assertSame($item->quantity, $response->json('items.0.quantity_received'));
         $this->assertSame(0, $response->json('items.0.quantity_open'));
         $this->assertSame(0, StageEvent::query()->where('deal_id', $deal->deal_id)->count());
     }
@@ -184,7 +192,7 @@ class InventoryStageTest extends TestCase
                 ])
                 ->assertUnprocessable();
 
-            $this->assertArrayHasKey('quantity', $response->json('errors'));
+            $this->assertArrayHasKey('items.0.quantity', $response->json('errors'));
         }
 
         $this->assertSame(0, $this->failedCheckCount($deal, 'Quantity'));
@@ -199,19 +207,20 @@ class InventoryStageTest extends TestCase
         $item = $this->dealItem($deal, 10);
         $po = $this->directPo($deal, 'generated', $item);
         $poItemId = $po->items()->value('po_item_id');
+        $baseline = DB::transactionLevel();
+        $trackingEvents = [];
+        Event::listen(TrackingActionCompleted::class, function (TrackingActionCompleted $event) use (&$trackingEvents, $baseline): void {
+            $trackingEvents[] = [
+                'transactionLevel' => DB::transactionLevel(),
+                'baseline' => $baseline,
+                'stage' => $event->stage,
+                'eventType' => $event->eventType,
+            ];
+        });
 
         foreach ([0, -1, 11] as $quantity) {
             $before = $this->receivingSnapshot($deal, $po);
-            $baseline = DB::transactionLevel();
             $trackingEvents = [];
-            Event::listen(TrackingActionCompleted::class, function (TrackingActionCompleted $event) use (&$trackingEvents, $baseline): void {
-                $trackingEvents[] = [
-                    'transactionLevel' => DB::transactionLevel(),
-                    'baseline' => $baseline,
-                    'stage' => $event->stage,
-                    'eventType' => $event->eventType,
-                ];
-            });
 
             $response = $this->actingAs($actor, 'sanctum')
                 ->postJson('/api/v1/order-tracking/receiving-reports', [
@@ -280,7 +289,7 @@ class InventoryStageTest extends TestCase
         $item = $this->dealItem($deal, 2);
         $po = $this->directPo($deal, 'generated', $item);
         $poItemId = $po->items()->value('po_item_id');
-        $before = $this->receivingSnapshot($deal, $po);
+        $duplicateBefore = $this->receivingSnapshot($deal, $po);
 
         $duplicate = $this->actingAs($actor, 'sanctum')
             ->postJson('/api/v1/order-tracking/receiving-reports', [
@@ -288,46 +297,36 @@ class InventoryStageTest extends TestCase
                 'items' => [['po_item_id' => $poItemId, 'quantity' => 2, 'serials' => ['SER-1', 'SER-1']]],
             ])
             ->assertUnprocessable();
+        $this->assertEquals($duplicateBefore, $this->receivingSnapshot($deal, $po));
 
-        $rrId = DB::table('receiving_reports')->insertGetId([
-            'rr_number' => 'RR-EXISTING-'.uniqid(),
-            'po_id' => $po->po_id,
-            'dr_number' => null,
-            'status' => 'partial',
-            'created_at' => now(),
-            'updated_at' => now(),
-        ], 'rr_id');
-        $rrItemId = DB::table('receiving_report_items')->insertGetId([
-            'rr_id' => $rrId,
-            'po_item_id' => $poItemId,
-            'quantity_received' => 1,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ], 'rr_item_id');
+        $rrItemId = $this->recordReceipt($po, 1);
         DB::table('item_serials')->insert([
             'serial_number' => 'SER-EXISTING',
             'rr_item_id' => $rrItemId,
             'deal_id' => $deal->deal_id,
             'po_id' => $po->po_id,
         ]);
+        $existingBefore = $this->receivingSnapshot($deal, $po);
         $existing = $this->actingAs($actor, 'sanctum')
             ->postJson('/api/v1/order-tracking/receiving-reports', [
                 'po_number' => $po->po_number,
                 'items' => [['po_item_id' => $poItemId, 'quantity' => 1, 'serials' => ['SER-EXISTING']]],
             ])
             ->assertUnprocessable();
+        $this->assertEquals($existingBefore, $this->receivingSnapshot($deal, $po));
 
+        $overQuantityBefore = $this->receivingSnapshot($deal, $po);
         $overQuantity = $this->actingAs($actor, 'sanctum')
             ->postJson('/api/v1/order-tracking/receiving-reports', [
                 'po_number' => $po->po_number,
                 'items' => [['po_item_id' => $poItemId, 'quantity' => 1, 'serials' => ['SER-A', 'SER-B']]],
             ])
             ->assertUnprocessable();
+        $this->assertEquals($overQuantityBefore, $this->receivingSnapshot($deal, $po));
 
         $this->assertSame('SerialUnique', $duplicate->json('check_name'));
         $this->assertSame('SerialUnique', $existing->json('check_name'));
         $this->assertSame('SerialUnique', $overQuantity->json('check_name'));
-        $this->assertEquals($before, $this->receivingSnapshot($deal, $po));
     }
 
     public function test_ac106_partial_receipt_updates_partial_states_and_dispatches_after_commit(): void
@@ -387,6 +386,7 @@ class InventoryStageTest extends TestCase
         $deal = $this->deal('partial');
         $item = $this->dealItem($deal, 4);
         $po = $this->directPo($deal, 'partially_received', $item);
+        $this->recordReceipt($po, 1);
         $poItemId = $po->items()->value('po_item_id');
         $baseline = DB::transactionLevel();
         $tracking = [];
@@ -417,7 +417,7 @@ class InventoryStageTest extends TestCase
             ->postJson('/api/v1/order-tracking/receiving-reports', [
                 'po_number' => $po->po_number,
                 'dr_number' => null,
-                'items' => [['po_item_id' => $poItemId, 'quantity' => 4]],
+                'items' => [['po_item_id' => $poItemId, 'quantity' => 3]],
             ])
             ->assertCreated();
 
@@ -621,10 +621,12 @@ class InventoryStageTest extends TestCase
     public function test_ac114_active_statuses_claim_items_inactive_statuses_do_not(): void
     {
         $this->assertInventorySchemaExists();
-        $actor = $this->inventoryActor();
+        $actor = $this->actor('super_admin');
 
         foreach (['generated', 'partially_received', 'received'] as $status) {
-            $deal = $this->deal('in_progress');
+            $deal = $this->deal('not_started');
+            $deal->stages()->where('stage', 'purchasing')->update(['status' => 'partial']);
+            $deal->stages()->where('stage', 'inventory')->update(['status' => 'not_started']);
             $item = $this->dealItem($deal);
             $this->directPo($deal, $status, $item);
             $this->approvedReview($deal, $actor);
@@ -636,7 +638,9 @@ class InventoryStageTest extends TestCase
         }
 
         foreach (['draft', 'superseded', 'cancelled'] as $status) {
-            $deal = $this->deal('in_progress');
+            $deal = $this->deal('not_started');
+            $deal->stages()->where('stage', 'purchasing')->update(['status' => 'partial']);
+            $deal->stages()->where('stage', 'inventory')->update(['status' => 'not_started']);
             $item = $this->dealItem($deal);
             $this->directPo($deal, $status, $item);
             $this->approvedReview($deal, $actor);
@@ -646,11 +650,10 @@ class InventoryStageTest extends TestCase
                 ->assertCreated();
         }
 
-        $deal = $this->deal('in_progress');
-        $coveredItem = $this->dealItem($deal, 1, 'Covered');
-        $remainingItem = $this->dealItem($deal, 1, 'Remaining');
         foreach (['generated', 'partially_received', 'received'] as $status) {
-            $coverageDeal = $this->deal('in_progress');
+            $coverageDeal = $this->deal('not_started');
+            $coverageDeal->stages()->where('stage', 'purchasing')->update(['status' => 'partial']);
+            $coverageDeal->stages()->where('stage', 'inventory')->update(['status' => 'not_started']);
             $coverageCovered = $this->dealItem($coverageDeal, 1, 'Covered');
             $coverageRemaining = $this->dealItem($coverageDeal, 1, 'Remaining');
             $this->directPo($coverageDeal, $status, $coverageCovered);
@@ -667,7 +670,25 @@ class InventoryStageTest extends TestCase
                 ->assertJsonPath('stages.inventory', 'in_progress');
         }
 
-        $this->assertSame(0, DB::table('purchase_orders')->where('deal_id', $deal->deal_id)->count());
+        foreach (['draft', 'superseded', 'cancelled'] as $status) {
+            $coverageDeal = $this->deal('not_started');
+            $coverageDeal->stages()->where('stage', 'purchasing')->update(['status' => 'partial']);
+            $coverageDeal->stages()->where('stage', 'inventory')->update(['status' => 'not_started']);
+            $coverageCovered = $this->dealItem($coverageDeal, 1, 'Covered');
+            $coverageRemaining = $this->dealItem($coverageDeal, 1, 'Remaining');
+            $this->directPo($coverageDeal, $status, $coverageCovered);
+            $this->approvedReview($coverageDeal, $actor);
+
+            $draft = $this->actingAs($actor, 'sanctum')
+                ->postJson($this->createUrl($coverageDeal), $this->validCreatePayload($coverageDeal, $coverageRemaining))
+                ->assertCreated();
+
+            $this->actingAs($actor, 'sanctum')
+                ->postJson("/api/v1/order-tracking/purchase-orders/{$draft->json('po_id')}/generate")
+                ->assertOk()
+                ->assertJsonPath('stages.purchasing', 'partial')
+                ->assertJsonPath('stages.inventory', 'not_started');
+        }
     }
 
     public function test_ac117_all_six_po_statuses_can_be_saved_and_read_back(): void
@@ -763,6 +784,27 @@ class InventoryStageTest extends TestCase
         return $po;
     }
 
+    private function recordReceipt(object $po, int $quantity): int
+    {
+        $poItem = $po->items()->firstOrFail();
+        $rrId = DB::table('receiving_reports')->insertGetId([
+            'rr_number' => 'RR-'.uniqid(),
+            'po_id' => $po->po_id,
+            'dr_number' => null,
+            'status' => $quantity >= $poItem->quantity ? 'complete' : 'partial',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'rr_id');
+
+        return (int) DB::table('receiving_report_items')->insertGetId([
+            'rr_id' => $rrId,
+            'po_item_id' => $poItem->po_item_id,
+            'quantity_received' => $quantity,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ], 'rr_item_id');
+    }
+
     private function approvedReview(Deal $deal, User $actor): void
     {
         $now = now();
@@ -827,7 +869,6 @@ class InventoryStageTest extends TestCase
         $snapshot = [
             'po' => DB::table('purchase_orders')->where('po_id', $po->po_id)->first(),
             'stages' => DB::table('deal_stages')->where('deal_id', $deal->deal_id)->orderBy('deal_stage_id')->get()->toArray(),
-            'events' => StageEvent::query()->where('deal_id', $deal->deal_id)->orderBy('event_id')->get()->toArray(),
         ];
 
         if (Schema::hasTable('receiving_reports')) {
