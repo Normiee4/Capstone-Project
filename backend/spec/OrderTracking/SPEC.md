@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v1.10` (modified: Purchasing create, preview and generate contract; see Revision History)
+- **Version:** `v1.12` (modified: specified MySQL-compatible POST /deals input limits; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -13,6 +13,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v1.12 | **Modified (2026-12-13).** Specified MySQL-compatible `POST /deals` limits for deal identifiers and item values, including Laravel default `422` validation and no database writes for rejected payloads. | 3, 5, 8 |
 | v1.10 | **Modified (2026-12-12).** Specified the Purchasing create, preview and generate contract: draft PO creation, preview and money shapes, generate-stage transitions, duplicate/generated-PO rules, purchasing timeline events, authorization, and acceptance criteria. Add-item, re-PO, item-edit `PoLocked`, restock and PO lookup remain deferred. | 3A, 5, 7, 8 |
 | v1.9 | **Modified (2026-12-12).** Added the Accounting return contract: permission and stage rules, transactional review/stage/history updates, returned-stage validation and approve behavior, timeline payload rules, and acceptance criteria. | 3A, 4, 5, 7, 8, 9 |
 | v1.8 | **Modified (2026-12-11).** Added the canonical JSON manual-deal import contract for employee testing, formalized deal read/list/timeline, lookup, and my-stage response shapes, and specified provisional import authorization. | 3A, 4, 5, 8 |
@@ -623,7 +624,7 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 
 Manual and read contracts for this slice:
 
-- `POST /deals` accepts the canonical Lead CRM JSON payload and calls `DealImportService::import()`; success is `201`, import-chain failures are `422`, and structural validation uses Laravel's default `422` shape.
+- `POST /deals` accepts the canonical Lead CRM JSON payload and calls `DealImportService::import()`; success is `201`, import-chain failures are `422`, and structural validation uses Laravel's default `422` shape. The request limits are `bitrix_deal_id` at 50 characters, `deal_number` at 100 characters, `bitrix_client_ref` at 100 characters, `items[].product_name` at 255 characters, `items[].quantity` at the unsigned-integer maximum `4294967295`, and `items[].unit_price` at `9999999999999.99` with at most 2 decimal places. Rejected structural values create no deal, import failure, or stage event.
 - `GET /deals` uses the existing deal-stage and role visibility rules, with `stage`, `status`, `q`, `page`, `per_page`, and `sort` query parameters.
 - `GET /deals/{deal}` returns the deal, items, ordered stage statuses, and Accounting review summary.
 - `GET /deals/{deal}/timeline` returns deal-bound stage events in order; later-stage tables that do not exist yet do not add invented timeline events.
@@ -802,6 +803,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-75 | A deal has items split across two POs | The first PO is generated, then the second PO is generated | First generate leaves Purchasing `partial`; second generate sets Purchasing `done` and Inventory `in_progress` |
 | AC-76 | A PO is already `generated` | Generate is called again | `422` `PoLocked`; PO, stage statuses and history make no change |
 | AC-77 | A caller is unauthenticated or lacks Purchasing assignment | Create or generate is called | Unauthenticated requests return `401`; authorized authentication without Purchasing assignment returns `403` on create and generate; create after Purchasing is `done` returns `403` |
+| AC-78 | `POST /deals` receives a value over a MySQL-compatible field limit, or receives a string value exactly at its maximum length | The request is submitted | Over-limit `bitrix_deal_id`, `deal_number`, `bitrix_client_ref`, `items[].product_name`, `items[].quantity`, or `items[].unit_price` values return Laravel's default `422` with that field in `errors` and create no deal, import failure, deal stage, or stage event; exactly 50, 100, 100, and 255 characters respectively for the string fields are accepted |
 
 Manual import and read-contract verification for this slice:
 - [ ] Synthetic JSON deals import through `POST /deals` and business-invalid values create `import_failures` with `422` responses.
