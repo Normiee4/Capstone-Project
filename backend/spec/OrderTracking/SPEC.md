@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v1.9` (modified: Accounting return contract; see Revision History)
+- **Version:** `v1.10` (modified: Purchasing create, preview and generate contract; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -13,6 +13,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v1.10 | **Modified (2026-12-12).** Specified the Purchasing create, preview and generate contract: draft PO creation, preview and money shapes, generate-stage transitions, duplicate/generated-PO rules, purchasing timeline events, authorization, and acceptance criteria. Add-item, re-PO, item-edit `PoLocked`, restock and PO lookup remain deferred. | 3A, 5, 7, 8 |
 | v1.9 | **Modified (2026-12-12).** Added the Accounting return contract: permission and stage rules, transactional review/stage/history updates, returned-stage validation and approve behavior, timeline payload rules, and acceptance criteria. | 3A, 4, 5, 7, 8, 9 |
 | v1.8 | **Modified (2026-12-11).** Added the canonical JSON manual-deal import contract for employee testing, formalized deal read/list/timeline, lookup, and my-stage response shapes, and specified provisional import authorization. | 3A, 4, 5, 8 |
 | v1.7 | **Modified (2026-12-08).** Specified canonical-key-only import handlers without changing the import API behavior; added the missing/blank `product_name` check to `ItemLines` after its existing quantity and price checks. | 3A, 6, 8 |
@@ -127,7 +128,7 @@ On successful import, `lead_crm` is `done`, `accounting` is `in_progress`, and e
 | `event_id` | `bigint` | PK | No updates or deletes; each action's history, including `check.failed`, is written synchronously in the same database transaction as that action |
 | `deal_id` | `foreignId` | nullable FK -> `deals.deal_id` | `null` is valid only for a failed Lead CRM import (`stage = lead_crm`, `event_type = check.failed`) before a deal exists |
 | `stage` | `string(30)` | | |
-| `event_type` | `string(60)` | | e.g. `deal.imported`, `check.failed`, `review.validated`, `review.approved`, `review.returned`, `po.generated`, `rr.generated`, `technical.completed`, `technical.approved`, `invoice.issued`, `delivery.confirmed`, `payment.recorded`, `bitrix.write_back` (request recorded with the action), `bitrix.inbound_change` |
+| `event_type` | `string(60)` | | e.g. `deal.imported`, `check.failed`, `review.validated`, `review.approved`, `review.returned`, `po.drafted`, `po.generated`, `rr.generated`, `technical.completed`, `technical.approved`, `invoice.issued`, `delivery.confirmed`, `payment.recorded`, `bitrix.write_back` (request recorded with the action), `bitrix.inbound_change` |
 | `actor_user_id` | `foreignId` | nullable | `null` for system events |
 | `payload` | `json` | nullable | Before/after values, failed check name, reason |
 | `created_at` | `timestamp` | | |
@@ -382,6 +383,33 @@ An Accounting approver may return an `in_progress` Accounting stage to be correc
 - OT-PU-09: `unit_cost` on a PO item is the supplier buying price. It is never the price shown to the client.
 - OT-PU-10: A PO carries **supplier terms** (see the seeded supplier list); the deal carries **client terms**.
 
+**v1.10 Purchasing slice**
+- The implemented create, preview and generate actions are `POST /deals/{deal}/purchase-orders`, `GET /purchase-orders/{po}/preview`, and `POST /purchase-orders/{po}/generate`.
+- Create accepts `po_number` (required, unique, maximum 100 characters), `source_type`, nullable `supplier_name`, nullable `payment_term_id`, and `items[]` with `deal_item_id`, `quantity`, and `unit_cost`. Laravel structural validation uses the framework's default `422` response shape.
+- `po_number` is a unique typed number; no format is inferred or enforced.
+- `payment_term_id`, when supplied, must identify an active supplier payment term.
+- `product_name` is copied from the linked deal item; it is not accepted or supplied independently in the create request.
+- A new PO starts as `draft`. Draft POs are not active POs: they do not block creating a second PO and do not satisfy generated-PO coverage or duplicate checks.
+- Create requires `tracking.act` against the deal's Purchasing stage and then runs `DealApproved`, followed by the Purchasing stage guard and the remaining Purchasing CoR checks. The stage guard permits only Purchasing `in_progress` or `partial` and returns `403`; after Purchasing is `done`, create returns `403`.
+- Create check order: `DealApproved`, `HasItems`, `ItemQuantity`, `SourceType`, `Supplier`, `ItemPrice`, and `DuplicatePo`. `DealLink` is satisfied because the PO is created from the resolved `{deal}` route and the requested item links are checked against that deal.
+- `DealApproved` requires the deal review's `approved_at` to be set.
+- `HasItems` requires at least one item.
+- `ItemQuantity` requires every `deal_item_id` to belong to the resolved deal and every requested quantity to exactly equal that deal item's quantity.
+- `SourceType` permits only `customer_order` or `reserved` in this slice. `restock` is deferred and a request using it fails `SourceType`.
+- `Supplier` requires `supplier_name` for `customer_order`; it does not require a supplier name for `reserved`.
+- `ItemPrice` requires `unit_cost` to be present and greater than zero.
+- `DuplicatePo` rejects a repeated `deal_item_id` in one create request or an item already present on a generated PO. A draft PO does not block duplicate checks.
+- Each failed create check returns `{ "check_name", "reason" }`, writes `check.failed` against the Purchasing stage in the same transaction, and creates no PO.
+- Success creates the PO and items and writes `po.drafted`; it returns `201` with status `draft`.
+- Preview requires `tracking.view` against the deal and returns no data if the user is unauthorized.
+- Generate requires `tracking.act` against the deal's Purchasing stage and permits a PO only from status `draft`; a generated PO fails `422` with `PoLocked` and makes no change. Generate also requires Purchasing `in_progress` or `partial` and re-runs `DuplicatePo`; a `DuplicatePo` failure returns `422`, writes `check.failed` against Purchasing, and makes no PO or stage change.
+- Generate runs in one transaction with row locks on the Purchasing stage. It sets the PO to `generated`, sets Purchasing `done` if every deal item is covered by a generated PO, otherwise sets Purchasing `partial`, and writes `po.generated`.
+- If Purchasing becomes `done`, Inventory becomes `in_progress`.
+- Generate dispatches `TrackingActionCompleted` after commit and dispatches `DealStageCompleted` after commit when Purchasing becomes `done`.
+- Create and preview return the preview shape: `po_id`, `po_number`, `deal_id`, `deal_number`, `source_type`, `supplier_name`, `payment_term_id`, `status`, `items[]`, and `total`. Each item contains `po_item_id`, `deal_item_id`, `product_name`, `quantity`, `unit_cost`, and `line_total`. Generate returns the same preview shape plus `stages: { "purchasing", "inventory" }`. Money values, including `unit_cost`, `line_total`, and `total`, are two-decimal strings.
+- `po.drafted` and `po.generated` are `stage_events` timeline entries.
+- The add-item endpoint, re-PO endpoint, item-edit `PoLocked` behavior, restock behavior and PO lookup endpoint remain deferred and are not implemented by this slice.
+
 **CoR (stops at first failure)**
 1. `DealApproved` - validated and approved in Accounting.
 2. `HasItems` - at least one PO item.
@@ -390,7 +418,7 @@ An Accounting approver may return an `in_progress` Accounting stage to be correc
 5. `DealLink` - required unless restock.
 6. `Supplier` - set when buying.
 7. `ItemPrice` - unit cost is set.
-8. `DuplicatePo` - item not already on an **active** PO (a `superseded` PO does not count, so a re-PO is allowed).
+8. `DuplicatePo` - item not already on a **generated** PO (a draft PO does not block, and a superseded PO does not count, so a re-PO remains allowed when implemented).
 9. `PoLocked` - applies when editing: a `generated` PO cannot be changed (the employee must create a re-PO).
 
 **Class `PurchaseOrder`:** `poNumber`, `dealId`, `supplierId`, `items`, `sourceType`, `status`, `longDescription`. **Behaviors:** `addItem()`, `setSource()`, `preview()`, `generate()`. **Note:** "generate" must at least create the PO record and move the deal forward; document output is deferred.
@@ -558,12 +586,12 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `POST` | `/deals/{deal}/accounting/validate` | `can:tracking.act` + stage guard; `returned` is explicitly allowed | Accounting selections listed in Stage 2; no alias keys | `200` validated review and non-persisted warnings; `422` blocking check failure; `409` if already approved |
 | `POST` | `/deals/{deal}/accounting/approve` | `can:tracking.stage.approve` + stage guard | No body | `200` approved review and stage statuses; `422` if never validated or if not revalidated after return; `409` if already approved |
 | `POST` | `/deals/{deal}/accounting/return` | `auth:sanctum` + `can:tracking.stage.approve,dealStage` | JSON `{ "reason": "required string, max 1000" }` | `200` `{ "deal_id", "stage": "accounting", "status": "returned", "reason", "returned_by", "returned_at" }`; `422` missing/invalid reason; `409` if Accounting is not `in_progress`; `403` missing permission; `401` unauthenticated |
-| `POST` | `/deals/{deal}/purchase-orders` | `can:tracking.act` + stage guard | `source_type`, `supplier_name`, `items[]` | `201` draft PO, or `422` with failed check |
-| `POST` | `/purchase-orders/{po}/items` | `can:tracking.act` | `product_name`, `quantity`, `unit_cost` | `200`, or `422` (`PoLocked`) if the PO is already `generated` |
-| `GET` | `/purchase-orders/{po}/preview` | `can:tracking.view` | | `200` preview |
-| `POST` | `/purchase-orders/{po}/generate` | `can:tracking.act` | | `200`; PO `generated` and locked. If it has `replaces_po_id`, the old PO becomes `superseded` |
-| `POST` | `/purchase-orders/{po}/re-po` | `can:tracking.act` + stage guard | | `201` new draft PO copying the items, with `replaces_po_id` set. `422` if the PO is not `generated` |
-| `GET` | `/purchase-orders/lookup/{po_number}` | `can:tracking.act` | | `200` PO with open items (RR autofill) |
+| `POST` | `/deals/{deal}/purchase-orders` | `can:tracking.act` + stage guard | `po_number` (required, unique, max 100), `source_type`, nullable `supplier_name`, nullable `payment_term_id`, `items[]` `{deal_item_id, quantity, unit_cost}` | `201` draft PO preview; `422` `DealApproved`/`HasItems`/`ItemQuantity`/`SourceType`/`Supplier`/`ItemPrice`/`DuplicatePo` check failure; structural errors use Laravel's default `422`; `403` permission or Purchasing stage guard |
+| `POST` | `/purchase-orders/{po}/items` | `can:tracking.act` | `product_name`, `quantity`, `unit_cost` | **Deferred (not in the v1.10 slice).** Existing contract: `200`, or `422` (`PoLocked`) if the PO is already `generated`; add-item and item-edit `PoLocked` behavior remain deferred. |
+| `GET` | `/purchase-orders/{po}/preview` | `can:tracking.view` | | `200` the preview shape defined in Stage 3; `403` without deal-view authorization |
+| `POST` | `/purchase-orders/{po}/generate` | `can:tracking.act` + stage guard | | `200` preview shape plus Purchasing/Inventory stages; PO `generated` and locked; `422` `PoLocked` for a generated PO or other generate-time check failure; `403` permission or Purchasing stage guard |
+| `POST` | `/purchase-orders/{po}/re-po` | `can:tracking.act` + stage guard | | **Deferred (not in the v1.10 slice).** Existing contract retained: `201` new draft PO copying the items, with `replaces_po_id` set; `422` if the PO is not `generated` |
+| `GET` | `/purchase-orders/lookup/{po_number}` | `can:tracking.act` | | **Deferred (not in the v1.10 slice).** Existing contract retained: `200` PO with open items (RR autofill) |
 | `POST` | `/receiving-reports` | `can:tracking.act` + stage guard | `po_number`, `dr_number`, `items[]{po_item_id, quantity, serials[]}` | `201` RR (partial or complete), or `422` |
 | `GET` | `/deals/{deal}/technical` | `can:tracking.view,deal` + specific deal/stage check | | `200` item details, completed unit information and its serial when available; serial source remains open; Technical duration from `in_progress` to `done` |
 | `POST` | `/deals/{deal}/technical/verify` | `can:tracking.act` + Technical stage guard | | Proposed only; do not implement the `SalesPoMatch` check until compared fields and whether mismatch blocks are confirmed |
@@ -605,6 +633,7 @@ Manual and read contracts for this slice:
 - Write the action's `stage_events` row synchronously in the same database transaction as the action; this includes `check.failed`. Rows remain append-only.
 - A successful Accounting validation persists or overwrites the deal's single `deal_reviews` row, sets `validated_by` and `validated_at`, and writes `review.validated` in the same transaction. A failed validation writes no review data; its blocking `check.failed` history follows the CoR rule.
 - Accounting approval writes `approved_by`, `approved_at`, Accounting `done`, Purchasing `in_progress`, and `review.approved` in one database transaction. A repeat approval or validation after approval makes no change and returns `409`.
+- Successful Purchasing create writes the draft PO and `po.drafted` in one transaction. Successful Purchasing generate sets the PO and stage statuses and writes `po.generated` in one transaction; `check.failed` is written for a create/generate blocking check in the same transaction.
 - Accounting return writes Accounting `returned`, updates only an existing `deal_reviews` row's `return_reason` and clears `validated_by` / `validated_at`, and writes `review.returned` with `{ "reason", "deal_review_id" }` in one transaction. It does not create a review row and does not change Purchasing. An otherwise authorized repeat return or return after approval is `409` with no change. Successful re-validation sets Accounting back to `in_progress` and clears `return_reason`; a blocking failure leaves it `returned`.
 - A failed import with no deal writes `stage_events.deal_id = null` only for `stage = lead_crm` and `event_type = check.failed`; the payload identifies the Bitrix24 deal and failure.
 - Dispatch `TrackingActionCompleted` only after the transaction commits; dispatch `DealStageCompleted` after the transaction commits when a stage transitions to `done`. Both carry the deal, stage, actor, event type and relevant payload.
@@ -652,6 +681,10 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
   3. Implement the code until all tests pass.
 - **Sanitize before comparing.** Any Bitrix24 value used for matching or filtering (stage names such as "Deal won", payment terms, remarks) must first have invisible characters removed (zero-width characters `U+200B`-`U+200D`, `U+2060`, `U+FEFF`, non-breaking spaces), whitespace collapsed and trimmed, and be compared case-insensitively.
 - **CoR rule:** checks run synchronously in the listed order. The first blocking failure stops the chain, returns the check name and reason, and writes a `check.failed` row synchronously in the same database transaction. Warning-only results are returned separately from failures, do not stop the chain, and are not written as `check.failed`. For Accounting, the unpaid-balance and payment-term warnings are warning-only. A failed Accounting validation writes no review data; passing validation persists the review. A successful validation, with payment-term fit explicitly not enforced yet, is the precondition for `approve`. CoR determines whether an action is allowed; events announce actions that have already happened.
+- **Purchasing create/generate rule:** create requires `tracking.act` against the resolved deal's Purchasing stage and is allowed only when the Purchasing stage is `in_progress` or `partial`; missing permission or an unauthorized target returns `403`, and create after Purchasing is `done` also returns `403`. Create runs `DealApproved` before the create CoR. Create must then pass `HasItems`, `ItemQuantity`, `SourceType`, `Supplier`, `ItemPrice`, and `DuplicatePo` in that order. `DealLink` is satisfied by the route and the item-link check. A failed check returns `{ "check_name", "reason" }`, writes `check.failed` for the Purchasing stage synchronously, and creates no PO. Laravel structural validation failures use the framework's default `422` response. A successful create is `201` with status `draft` and writes `po.drafted`; stage statuses remain unchanged.
+- **Draft PO rule:** draft POs are not active POs. A draft PO does not block item creation, generation coverage, or `DuplicatePo`; only a generated PO claims an item for duplicate and coverage checks. Restock POs and PO item editing are deferred.
+- **Purchasing preview/generate rule:** preview requires `tracking.view` against the deal. Generate requires `tracking.act` against the deal and requires a `draft` PO; a generated PO fails `422 PoLocked` without changes. Generate requires Purchasing `in_progress` or `partial`, re-runs `DuplicatePo`, and then performs the PO/stage/history updates in one transaction with a row lock on the Purchasing stage. It sets Purchasing `done` only when every deal item is covered by a generated PO, otherwise `partial`; if Purchasing becomes `done`, Inventory becomes `in_progress`. `po.generated` is written in the same transaction and appears in the timeline. Dispatch `TrackingActionCompleted` after commit, and dispatch `DealStageCompleted` after commit when Purchasing becomes `done`.
+- **Purchasing response and money rule:** create and preview return `po_id`, `po_number`, `deal_id`, `deal_number`, `source_type`, `supplier_name`, `payment_term_id`, `status`, `items[]`, and `total`. PO items contain `po_item_id`, `deal_item_id`, `product_name`, `quantity`, `unit_cost`, and `line_total`. Generate returns the preview shape plus `stages: { "purchasing", "inventory" }`. Unit cost, line totals and total are two-decimal strings.
 - **Accounting return rule:** the Accounting stage must be `in_progress` for return. Return has no CoR chain and no stage guard `403` for a non-`in_progress` status: an authorized request returns `409` instead. Missing or invalid `reason` returns `422`. The stage update, existing-review update or unchanged no-review state, and append-only `review.returned` event commit as one transaction. Dispatch `TrackingActionCompleted` only after commit. Purchasing is unchanged.
 - **Returned-stage validate/approve rule:** validate is allowed on a `returned` stage and does not use a successful-return state as approval. A successful validate transaction sets the stage to `in_progress`, persists or overwrites the review, sets validation fields, and clears `return_reason`; a blocking failure leaves it `returned` and makes no review change. Approve on `returned` before successful re-validation returns `422`, not `403`. This exception is explicit and does not resolve the general validate/approve stage-status guard deferred by Open Item 39.
 - **Accounting amounts:** compute item gross total from deal-item quantity times unit price. For VAT-inclusive sales, VAT = gross total / 1.12 * 0.12 and net of VAT = gross total - VAT. For zero-rated sales, VAT = 0 and net of VAT = gross total. For VAT-inclusive non-government sales, 2307 withholding is 1% of net of VAT for products or 2% for services; for zero-rated non-government sales it is 1% of gross. For VAT-inclusive government products only, total withholding is 6% of net of VAT. Amount due (`total`) = gross total - withholding, without subtracting VAT again. Round computed amounts half-up to two decimals as an assumption pending iFixz confirmation; see Section 9. The server derives the 2307 rate from `sale_category`, the government flag and the VAT type; the request does not accept a rate ID. `withholding_2307_rate_id` remains null until the `withholding_rates` mapping is confirmed; the lookup currently contains only `none` (Open Items 30 and 36). Do not calculate unresolved VAT-exempt withholding, government zero-rated withholding or government-services withholding.
@@ -705,7 +738,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-06 | The validate request has the five Accounting selections; deal details and items are available, and Zentra supplies the unpaid-balance result | The service builds the canonical payload with `AccountingTotalsCalculator` amounts, and unchanged handlers run `Withholding2307`, `Government` and `TotalComputation` in order | Clients supply no amounts; `TotalComputation` re-verifies the server-calculated amounts. VAT-inclusive products at 112.00 produce VAT 12.00, net 100.00, withholding 1.00 and amount due (`total`) 111.00; services at 112.00 produce withholding 2.00 and due 110.00; zero-rated non-government gross 1,000.00 produces VAT 0, withholding 10.00 and due 990.00; VAT-inclusive government products gross 112.00 produce withholding 6.00 and due 106.00 |
 | AC-07 | Validation done, not approved | Purchasing tries to create a PO | `422`, chain stops at `DealApproved` |
 | AC-08 | A deal has a successfully validated review | Approve is called | In one transaction, Accounting becomes `done`, Purchasing becomes `in_progress`, `approved_by` / `approved_at` are set, and `review.approved` is recorded with payload `{deal_review_id, validated_by, approved_by, approved_at}`; response contains the approved review identifiers and stage statuses |
-| AC-09 | A deal with items from two suppliers | Two POs are created | Both POs are linked to the deal; the same item on a second active PO stops at `DuplicatePo` |
+| AC-09 | A deal with items from two suppliers | Two POs are created | Both POs are linked to the deal; a deal item cannot be repeated on a generated PO, and an existing draft PO does not block it |
 | AC-10 | A PO with 10 units | An RR receives 4 units | RR is `partial`, Inventory `partial`, PO `partially_received`; receiving more than the open 6 stops at `Quantity` |
 | AC-11 | A serialized item | Same serial recorded twice | Second stops at `SerialUnique` |
 | AC-12 | Inventory partially received | Invoicing employee issues an invoice | Allowed only for items covered by an RR or reserved (`ItemsReceived`) |
@@ -757,6 +790,18 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-63 | An authorized Accounting return succeeds with `reason` containing 1000 characters | The request is returned | `200`; reason is preserved and the 1000-character maximum is accepted |
 | AC-64 | A user is authorized for Accounting on another deal but not the target deal | Calls the target's Accounting return | `403`; no target changes |
 | AC-65 | An unauthorized user has `tracking.act` but lacks `tracking.stage.approve` | Calls return or approve | Return/approve is refused with `403` for permission; on a returned stage, approve with permission but without re-validation is `422` |
+| AC-66 | A deal has no approved Accounting review or `approved_at` is null | Purchasing creates a PO | `422` `DealApproved`, `check.failed` is recorded against Purchasing, and no PO is created |
+| AC-67 | A deal is approved and valid Purchasing data is submitted | Create is called | `201`, the PO is `draft`, deal-item names are copied to PO items, `po.drafted` is recorded, and Purchasing remains unchanged |
+| AC-68 | An approved deal receives a create request with no items | Create is called | `422` `HasItems`, `check.failed` is recorded, and no PO is created |
+| AC-69 | An approved deal receives wrong item quantities or an item belonging to another deal | Create is called | `422` `ItemQuantity`, `check.failed` is recorded, and no PO is created |
+| AC-70 | An approved deal receives `source_type = restock` | Create is called | `422` `SourceType`; restock behavior remains deferred |
+| AC-71 | An approved deal creates a customer-order PO without `supplier_name`, then reserves an item without a supplier | Customer-order create and reserved create are called | Customer order returns `422` `Supplier`; reserved returns `201` |
+| AC-72 | A create request omits `unit_cost` or supplies zero | Create is called | `422` `ItemPrice`, `check.failed` is recorded, and no PO is created |
+| AC-73 | A deal item is already on a generated PO, or is repeated in a create request | Another create or duplicate create is attempted | `422` `DuplicatePo`; a draft PO containing the item does not block creating or generating a later draft |
+| AC-74 | A valid draft PO is previewed and generated, covering every deal item | Preview and generate run | Preview returns exact totals and two-decimal money strings; generate returns `200` with the preview shape plus stages, sets Purchasing `done`, Inventory `in_progress`, and records `po.generated` in the timeline |
+| AC-75 | A deal has items split across two POs | The first PO is generated, then the second PO is generated | First generate leaves Purchasing `partial`; second generate sets Purchasing `done` and Inventory `in_progress` |
+| AC-76 | A PO is already `generated` | Generate is called again | `422` `PoLocked`; PO, stage statuses and history make no change |
+| AC-77 | A caller is unauthenticated or lacks Purchasing assignment | Create or generate is called | Unauthenticated requests return `401`; authorized authentication without Purchasing assignment returns `403` on create and generate; create after Purchasing is `done` returns `403` |
 
 Manual import and read-contract verification for this slice:
 - [ ] Synthetic JSON deals import through `POST /deals` and business-invalid values create `import_failures` with `422` responses.
