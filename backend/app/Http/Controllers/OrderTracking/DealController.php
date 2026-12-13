@@ -33,15 +33,15 @@ class DealController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'bitrix_deal_id' => ['required', 'string'],
-            'deal_number' => ['required', 'string'],
-            'bitrix_client_ref' => ['required', 'string'],
+            'bitrix_deal_id' => ['required', 'string', 'max:50'],
+            'deal_number' => ['required', 'string', 'max:100'],
+            'bitrix_client_ref' => ['required', 'string', 'max:100'],
             'stage_name' => ['required', 'string'],
             'client_exists' => ['present', 'boolean'],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.product_name' => ['required', 'string'],
-            'items.*.quantity' => ['required', 'numeric'],
-            'items.*.unit_price' => ['required', 'numeric'],
+            'items.*.product_name' => ['required', 'string', 'max:255'],
+            'items.*.quantity' => ['required', 'numeric', 'max:4294967295'],
+            'items.*.unit_price' => ['required', 'numeric', 'max:9999999999999.99', 'decimal:0,2'],
             'stage' => ['prohibited'],
             'stageName' => ['prohibited'],
             'client_reference' => ['prohibited'],
