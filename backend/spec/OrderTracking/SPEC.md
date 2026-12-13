@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v1.11` (modified: iFixz company answers for cancellation, JO cards, approvals, payments, inventory, delivery and Collection; see Revision History)
+- **Version:** `v1.12` (modified: specified MySQL-compatible POST /deals input limits; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -13,6 +13,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v1.12 | **Modified (2026-12-13).** Specified MySQL-compatible `POST /deals` limits for deal identifiers and item values, including Laravel default `422` validation and no database writes for rejected payloads. | 3, 5, 8 |
 | v1.11 | **Modified (2026-12-12).** Reconciled iFixz company answers: managers may cancel deals at any stage with reservation/PO cancellation rules; JO cards follow the deal process; card types and problem-card handling are defined; Don Don validates and approves with staff-edit approval rules; payment modes, terms, payment completeness and overdue Collection behavior are specified; restocking, serial handling, DR/warranty delivery documents, delivery dates and 2307 tracking are specified. Withholding/rounding rules remain open. The earlier same-user/v1 approval assumption and the JO scope uncertainty are corrected. Team assumptions, pending iFixz confirmation: Don Don's validation and approval are performed and recorded in the system with user and time; staff edits can happen in every stage and the Don Don edit-adjustment approval rule applies to every stage. | 1, 2, 3, 3A, 4, 5, 7, 8, 9 |
 | v1.10 | **Modified (2026-12-12).** Specified the Purchasing create, preview and generate contract: draft PO creation, preview and money shapes, generate-stage transitions, duplicate/generated-PO rules, purchasing timeline events, authorization, and acceptance criteria. Add-item, re-PO, item-edit `PoLocked`, restock and PO lookup remain deferred. | 3A, 5, 7, 8 |
 | v1.9 | **Modified (2026-12-12).** Added the Accounting return contract: permission and stage rules, transactional review/stage/history updates, returned-stage validation and approve behavior, timeline payload rules, and acceptance criteria. | 3A, 4, 5, 7, 8, 9 |
@@ -678,7 +679,7 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 
 Manual and read contracts for this slice:
 
-- `POST /deals` accepts the canonical Lead CRM JSON payload and calls `DealImportService::import()`; success is `201`, import-chain failures are `422`, and structural validation uses Laravel's default `422` shape.
+- `POST /deals` accepts the canonical Lead CRM JSON payload and calls `DealImportService::import()`; success is `201`, import-chain failures are `422`, and structural validation uses Laravel's default `422` shape. The request limits are `bitrix_deal_id` at 50 characters, `deal_number` at 100 characters, `bitrix_client_ref` at 100 characters, `items[].product_name` at 255 characters, `items[].quantity` at the unsigned-integer maximum `4294967295`, and `items[].unit_price` at `9999999999999.99` with at most 2 decimal places. Rejected structural values create no deal, import failure, or stage event.
 - `GET /deals` uses the existing deal-stage and role visibility rules, with `stage`, `status`, `q`, `page`, `per_page`, and `sort` query parameters.
 - `GET /deals/{deal}` returns the deal, items, ordered stage statuses, and Accounting review summary.
 - `GET /deals/{deal}/timeline` returns deal-bound stage events in order; later-stage tables that do not exist yet do not add invented timeline events.
@@ -882,6 +883,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-93 | A deal has an overdue balance | A new deal is considered | Accounting decides whether to hold or continue based on payment terms |
 | AC-94 | A Complete button is used | The PO tagged to the deal is checked | Completeness reflects that PO; a partial PO/payment is marked partial |
 | AC-95 | A client has not given a 2307 after collection | Collection status is recorded | The company is tracked as a 2307 not-yet-given item; no withholding rule or real client name is inferred |
+| AC-96 | `POST /deals` receives a value over a MySQL-compatible field limit, or receives a string value exactly at its maximum length | The request is submitted | Over-limit `bitrix_deal_id`, `deal_number`, `bitrix_client_ref`, `items[].product_name`, `items[].quantity`, or `items[].unit_price` values return Laravel's default `422` with that field in `errors` and create no deal, import failure, deal stage, or stage event; exactly 50, 100, 100, and 255 characters respectively for the string fields are accepted |
 
 Manual import and read-contract verification for this slice:
 - [ ] Synthetic JSON deals import through `POST /deals` and business-invalid values create `import_failures` with `422` responses.

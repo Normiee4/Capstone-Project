@@ -146,12 +146,16 @@ class AccountingApprovalTest extends TestCase
             ->sole();
         $this->assertSame('accounting', $event->stage);
         $this->assertSame($approver->id, $event->actor_user_id);
-        $this->assertSame([
+        $expectedPayload = [
             'deal_review_id' => $review->deal_review_id,
             'validated_by' => $approver->id,
             'approved_by' => $approver->id,
             'approved_at' => $event->payload['approved_at'],
-        ], $event->payload);
+        ];
+        $actualPayload = $event->payload;
+        ksort($expectedPayload);
+        ksort($actualPayload);
+        $this->assertSame($expectedPayload, $actualPayload);
         $this->assertSame($response->json('approved_at'), $event->payload['approved_at']);
     }
 

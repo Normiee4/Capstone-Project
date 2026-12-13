@@ -14,8 +14,8 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Database\QueryException;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
 use Tests\TestCase;
 
@@ -48,7 +48,10 @@ class DealImportTest extends TestCase
             'purchasing' => 'not_started',
             'technical' => 'not_started',
         ];
-        $this->assertSame($stages, $deal->stages()->orderBy('stage')->pluck('status', 'stage')->all());
+        $actualStages = $deal->stages()->orderBy('stage')->pluck('status', 'stage')->all();
+        ksort($stages);
+        ksort($actualStages);
+        $this->assertSame($stages, $actualStages);
         $this->assertDatabaseHas('stage_events', [
             'deal_id' => $deal->deal_id,
             'stage' => 'lead_crm',
@@ -113,11 +116,11 @@ class DealImportTest extends TestCase
 
     public function test_nullable_stage_event_deal_id_retains_its_foreign_key_and_is_limited_to_failed_imports(): void
     {
-        $foreignKeys = DB::select("PRAGMA foreign_key_list('stage_events')");
+        $foreignKeys = Schema::getForeignKeys('stage_events');
         $this->assertTrue(collect($foreignKeys)->contains(
-            fn ($foreignKey) => $foreignKey->table === 'deals'
-                && $foreignKey->from === 'deal_id'
-                && $foreignKey->to === 'deal_id',
+            fn (array $foreignKey) => $foreignKey['columns'] === ['deal_id']
+                && $foreignKey['foreign_table'] === 'deals'
+                && $foreignKey['foreign_columns'] === ['deal_id'],
         ));
 
         try {
