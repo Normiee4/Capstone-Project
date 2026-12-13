@@ -28,7 +28,7 @@ import {
 } from "./seed"
 import { buildRulesForSchema, toNumeric, validateRecord } from "./validation"
 
-const STORAGE_KEY = "ifixz.workspace.prototype.v1"
+const STORAGE_KEY = "zentra.workspace.clean.v1"
 
 interface RegisterManifest {
   name: string
