@@ -26,6 +26,7 @@ class DatabaseSeeder extends Seeder
             RoleSeeder::class,
             PermissionSeeder::class,
             OrderTrackingLookupSeeder::class,
+            DepartmentAndUserSeeder::class,
         ]);
     }
 }
