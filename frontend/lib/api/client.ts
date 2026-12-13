@@ -9,16 +9,19 @@ const SESSION_COOKIE_NAME = "capstone_session"
 export class ApiError extends Error {
   status: number
   errors?: Record<string, string[]>
+  payload?: unknown
 
   constructor(
     message: string,
     status: number,
-    errors?: Record<string, string[]>
+    errors?: Record<string, string[]>,
+    payload?: unknown
   ) {
     super(message)
     this.name = "ApiError"
     this.status = status
     this.errors = errors
+    this.payload = payload
   }
 }
 
@@ -165,7 +168,8 @@ export async function apiRequest<T>(
         errorRecord?.message ||
         `Request failed with status ${response.status}.`,
       response.status,
-      errorRecord?.errors
+      errorRecord?.errors,
+      payload
     )
   }
 
