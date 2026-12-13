@@ -3,493 +3,608 @@
 import * as React from "react"
 import Link from "next/link"
 import {
+  AlertCircle,
+  CheckCircle2,
+  GitBranch,
+  Loader2,
   Play,
   Plus,
+  RefreshCw,
+  Save,
   Trash2,
-  RotateCcw,
-  Lock,
-  CheckCircle2,
-  AlertCircle,
-  GitBranch,
+  Upload,
 } from "lucide-react"
-import { useWorkspace } from "@/lib/workspace/store"
-import { fmtInt, relTime } from "@/lib/workspace/format"
-import type { RuleType } from "@/lib/workspace/types"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import {
-  Badge,
-  EmptyState,
-  Modal,
-  Panel,
-  PanelHeader,
-  PillButton,
-  StatusChip,
-} from "@/components/ui/workspace-ui"
-import { cn } from "@/lib/utils"
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Select } from "@/components/ui/select"
+import { Textarea } from "@/components/ui/textarea"
+import { ApiError } from "@/lib/api/client"
+import { modulesApi } from "@/lib/api/modules"
+import { useAuth } from "@/lib/auth"
+import type {
+  ModuleItem,
+  ModulePipelineRule,
+  PipelineRuleType,
+  PipelineValidationResult,
+} from "@/lib/types"
+
+const RULE_TYPES: PipelineRuleType[] = ["required", "min", "max", "regex", "in"]
 
 export default function PipelinePage() {
-  const {
-    state,
-    activeModules,
-    can,
-    toggleRule,
-    addRule,
-    removeRule,
-    runPipeline,
-    retryRejected,
-    discardRejected,
-  } = useWorkspace()
+  const { hasAction } = useAuth()
+  const canManage = hasAction("modules.manage")
+  const canRunPipeline = hasAction("pipeline.run")
+  const canImport = canManage || hasAction("records.create")
 
-  const [selectedId, setSelectedId] = React.useState<string>(
-    activeModules[0]?.id ?? state.modules[0]?.id ?? "ims"
-  )
-  const [ruleModalOpen, setRuleModalOpen] = React.useState(false)
+  const [modules, setModules] = React.useState<ModuleItem[]>([])
+  const [selectedId, setSelectedId] = React.useState<string>("")
+  const [selectedMod, setSelectedMod] = React.useState<ModuleItem | null>(null)
+  const [rules, setRules] = React.useState<ModulePipelineRule[]>([])
+  const [loadingList, setLoadingList] = React.useState(true)
+  const [loadingMod, setLoadingMod] = React.useState(false)
+  const [savingRules, setSavingRules] = React.useState(false)
+  const [running, setRunning] = React.useState(false)
+  const [importing, setImporting] = React.useState(false)
+  const [error, setError] = React.useState<string | null>(null)
+  const [notice, setNotice] = React.useState<string | null>(null)
+
+  // New rule form
   const [newField, setNewField] = React.useState("")
-  const [newType, setNewType] = React.useState<RuleType>("required")
-  const [newLabel, setNewLabel] = React.useState("")
-  const [newMin, setNewMin] = React.useState("0")
+  const [newType, setNewType] = React.useState<PipelineRuleType>("required")
+  const [newValue, setNewValue] = React.useState("")
+  const [newMessage, setNewMessage] = React.useState("")
 
-  const currentMod =
-    activeModules.find((m) => m.id === selectedId) ??
-    activeModules[0] ??
-    state.modules[0]
+  // File / JSON import & validation state
+  const [importFile, setImportFile] = React.useState<File | null>(null)
+  const [jsonInput, setJsonInput] = React.useState("")
+  const [validationResult, setValidationResult] =
+    React.useState<PipelineValidationResult | null>(null)
 
-  const canEdit = can("editRules")
-  const effectiveField = newField || currentMod?.schema[0]?.key || ""
+  const loadModules = React.useCallback(async () => {
+    setLoadingList(true)
+    setError(null)
+    try {
+      const res = await modulesApi.list({ page: 1 })
+      setModules(res.data)
+      if (res.data.length > 0) {
+        setSelectedId((prev) =>
+          prev && res.data.some((m) => String(m.module_id) === prev)
+            ? prev
+            : String(res.data[0].module_id)
+        )
+      }
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : "Unable to load modules."
+      )
+    } finally {
+      setLoadingList(false)
+    }
+  }, [])
 
-  if (!currentMod) {
-    return (
-      <Panel>
-        <div className="p-6">
-          <EmptyState
-            icon={<GitBranch className="size-5" />}
-            title="No modules available"
-            description="Register or activate a module in the Module Registry to configure pipeline rules."
-            action={
-              <Link href="/registry">
-                <PillButton size="sm">Open module registry</PillButton>
-              </Link>
-            }
-          />
-        </div>
-      </Panel>
-    )
+  React.useEffect(() => {
+    void loadModules()
+  }, [loadModules])
+
+  React.useEffect(() => {
+    if (!selectedId) {
+      setSelectedMod(null)
+      setRules([])
+      return
+    }
+    let active = true
+    setLoadingMod(true)
+    setError(null)
+    setNotice(null)
+    setValidationResult(null)
+    modulesApi
+      .get(selectedId)
+      .then((mod) => {
+        if (!active) return
+        setSelectedMod(mod)
+        setRules(mod.pipeline_rules ?? [])
+        setNewField(mod.fields?.[0]?.field_name ?? "")
+      })
+      .catch((err) => {
+        if (!active) return
+        setError(
+          err instanceof ApiError
+            ? err.message
+            : "Unable to load module details."
+        )
+      })
+      .finally(() => {
+        if (active) setLoadingMod(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [selectedId])
+
+  function handleAddRule(e: React.FormEvent) {
+    e.preventDefault()
+    const fieldName = newField || selectedMod?.fields?.[0]?.field_name || ""
+    if (!fieldName) return
+    setRules((prev) => [
+      ...prev,
+      {
+        field_name: fieldName,
+        rule_type: newType,
+        rule_value: newType === "required" ? null : newValue.trim() || null,
+        error_message: newMessage.trim() || null,
+        is_active: true,
+      },
+    ])
+    setNewValue("")
+    setNewMessage("")
+    setNotice(null)
   }
 
-  const ruleFailures: Record<string, number> = {}
-  for (const r of state.rejected) {
-    for (const reason of r.reasons) {
-      ruleFailures[reason.ruleId] = (ruleFailures[reason.ruleId] ?? 0) + 1
+  function handleToggleRule(index: number) {
+    setRules((prev) =>
+      prev.map((r, i) => (i === index ? { ...r, is_active: !r.is_active } : r))
+    )
+    setNotice(null)
+  }
+
+  function handleRemoveRule(index: number) {
+    setRules((prev) => prev.filter((_, i) => i !== index))
+    setNotice(null)
+  }
+
+  async function handleSaveRules() {
+    if (!selectedMod) return
+    setSavingRules(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const updated = await modulesApi.updatePipelineRules(
+        selectedMod.module_id,
+        rules
+      )
+      setSelectedMod(updated)
+      setRules(updated.pipeline_rules ?? [])
+      setNotice("Pipeline rules saved.")
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : "Failed to save pipeline rules."
+      )
+    } finally {
+      setSavingRules(false)
     }
   }
 
-  function handleCreateRule(e: React.FormEvent) {
-    e.preventDefault()
-    if (!currentMod || !effectiveField || !newLabel.trim()) return
-    addRule(currentMod.id, {
-      field: effectiveField,
-      type: newType,
-      label: newLabel.trim(),
-      params: newType === "numeric" ? { min: Number(newMin) || 0 } : {},
-    })
-    setNewLabel("")
-    setRuleModalOpen(false)
+  function buildPayload(): {
+    records?: Record<string, unknown>[]
+    importFile?: File
+  } {
+    if (importFile) {
+      return { importFile }
+    }
+    const trimmed = jsonInput.trim()
+    if (!trimmed) {
+      throw new Error("Select a CSV file or enter a JSON array of records.")
+    }
+    const parsed = JSON.parse(trimmed)
+    if (!Array.isArray(parsed)) {
+      throw new Error("JSON payload must be an array of record objects.")
+    }
+    return { records: parsed as Record<string, unknown>[] }
   }
 
+  async function handleValidate() {
+    if (!selectedMod) return
+    setError(null)
+    setNotice(null)
+    setValidationResult(null)
+    let payload: { records?: Record<string, unknown>[]; importFile?: File }
+    try {
+      payload = buildPayload()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid input.")
+      return
+    }
+
+    setRunning(true)
+    try {
+      const result = await modulesApi.validatePipeline(
+        selectedMod.module_id,
+        payload
+      )
+      setValidationResult(result)
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Pipeline validation failed."
+      )
+    } finally {
+      setRunning(false)
+    }
+  }
+
+  async function handleImport() {
+    if (!selectedMod) return
+    setError(null)
+    setNotice(null)
+    let payload: { records?: Record<string, unknown>[]; importFile?: File }
+    try {
+      payload = buildPayload()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid input.")
+      return
+    }
+
+    setImporting(true)
+    try {
+      const result = await modulesApi.importRecords(
+        selectedMod.module_id,
+        payload
+      )
+      setNotice(`Imported ${result.imported_count} record(s) into ${selectedMod.name}.`)
+      setImportFile(null)
+      setJsonInput("")
+    } catch (err) {
+      if (err instanceof ApiError && err.errors) {
+        const flatErrors = Object.entries(err.errors).map(
+          ([field, messages]) => ({
+            field,
+            message: messages.join(", "),
+          })
+        )
+        if (flatErrors.length > 0) {
+          setValidationResult({
+            valid_count: 0,
+            invalid_count: flatErrors.length,
+            errors: flatErrors,
+          })
+        }
+      }
+      setError(err instanceof ApiError ? err.message : "Import failed.")
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  if (loadingList) {
+    return (
+      <div className="flex items-center gap-2 py-12 text-sm text-muted-foreground">
+        <Loader2 className="size-4 animate-spin" />
+        Loading modules…
+      </div>
+    )
+  }
+
+  if (modules.length === 0) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <GitBranch className="size-4" />
+            No registered modules
+          </CardTitle>
+          <CardDescription>
+            Register a module in the Module Registry before configuring pipeline
+            rules or importing files.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Link href="/workspace/modules">
+            <Button size="sm">Open module registry</Button>
+          </Link>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  const fields = selectedMod?.fields ?? []
+
   return (
-    <div className="space-y-8">
-      {/* Module Selector & Run Controls */}
-      <Panel>
-        <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4">
-          <div className="flex flex-wrap items-center gap-2">
-            {activeModules.map((mod) => {
-              const rejCount = state.rejected.filter((r) => r.moduleId === mod.id).length
-              const selected = mod.id === currentMod.id
-              return (
-                <button
-                  key={mod.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedId(mod.id)
-                    setNewField(mod.schema[0]?.key ?? "")
-                  }}
-                  aria-pressed={selected}
-                  className={cn(
-                    "inline-flex h-9 items-center gap-2 rounded-lg border px-3.5 text-xs font-medium transition-colors",
-                    selected
-                      ? "border-signal bg-signal-soft text-signal"
-                      : "border-border-soft bg-background text-foreground-2 hover:border-border"
-                  )}
-                >
-                  <span>{mod.name}</span>
-                  {rejCount > 0 && (
-                    <span className="rounded-full bg-danger-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-danger-text">
-                      {rejCount}
-                    </span>
-                  )}
-                </button>
-              )
-            })}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <PillButton
-              variant="secondary"
-              size="sm"
-              onClick={() => runPipeline(currentMod.id, "bulk")}
-            >
-              <Play className="size-3.5" /> Simulate bulk batch
-            </PillButton>
-            <PillButton
-              variant="primary"
-              size="sm"
-              onClick={() => runPipeline(currentMod.id, "sync")}
-            >
-              <Play className="size-3.5" /> Run sync
-            </PillButton>
-          </div>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-1.5 min-w-[260px]">
+          <Label htmlFor="pipeline-module">Target module</Label>
+          <Select
+            id="pipeline-module"
+            value={selectedId}
+            onChange={(e) => setSelectedId(e.target.value)}
+          >
+            {modules.map((m) => (
+              <option key={m.module_id} value={String(m.module_id)}>
+                {m.name} ({m.address_key}) — {m.status}
+              </option>
+            ))}
+          </Select>
         </div>
-      </Panel>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.2fr_1fr]">
-        {/* Validation Rules */}
-        <Panel>
-          <PanelHeader
-            title="Validation rules"
-            subtitle={`${currentMod.name} · evaluated in order before records enter the central database`}
-            actions={
-              canEdit ? (
-                <PillButton
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setRuleModalOpen(true)}
-                >
-                  <Plus className="size-3.5" /> Add rule
-                </PillButton>
-              ) : (
-                <Badge variant="neutral">
-                  <Lock className="size-3" /> Admin only
-                </Badge>
-              )
-            }
-          />
-          <div className="divide-y divide-border-soft px-6">
-            {currentMod.rules.length === 0 ? (
-              <EmptyState
-                compact
-                icon={<GitBranch className="size-5" />}
-                title="No rules configured"
-                description="Without validation rules, every inbound record is accepted into the central database."
-              />
-            ) : (
-              currentMod.rules.map((rule) => {
-                const hits = ruleFailures[rule.id] ?? 0
-                return (
-                  <div
-                    key={rule.id}
-                    className={cn(
-                      "flex items-center justify-between gap-4 py-4",
-                      !rule.enabled && "opacity-55"
-                    )}
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-md border border-border-soft bg-background px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-signal">
-                          {rule.type}
-                        </span>
-                        <span className="text-sm font-medium text-foreground">
-                          {rule.label}
-                        </span>
-                      </div>
-                      <p className="font-mono text-[11px] text-muted-foreground">
-                        field: {rule.field} ·{" "}
-                        {hits > 0
-                          ? `${hits} rejected record${hits === 1 ? "" : "s"}`
-                          : "no recent failures"}
-                      </p>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-3">
-                      {canEdit ? (
-                        <>
-                          <label className="relative inline-flex cursor-pointer items-center">
-                            <input
-                              type="checkbox"
-                              checked={rule.enabled}
-                              onChange={(e) =>
-                                toggleRule(currentMod.id, rule.id, e.target.checked)
-                              }
-                              aria-label={`${rule.enabled ? "Disable" : "Enable"} ${rule.label}`}
-                              className="peer sr-only"
-                            />
-                            <span className="h-5 w-9 rounded-full border border-border bg-background transition-colors peer-checked:border-signal peer-checked:bg-signal" />
-                            <span className="pointer-events-none absolute left-0.5 size-4 rounded-full bg-white transition-transform peer-checked:translate-x-4" />
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => removeRule(currentMod.id, rule.id)}
-                            aria-label={`Remove rule ${rule.label}`}
-                            className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-danger-soft hover:text-danger-text"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </button>
-                        </>
-                      ) : (
-                        <StatusChip
-                          label={rule.enabled ? "Enabled" : "Disabled"}
-                          tone={rule.enabled ? "ok" : "neutral"}
-                        />
-                      )}
-                    </div>
-                  </div>
-                )
-              })
-            )}
-          </div>
-        </Panel>
-
-        {/* Run History */}
-        <Panel>
-          <PanelHeader
-            title="Pipeline run history"
-            subtitle="Recent ingestion batches with pass/reject counts"
-          />
-          {state.runs.length === 0 ? (
-            <div className="p-6">
-              <EmptyState
-                compact
-                icon={<Play className="size-5" />}
-                title="No pipeline runs yet"
-                description="Use Run sync or Simulate bulk batch above to test validation rules and record throughput."
-              />
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-border-soft bg-background/40 text-muted-foreground">
-                    <th className="py-3 pl-6 pr-3 font-semibold">Run</th>
-                    <th className="px-3 py-3 font-semibold">Module</th>
-                    <th className="px-3 py-3 text-right font-semibold">Passed</th>
-                    <th className="px-3 py-3 text-right font-semibold">Rejected</th>
-                    <th className="py-3 pl-3 pr-6 text-right font-semibold">When</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border-soft">
-                  {state.runs.slice(0, 10).map((run) => {
-                    const mod = state.modules.find((m) => m.id === run.moduleId)
-                    return (
-                      <tr key={run.id} className="hover:bg-background/40">
-                        <td className="py-3.5 pl-6 pr-3 font-mono font-semibold text-foreground">
-                          {run.id}
-                        </td>
-                        <td className="px-3 py-3.5 text-foreground-2">
-                          {mod?.name ?? run.moduleId}
-                        </td>
-                        <td className="px-3 py-3.5 text-right font-mono text-success-text tabular-nums">
-                          {fmtInt(run.passed)}
-                        </td>
-                        <td className="px-3 py-3.5 text-right font-mono text-danger-text tabular-nums">
-                          {fmtInt(run.rejected)}
-                        </td>
-                        <td className="py-3.5 pl-3 pr-6 text-right font-mono text-muted-foreground">
-                          {relTime(run.at)}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void loadModules()}
+            disabled={loadingList || loadingMod}
+          >
+            <RefreshCw className="mr-1.5 size-3.5" />
+            Refresh
+          </Button>
+          {selectedMod && (
+            <Link href={`/workspace/modules/${selectedMod.module_id}`}>
+              <Button variant="outline" size="sm">
+                Open module workspace
+              </Button>
+            </Link>
           )}
-        </Panel>
+        </div>
       </div>
 
-      {/* Rejected Records Queue */}
-      <Panel>
-        <PanelHeader
-          title="Rejected records triage"
-          subtitle="Records blocked by validation rules — retry after adjusting rules or discard"
-          actions={
-            state.rejected.length > 0 ? (
-              <StatusChip
-                label={`${state.rejected.length} waiting`}
-                tone="danger"
-                dot
+      {error && (
+        <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <AlertCircle className="mt-0.5 size-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {notice && (
+        <div className="flex items-start gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
+          <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
+          <span>{notice}</span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        {/* Validation & File Import */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Upload className="size-4" />
+              Validate &amp; import records
+            </CardTitle>
+            <CardDescription>
+              Upload a CSV file or paste JSON records to validate against{" "}
+              {selectedMod?.name ?? "the selected module"}&apos;s schema and
+              active pipeline rules, or import directly into{" "}
+              <code>module_records</code>.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="import-csv">CSV file</Label>
+              <Input
+                id="import-csv"
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(e) => {
+                  const file = e.target.files?.[0] ?? null
+                  setImportFile(file)
+                  setValidationResult(null)
+                }}
               />
+              {importFile && (
+                <p className="text-xs text-muted-foreground">
+                  Selected: {importFile.name} ({importFile.size} bytes)
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="import-json">Or JSON records array</Label>
+              <Textarea
+                id="import-json"
+                rows={6}
+                placeholder='[{"field_name": "value"}]'
+                value={jsonInput}
+                onChange={(e) => {
+                  setJsonInput(e.target.value)
+                  if (e.target.value.trim()) setImportFile(null)
+                }}
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                onClick={() => void handleValidate()}
+                disabled={!canRunPipeline || running || loadingMod || !selectedMod}
+              >
+                {running ? (
+                  <Loader2 className="mr-1.5 size-4 animate-spin" />
+                ) : (
+                  <Play className="mr-1.5 size-4" />
+                )}
+                Dry-run validate
+              </Button>
+              <Button
+                onClick={() => void handleImport()}
+                disabled={!canImport || importing || loadingMod || !selectedMod}
+              >
+                {importing ? (
+                  <Loader2 className="mr-1.5 size-4 animate-spin" />
+                ) : (
+                  <Upload className="mr-1.5 size-4" />
+                )}
+                Import records
+              </Button>
+            </div>
+
+            {validationResult && (
+              <div className="space-y-2 rounded-md border p-3 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="success">
+                    Valid: {validationResult.valid_count ?? 0}
+                  </Badge>
+                  <Badge
+                    variant={
+                      (validationResult.invalid_count ?? 0) > 0
+                        ? "destructive"
+                        : "secondary"
+                    }
+                  >
+                    Invalid: {validationResult.invalid_count ?? 0}
+                  </Badge>
+                </div>
+                {Array.isArray(validationResult.errors) &&
+                  validationResult.errors.length > 0 && (
+                    <ul className="max-h-48 space-y-1 overflow-y-auto text-xs text-destructive">
+                      {validationResult.errors.map((errItem, idx) => (
+                        <li key={idx}>
+                          {errItem.row !== undefined ? `Row ${errItem.row}: ` : ""}
+                          {errItem.field ? `${errItem.field} — ` : ""}
+                          {errItem.message ??
+                            (errItem.errors
+                              ? JSON.stringify(errItem.errors)
+                              : "Validation error")}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Pipeline Rules */}
+        <Card>
+          <CardHeader className="flex flex-row items-start justify-between gap-2">
+            <div>
+              <CardTitle>Pipeline validation rules</CardTitle>
+              <CardDescription>
+                Rules enforced on {selectedMod?.name ?? "module"} during
+                dry-run validation and file/JSON imports.
+              </CardDescription>
+            </div>
+            {canManage && (
+              <Button
+                size="sm"
+                onClick={() => void handleSaveRules()}
+                disabled={savingRules || loadingMod || !selectedMod}
+              >
+                {savingRules ? (
+                  <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                ) : (
+                  <Save className="mr-1.5 size-3.5" />
+                )}
+                Save rules
+              </Button>
+            )}
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {rules.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No pipeline rules configured for this module yet.
+              </p>
             ) : (
-              <StatusChip label="Queue empty" tone="ok" dot />
-            )
-          }
-        />
-        {state.rejected.length === 0 ? (
-          <div className="p-6">
-            <EmptyState
-              compact
-              icon={<CheckCircle2 className="size-5 text-success-text" />}
-              title="No rejected records"
-              description="Any inbound record that violates an enabled validation rule will be quarantined here with the exact failing rule."
-            />
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-border-soft bg-background/40 text-muted-foreground">
-                  <th className="py-3 pl-6 pr-3 font-semibold">ID</th>
-                  <th className="px-3 py-3 font-semibold">Module</th>
-                  <th className="px-3 py-3 font-semibold">Failing rules</th>
-                  <th className="px-3 py-3 font-semibold">Payload preview</th>
-                  <th className="py-3 pl-3 pr-6 text-right font-semibold">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border-soft">
-                {state.rejected.map((row) => {
-                  const mod = state.modules.find((m) => m.id === row.moduleId)
-                  return (
-                    <tr key={row.id} className="hover:bg-background/40">
-                      <td className="py-3.5 pl-6 pr-3 font-mono font-semibold text-foreground">
-                        {row.id}
-                      </td>
-                      <td className="px-3 py-3.5">
-                        <span className="font-medium text-foreground-2">
-                          {mod?.name ?? row.moduleId}
-                        </span>
-                        <span className="block text-[11px] text-muted-foreground">
-                          {row.source} · {relTime(row.receivedAt)}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3.5">
-                        <div className="space-y-1">
-                          {row.reasons.map((reason, idx) => (
-                            <div
-                              key={`${reason.ruleId}-${idx}`}
-                              className="flex items-center gap-1.5 text-danger-text"
-                            >
-                              <AlertCircle className="size-3.5 shrink-0" />
-                              <span>
-                                {reason.message}{" "}
-                                <span className="font-mono text-[11px] opacity-80">
-                                  ({reason.value})
-                                </span>
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </td>
-                      <td className="px-3 py-3.5 font-mono text-[11px] text-muted-foreground">
-                        {Object.entries(row.payload)
-                          .filter(([k]) => !k.startsWith("_"))
-                          .slice(0, 3)
-                          .map(([k, v]) => `${k}: ${String(v ?? "")}`)
-                          .join(" · ")}
-                      </td>
-                      <td className="py-3.5 pl-3 pr-6 text-right">
-                        <div className="inline-flex items-center gap-2">
-                          <PillButton
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => retryRejected(row.id)}
-                          >
-                            <RotateCcw className="size-3" /> Retry
-                          </PillButton>
-                          <button
-                            type="button"
-                            onClick={() => discardRejected(row.id)}
-                            className="px-2 py-1 text-xs font-medium text-muted-foreground hover:text-danger-text"
-                          >
-                            Discard
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Panel>
-
-      {/* Add Rule Modal */}
-      <Modal
-        open={ruleModalOpen}
-        onClose={() => setRuleModalOpen(false)}
-        title={`Add validation rule · ${currentMod.name}`}
-        subtitle="New rules apply immediately to future pipeline runs and retries."
-      >
-        <form id="add-rule-form" onSubmit={handleCreateRule} className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-foreground-2">Target field</span>
-              <select
-                value={effectiveField}
-                onChange={(e) => setNewField(e.target.value)}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
-              >
-                {currentMod.schema.map((f) => (
-                  <option key={f.key} value={f.key}>
-                    {f.label} ({f.key})
-                  </option>
+              <ul className="divide-y rounded-md border">
+                {rules.map((rule, idx) => (
+                  <li
+                    key={`${rule.field_name}-${rule.rule_type}-${idx}`}
+                    className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 font-medium">
+                        <span>{rule.field_name}</span>
+                        <Badge variant="secondary">{rule.rule_type}</Badge>
+                        {rule.rule_value && (
+                          <span className="truncate text-xs text-muted-foreground">
+                            = {rule.rule_value}
+                          </span>
+                        )}
+                      </div>
+                      {rule.error_message && (
+                        <p className="text-xs text-muted-foreground">
+                          {rule.error_message}
+                        </p>
+                      )}
+                    </div>
+                    {canManage && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleToggleRule(idx)}
+                        >
+                          {rule.is_active ? "Active" : "Paused"}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleRemoveRule(idx)}
+                          aria-label="Remove rule"
+                        >
+                          <Trash2 className="size-4 text-destructive" />
+                        </Button>
+                      </div>
+                    )}
+                  </li>
                 ))}
-              </select>
-            </label>
+              </ul>
+            )}
 
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-foreground-2">Rule type</span>
-              <select
-                value={newType}
-                onChange={(e) => setNewType(e.target.value as RuleType)}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+            {canManage && fields.length > 0 && (
+              <form
+                onSubmit={handleAddRule}
+                className="space-y-3 rounded-md border bg-muted/30 p-3"
               >
-                <option value="required">Required</option>
-                <option value="numeric">Numeric minimum</option>
-                <option value="duplicate">Unique / no duplicates</option>
-                <option value="format">Date or email format</option>
-              </select>
-            </label>
-          </div>
-
-          {newType === "numeric" && (
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-foreground-2">Minimum value</span>
-              <input
-                type="number"
-                value={newMin}
-                onChange={(e) => setNewMin(e.target.value)}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
-              />
-            </label>
-          )}
-
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-foreground-2">
-              Rule message (shown when a record fails)
-            </span>
-            <input
-              type="text"
-              required
-              placeholder="e.g. Quantity must be at least 1"
-              value={newLabel}
-              onChange={(e) => setNewLabel(e.target.value)}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
-            />
-          </label>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <PillButton
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setRuleModalOpen(false)}
-            >
-              Cancel
-            </PillButton>
-            <PillButton type="submit" size="sm">
-              Save rule
-            </PillButton>
-          </div>
-        </form>
-      </Modal>
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Add rule
+                </p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <Select
+                    value={newField || fields[0].field_name}
+                    onChange={(e) => setNewField(e.target.value)}
+                  >
+                    {fields.map((f) => (
+                      <option key={f.field_name} value={f.field_name}>
+                        {f.field_name} ({f.field_type})
+                      </option>
+                    ))}
+                  </Select>
+                  <Select
+                    value={newType}
+                    onChange={(e) =>
+                      setNewType(e.target.value as PipelineRuleType)
+                    }
+                  >
+                    {RULE_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                {newType !== "required" && (
+                  <Input
+                    placeholder={
+                      newType === "in"
+                        ? "Comma-separated values (e.g. open,closed)"
+                        : "Threshold or regex pattern"
+                    }
+                    value={newValue}
+                    onChange={(e) => setNewValue(e.target.value)}
+                  />
+                )}
+                <Input
+                  placeholder="Optional custom error message"
+                  value={newMessage}
+                  onChange={(e) => setNewMessage(e.target.value)}
+                />
+                <Button type="submit" variant="outline" size="sm">
+                  <Plus className="mr-1.5 size-3.5" />
+                  Add rule to draft
+                </Button>
+              </form>
+            )}
+          </CardContent>
+        </Card>
+      </div>
     </div>
   )
 }
