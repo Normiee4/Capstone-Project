@@ -71,7 +71,7 @@ class ItemLinesHandlerTest extends TestCase
     public function test_it_rejects_missing_or_blank_product_names(): void
     {
         $handler = new ItemLines();
-        $reason = 'Each item must have a product name, quantity, and price above zero.';
+        $reason = 'Each item must have a valid product name, quantity, and unit price.';
         $items = [
             'missing' => ['quantity' => 2, 'unit_price' => 150.25],
             'blank' => ['product_name' => " \t\n ", 'quantity' => 2, 'unit_price' => 150.25],

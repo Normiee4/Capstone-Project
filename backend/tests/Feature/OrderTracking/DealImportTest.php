@@ -92,7 +92,7 @@ class DealImportTest extends TestCase
         $this->assertInstanceOf(ImportFailure::class, $failure);
         $this->assertSame('ItemLines', $failure->failed_check);
         $this->assertSame(
-            'Each item must have a product name, quantity, and price above zero.',
+            'Each item must have a valid product name, quantity, and unit price.',
             $failure->reason,
         );
     }
