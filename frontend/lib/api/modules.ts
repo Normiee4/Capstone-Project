@@ -1,4 +1,4 @@
-import { apiRequest } from "./client"
+import { apiRequest, type RequestOptions } from "./client"
 import type {
   ConnectionConfig,
   ConnectionStatus,
@@ -155,9 +155,14 @@ export const modulesApi = {
     return res.data
   },
 
-  listRecords(moduleId: number | string, page = 1) {
+  listRecords(
+    moduleId: number | string,
+    page = 1,
+    options?: RequestOptions
+  ) {
     return apiRequest<PaginatedResponse<ModuleRecord>>(
-      `/modules/${moduleId}/records?page=${page}`
+      `/modules/${moduleId}/records?page=${page}`,
+      options
     )
   },
 
