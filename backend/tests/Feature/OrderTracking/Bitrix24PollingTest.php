@@ -5,9 +5,13 @@ namespace Tests\Feature\OrderTracking;
 use App\Models\OrderTracking\Deal;
 use App\Models\OrderTracking\StageEvent;
 use App\Modules\OrderTracking\Services\Bitrix24PollingService;
+use App\Modules\OrderTracking\Services\DealSource;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use RuntimeException;
 use Tests\TestCase;
 
 class Bitrix24PollingTest extends TestCase
@@ -227,5 +231,82 @@ class Bitrix24PollingTest extends TestCase
         app(Bitrix24PollingService::class)->poll();
 
         $this->assertDatabaseHas('deals', ['bitrix_deal_id' => '551009']);
+    }
+
+    public function test_successful_poll_saves_the_time_before_the_first_history_request(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-14T11:23:45+08:00');
+
+        Http::fake([
+            '*/crm.stagehistory.list*' => Http::response([
+                'result' => ['items' => []],
+            ]),
+        ]);
+
+        app(Bitrix24PollingService::class)->poll();
+
+        $this->assertTrue(
+            CarbonImmutable::parse((string) Cache::get(self::LAST_SUCCESSFUL_KEY))
+                ->equalTo(CarbonImmutable::parse('2026-12-14T11:23:45+08:00')),
+        );
+
+        CarbonImmutable::setTestNow();
+    }
+
+    public function test_failed_deal_read_logs_only_deal_id_and_exception_class(): void
+    {
+        Log::spy();
+
+        Http::fake([
+            '*/crm.stagehistory.list*' => Http::response([
+                'result' => ['items' => [
+                    ['ID' => 900010, 'OWNER_ID' => 551010, 'CREATED_TIME' => '2026-12-14T10:00:00+08:00', 'STAGE_ID' => 'WON'],
+                ]],
+            ]),
+            '*/crm.deal.get*' => Http::response([
+                'error' => 'secret fake deal read failure',
+            ], 500),
+        ]);
+
+        app(Bitrix24PollingService::class)->poll();
+
+        Log::shouldHaveReceived('warning')->withArgs(function (string $message, array $context) {
+            return $message === 'Bitrix24 deal processing failed.'
+                && $context === [
+                    'deal_id' => '551010',
+                    'exception' => RuntimeException::class,
+                ];
+        });
+    }
+
+    public function test_failed_deal_import_logs_only_deal_id_and_exception_class(): void
+    {
+        Log::spy();
+
+        Http::fake([
+            '*/crm.stagehistory.list*' => Http::response([
+                'result' => ['items' => [
+                    ['ID' => 900011, 'OWNER_ID' => 551011, 'CREATED_TIME' => '2026-12-14T10:00:00+08:00', 'STAGE_ID' => 'WON'],
+                ]],
+            ]),
+        ]);
+
+        $this->app->instance(DealSource::class, new class implements DealSource
+        {
+            public function fetchByBitrixDealId(string $bitrixDealId): array
+            {
+                throw new RuntimeException('secret exception message with https://secret.example/rest/token');
+            }
+        });
+
+        app(Bitrix24PollingService::class)->poll();
+
+        Log::shouldHaveReceived('warning')->withArgs(function (string $message, array $context) {
+            return $message === 'Bitrix24 deal processing failed.'
+                && $context === [
+                    'deal_id' => '551011',
+                    'exception' => RuntimeException::class,
+                ];
+        });
     }
 }

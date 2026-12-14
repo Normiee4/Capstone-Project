@@ -157,6 +157,64 @@ class Bitrix24DealSourceTest extends TestCase
         Http::assertSentCount(2);
     }
 
+    public function test_webhook_trailing_slash_does_not_create_double_slash(): void
+    {
+        config()->set('services.bitrix24.webhook_url', self::FAKE_WEBHOOK.'/');
+
+        Http::fake([
+            '*/crm.deal.get*' => Http::response(['result' => [
+                'ID' => 'deal-slash',
+                'TITLE' => 'Deal With Slash',
+                'COMPANY_ID' => 'company-slash',
+                'CONTACT_ID' => null,
+            ]]),
+            '*/crm.deal.productrows.get*' => Http::response(['result' => [
+                ['PRODUCT_NAME' => 'Fake Item', 'QUANTITY' => 1, 'PRICE' => '100.00'],
+            ]]),
+        ]);
+
+        app(Bitrix24DealSource::class)->fetchByBitrixDealId('deal-slash');
+
+        foreach (Http::recorded() as [$request]) {
+            $this->assertStringNotContainsString('//crm.', parse_url($request->url(), PHP_URL_PATH) ?? '');
+            $this->assertStringStartsWith(rtrim(self::FAKE_WEBHOOK, '/').'/', $request->url());
+        }
+    }
+
+    public function test_deal_read_requests_use_lowercase_id_parameter(): void
+    {
+        Http::fake([
+            '*/crm.deal.get*' => Http::response(['result' => [
+                'ID' => 'deal-lower-id',
+                'TITLE' => 'Deal With Lowercase ID',
+                'COMPANY_ID' => 'company-lower-id',
+                'CONTACT_ID' => null,
+            ]]),
+            '*/crm.deal.productrows.get*' => Http::response(['result' => [
+                ['PRODUCT_NAME' => 'Fake Item', 'QUANTITY' => 1, 'PRICE' => '100.00'],
+            ]]),
+        ]);
+
+        app(Bitrix24DealSource::class)->fetchByBitrixDealId('deal-lower-id');
+
+        Http::assertSent(function ($request) {
+            if (!str_contains($request->url(), 'crm.deal.get')) {
+                return false;
+            }
+
+            return ($request->data()['id'] ?? null) === 'deal-lower-id'
+                && !array_key_exists('ID', $request->data());
+        });
+        Http::assertSent(function ($request) {
+            if (!str_contains($request->url(), 'crm.deal.productrows.get')) {
+                return false;
+            }
+
+            return ($request->data()['id'] ?? null) === 'deal-lower-id'
+                && !array_key_exists('ID', $request->data());
+        });
+    }
+
     public function test_ac126_accepts_zero_price_only_when_complete_deal_total_is_above_zero(): void
     {
         $payload = [

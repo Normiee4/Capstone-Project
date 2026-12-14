@@ -48,6 +48,7 @@ class Bitrix24PollingService
 
         $historyItems = [];
         $start = null;
+        $pollStartedAt = CarbonImmutable::now();
 
         do {
             $params = [
@@ -141,14 +142,18 @@ class Bitrix24PollingService
             try {
                 $payload = $this->dealSource->fetchByBitrixDealId($dealId);
                 $this->dealImportService->import($payload);
-            } catch (Throwable) {
+            } catch (Throwable $exception) {
                 $historySucceeded = false;
+                Log::warning('Bitrix24 deal processing failed.', [
+                    'deal_id' => $dealId,
+                    'exception' => $exception::class,
+                ]);
                 continue;
             }
         }
 
         if ($historySucceeded) {
-            Cache::put(self::LAST_SUCCESSFUL_KEY, CarbonImmutable::now()->toIso8601String());
+            Cache::put(self::LAST_SUCCESSFUL_KEY, $pollStartedAt->toIso8601String());
         }
     }
 }

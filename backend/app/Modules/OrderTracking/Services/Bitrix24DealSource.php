@@ -14,14 +14,15 @@ class Bitrix24DealSource implements DealSource
         if ($webhookUrl === '') {
             throw new RuntimeException('Bitrix24 is not configured.');
         }
+        $webhookUrl = rtrim($webhookUrl, '/');
 
-        $dealResponse = $this->get($webhookUrl.'/crm.deal.get', ['ID' => $bitrixDealId]);
+        $dealResponse = $this->get($webhookUrl.'/crm.deal.get', ['id' => $bitrixDealId]);
         $deal = $dealResponse->json('result');
         if (!is_array($deal)) {
             throw new RuntimeException('Bitrix24 deal read failed.');
         }
 
-        $rowsResponse = $this->get($webhookUrl.'/crm.deal.productrows.get', ['ID' => $bitrixDealId]);
+        $rowsResponse = $this->get($webhookUrl.'/crm.deal.productrows.get', ['id' => $bitrixDealId]);
         $rows = $rowsResponse->json('result');
         if (!is_array($rows)) {
             throw new RuntimeException('Bitrix24 product rows read failed.');
