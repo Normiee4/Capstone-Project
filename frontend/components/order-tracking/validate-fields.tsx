@@ -81,7 +81,9 @@ export function ValidateFields({
             autoFocus
             value={values.paymentModeId}
             disabled={disabled}
-            onChange={(event) => onChange({ paymentModeId: event.target.value })}
+            onChange={(event) =>
+              onChange({ paymentModeId: event.target.value })
+            }
             className={cn(SELECT_CLASS, pending && "animate-pulse")}
           >
             <option value="">
@@ -102,7 +104,9 @@ export function ValidateFields({
           <select
             value={values.paymentTermId}
             disabled={disabled}
-            onChange={(event) => onChange({ paymentTermId: event.target.value })}
+            onChange={(event) =>
+              onChange({ paymentTermId: event.target.value })
+            }
             className={cn(SELECT_CLASS, pending && "animate-pulse")}
           >
             <option value="">{pending ? "Loading…" : "None"}</option>
@@ -125,9 +129,7 @@ export function ValidateFields({
             onChange={(event) => onChange({ vatTypeId: event.target.value })}
             className={cn(SELECT_CLASS, pending && "animate-pulse")}
           >
-            <option value="">
-              {pending ? "Loading…" : "Select VAT type"}
-            </option>
+            <option value="">{pending ? "Loading…" : "Select VAT type"}</option>
             {vats.data?.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}
@@ -172,7 +174,10 @@ export function ValidateFields({
   )
 }
 
-export function toFailure(error: ApiError): { title: string; description: string } {
+export function toFailure(error: ApiError): {
+  title: string
+  description: string
+} {
   if (error.status === 422) {
     const payload =
       error.payload && typeof error.payload === "object"
@@ -192,7 +197,8 @@ export function toFailure(error: ApiError): { title: string; description: string
   if (error.status === 403) {
     return {
       title: "No permission",
-      description: "You don't have permission to act on Accounting for this deal.",
+      description:
+        "You don't have permission to act on Accounting for this deal.",
     }
   }
   return { title: "Validation failed", description: error.message }

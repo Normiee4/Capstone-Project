@@ -13,7 +13,10 @@ import type {
   ValidateResponse,
 } from "@/lib/order-tracking/types"
 
-export function useValidateForm(dealId: string, initial: AccountingReview | null) {
+export function useValidateForm(
+  dealId: string,
+  initial: AccountingReview | null
+) {
   const validate = useValidateDeal(dealId)
   // Shared with ValidateFields through the query cache — no extra requests.
   const modes = useLookup("payment-modes")

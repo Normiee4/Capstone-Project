@@ -97,8 +97,13 @@ export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {}
 ): Promise<T> {
-  const { body, headers: customHeaders, skipAuth, skipRefresh, ...rest } =
-    options
+  const {
+    body,
+    headers: customHeaders,
+    skipAuth,
+    skipRefresh,
+    ...rest
+  } = options
 
   const isFormData = typeof FormData !== "undefined" && body instanceof FormData
   const headers = new Headers(customHeaders)

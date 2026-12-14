@@ -43,7 +43,9 @@ export function useAccountingActions({
   const validateEnabled = openStatus && !stagePending
   const showApprove = canApprove && !approved
   const approveEnabled =
-    validated && (status === "in_progress" || status === "partial") && !stagePending
+    validated &&
+    (status === "in_progress" || status === "partial") &&
+    !stagePending
   const showReturn = canApprove
   const returnEnabled = status === "in_progress" && !stagePending
 

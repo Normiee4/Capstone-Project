@@ -1,11 +1,7 @@
 "use client"
 
 import { Package } from "lucide-react"
-import {
-  EmptyState,
-  Panel,
-  PanelHeader,
-} from "@/components/ui/workspace-ui"
+import { EmptyState, Panel, PanelHeader } from "@/components/ui/workspace-ui"
 import { fmtDec } from "@/lib/workspace/format"
 import type { DealItemLine } from "@/lib/order-tracking/types"
 
@@ -28,9 +24,9 @@ export function DealItemsTable({ items }: { items: DealItemLine[] }) {
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-border-soft bg-background/40 text-muted-foreground">
-                <th className="py-3 pl-6 pr-3 font-semibold">Product</th>
+                <th className="py-3 pr-3 pl-6 font-semibold">Product</th>
                 <th className="px-3 py-3 text-right font-semibold">Qty</th>
-                <th className="py-3 pl-3 pr-6 text-right font-semibold">
+                <th className="py-3 pr-6 pl-3 text-right font-semibold">
                   Unit price
                 </th>
               </tr>
@@ -38,13 +34,13 @@ export function DealItemsTable({ items }: { items: DealItemLine[] }) {
             <tbody className="divide-y divide-border-soft">
               {items.map((item) => (
                 <tr key={item.deal_item_id} className="hover:bg-background/40">
-                  <td className="py-3.5 pl-6 pr-3 font-medium text-foreground">
+                  <td className="py-3.5 pr-3 pl-6 font-medium text-foreground">
                     {item.product_name}
                   </td>
-                  <td className="px-3 py-3.5 text-right font-mono tabular-nums text-foreground-2">
+                  <td className="px-3 py-3.5 text-right font-mono text-foreground-2 tabular-nums">
                     {item.quantity}
                   </td>
-                  <td className="py-3.5 pl-3 pr-6 text-right font-mono tabular-nums text-foreground-2">
+                  <td className="py-3.5 pr-6 pl-3 text-right font-mono text-foreground-2 tabular-nums">
                     ₱{fmtDec(item.unit_price, 2)}
                   </td>
                 </tr>

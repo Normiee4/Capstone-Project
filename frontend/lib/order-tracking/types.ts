@@ -39,7 +39,12 @@ export interface DealListItem {
 
 export interface DealListResponse {
   data: DealListItem[]
-  links: { first: string | null; last: string | null; prev: string | null; next: string | null }
+  links: {
+    first: string | null
+    last: string | null
+    prev: string | null
+    next: string | null
+  }
   meta: {
     current_page: number
     from: number | null
