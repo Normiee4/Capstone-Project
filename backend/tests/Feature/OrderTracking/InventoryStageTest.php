@@ -199,6 +199,28 @@ class InventoryStageTest extends TestCase
         $this->assertEquals($before, $this->receivingSnapshot($deal, $po));
     }
 
+    public function test_ac103_receive_accepts_numeric_string_quantity(): void
+    {
+        $this->assertInventorySchemaExists();
+        $actor = $this->inventoryActor();
+        $deal = $this->deal('in_progress');
+        $item = $this->dealItem($deal, 2);
+        $po = $this->directPo($deal, 'generated', $item);
+        $poItemId = $po->items()->value('po_item_id');
+
+        $response = $this->actingAs($actor, 'sanctum')
+            ->postJson('/api/v1/order-tracking/receiving-reports', [
+                'po_number' => $po->po_number,
+                'items' => [['po_item_id' => $poItemId, 'quantity' => '2']],
+            ])
+            ->assertCreated();
+
+        $this->assertSame(2, $response->json('items.0.quantity_received'));
+        $this->assertSame(2, (int) DB::table('receiving_report_items')
+            ->where('po_item_id', $poItemId)
+            ->value('quantity_received'));
+    }
+
     public function test_ac103_quantity_check_rejects_invalid_and_duplicate_items(): void
     {
         $this->assertInventorySchemaExists();
@@ -251,6 +273,40 @@ class InventoryStageTest extends TestCase
 
         $this->assertSame('Quantity', $response->json('check_name'));
         $this->assertEquals($before, $this->receivingSnapshot($deal, $po));
+    }
+
+    public function test_receive_does_not_read_the_deal_before_row_locks(): void
+    {
+        $this->assertInventorySchemaExists();
+        $actor = $this->inventoryActor();
+        $deal = $this->deal('in_progress');
+        $item = $this->dealItem($deal, 2);
+        $po = $this->directPo($deal, 'generated', $item);
+        $poItemId = $po->items()->value('po_item_id');
+        $baseline = DB::transactionLevel();
+        $transactionQueries = [];
+
+        DB::listen(function ($query) use (&$transactionQueries, $baseline): void {
+            if (DB::transactionLevel() > $baseline) {
+                $transactionQueries[] = strtolower($query->sql);
+            }
+        });
+
+        $this->actingAs($actor, 'sanctum')
+            ->postJson('/api/v1/order-tracking/receiving-reports', [
+                'po_number' => $po->po_number,
+                'items' => [['po_item_id' => $poItemId, 'quantity' => 1]],
+            ])
+            ->assertCreated();
+
+        $this->assertNotEmpty($transactionQueries);
+        $firstQuery = $transactionQueries[0];
+        $this->assertStringContainsString('deal_stages', $firstQuery);
+        $this->assertSame(
+            0,
+            preg_match('/\b(?:from|join)\s+[`"\[]?deals\b/i', $firstQuery),
+            "The first transaction query must not read deals: {$firstQuery}",
+        );
     }
 
     public function test_ac104_item_must_belong_to_resolved_po(): void
