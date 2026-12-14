@@ -182,6 +182,7 @@ class DealController extends Controller
                 'review.returned',
                 'po.drafted',
                 'po.generated',
+                'rr.generated',
             ])
             ->orderBy('created_at')
             ->orderBy('event_id')
