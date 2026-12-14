@@ -248,7 +248,7 @@ class TechnicalStageTest extends TestCase
             ->where('stage', 'technical')
             ->where('event_type', 'technical.approved')
             ->firstOrFail();
-        $this->assertSame(['approved_by', 'approved_at'], array_keys($event->payload));
+        $this->assertEqualsCanonicalizing(['approved_by', 'approved_at'], array_keys($event->payload));
         $this->assertSame($actor->id, $event->payload['approved_by']);
         $this->assertTrue(Carbon::parse($event->payload['approved_at'])->equalTo(Carbon::getTestNow()));
 

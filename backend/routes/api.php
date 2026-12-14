@@ -9,6 +9,7 @@ use App\Http\Controllers\OrderTracking\ImportFailureController;
 use App\Http\Controllers\OrderTracking\LookupController;
 use App\Http\Controllers\OrderTracking\PurchaseOrderController;
 use App\Http\Controllers\OrderTracking\InventoryController;
+use App\Http\Controllers\OrderTracking\TechnicalController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
@@ -57,6 +58,12 @@ Route::prefix('v1')->group(function () {
                 ->middleware('can:tracking.act');
             Route::post('/receiving-reports', [InventoryController::class, 'receive'])
                 ->middleware('can:tracking.act');
+            Route::post('/deals/{deal}/inventory/route', [TechnicalController::class, 'route'])
+                ->middleware('can:tracking.act');
+            Route::post('/deals/{deal}/technical/approve', [TechnicalController::class, 'approve'])
+                ->middleware('can:tracking.stage.approve');
+            Route::get('/deals/{deal}/technical', [TechnicalController::class, 'show'])
+                ->middleware('can:tracking.view,deal');
         });
 
         Route::get('/users', [UserController::class, 'index'])->middleware('can:users.view');
