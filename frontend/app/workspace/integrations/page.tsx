@@ -160,7 +160,7 @@ export default function IntegrationHubPage() {
   }, [systems, filter, search])
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="relative min-w-56 sm:w-64">
@@ -316,7 +316,7 @@ export default function IntegrationHubPage() {
                 </CardHeader>
 
                 <CardContent className="space-y-4">
-                  <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-border-soft pt-3 text-xs">
+                  <dl className="grid grid-cols-1 gap-x-4 gap-y-2.5 border-t border-border-soft pt-3 text-xs sm:grid-cols-2">
                     <div className="col-span-2">
                       <dt className="text-muted-foreground">Endpoint</dt>
                       <dd className="mt-0.5 truncate font-mono text-foreground">

@@ -2,7 +2,11 @@
 
 import Link from "next/link"
 import { Inbox } from "lucide-react"
-import { EmptyState, PillButton, StatusChip } from "@/components/ui/workspace-ui"
+import {
+  EmptyState,
+  PillButton,
+  StatusChip,
+} from "@/components/ui/workspace-ui"
 import {
   DEAL_STATUS_META,
   STAGE_ABBR,
@@ -57,8 +61,7 @@ function StageCells({ deal }: { deal: DealListItem }) {
       <td className="px-3 py-3.5">
         <div className="flex flex-wrap gap-1.5">
           {STAGE_ORDER.map((key) => {
-            const status =
-              stageOf(deal.stages, key)?.status ?? "not_started"
+            const status = stageOf(deal.stages, key)?.status ?? "not_started"
             const meta = STAGE_STATUS_META[status]
             return (
               <StatusChip
@@ -109,49 +112,50 @@ export function DealsTable({
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-border-soft bg-background/40 text-muted-foreground">
-                <th className="py-3 pl-6 pr-3 font-semibold">Deal</th>
+                <th className="py-3 pr-3 pl-6 font-semibold">Deal</th>
                 <th className="px-3 py-3 font-semibold">Current stage</th>
                 <th className="px-3 py-3 font-semibold">
                   Stages
-                  <span className="sr-only"> (Lead CRM through Collection)</span>
+                  <span className="sr-only">
+                    {" "}
+                    (Lead CRM through Collection)
+                  </span>
                 </th>
                 <th className="px-3 py-3 font-semibold">Status</th>
-                <th className="py-3 pl-3 pr-6 font-semibold">Imported</th>
+                <th className="py-3 pr-6 pl-3 font-semibold">Imported</th>
               </tr>
             </thead>
             <tbody
               aria-busy={isLoading || undefined}
               className="divide-y divide-border-soft"
             >
-              {isLoading ? (
-                Array.from({ length: 6 }).map((_, index) => (
-                  <SkeletonRow key={index} />
-                ))
-              ) : (
-                rows?.map((deal) => (
-                  <tr key={deal.id} className="hover:bg-background/40">
-                    <td className="py-3.5 pl-6 pr-3 font-mono font-semibold text-foreground">
-                      <Link
-                        href={`/order-tracking/${deal.id}`}
-                        className="hover:text-signal"
-                      >
-                        {deal.deal_number}
-                      </Link>
-                    </td>
-                    <StageCells deal={deal} />
-                    <td className="px-3 py-3.5">
-                      <StatusChip
-                        dot
-                        label={DEAL_STATUS_META[deal.status].label}
-                        tone={DEAL_STATUS_META[deal.status].tone}
-                      />
-                    </td>
-                    <td className="py-3.5 pl-3 pr-6 text-foreground-2">
-                      {dateFull(deal.imported_at ?? undefined)}
-                    </td>
-                  </tr>
-                ))
-              )}
+              {isLoading
+                ? Array.from({ length: 6 }).map((_, index) => (
+                    <SkeletonRow key={index} />
+                  ))
+                : rows?.map((deal) => (
+                    <tr key={deal.id} className="hover:bg-background/40">
+                      <td className="py-3.5 pr-3 pl-6 font-mono font-semibold text-foreground">
+                        <Link
+                          href={`/order-tracking/${deal.id}`}
+                          className="hover:text-signal"
+                        >
+                          {deal.deal_number}
+                        </Link>
+                      </td>
+                      <StageCells deal={deal} />
+                      <td className="px-3 py-3.5">
+                        <StatusChip
+                          dot
+                          label={DEAL_STATUS_META[deal.status].label}
+                          tone={DEAL_STATUS_META[deal.status].tone}
+                        />
+                      </td>
+                      <td className="py-3.5 pr-6 pl-3 text-foreground-2">
+                        {dateFull(deal.imported_at ?? undefined)}
+                      </td>
+                    </tr>
+                  ))}
             </tbody>
           </table>
         </div>

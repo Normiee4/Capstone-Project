@@ -13,6 +13,10 @@ import { modulesApi } from "@/lib/api/modules"
 import { useAuth } from "@/lib/auth"
 import type { ModuleItem, ModuleStatus, ModuleType } from "@/lib/types"
 
+function notifyModulesChanged() {
+  window.dispatchEvent(new Event("modules:changed"))
+}
+
 export default function ModuleRegistryPage() {
   const { hasAction } = useAuth()
   const canManage = hasAction("modules.manage")
@@ -90,6 +94,7 @@ export default function ModuleRegistryPage() {
       setModules((prev) =>
         prev.map((item) => (item.module_id === mod.module_id ? updated : item))
       )
+      notifyModulesChanged()
     } catch (err) {
       setError(
         err instanceof ApiError
@@ -107,6 +112,7 @@ export default function ModuleRegistryPage() {
         prev.filter((item) => item.module_id !== mod.module_id)
       )
       setTotal((prev) => Math.max(0, prev - 1))
+      notifyModulesChanged()
     } catch (err) {
       setError(
         err instanceof ApiError ? err.message : "Unable to delete module."
@@ -129,7 +135,7 @@ export default function ModuleRegistryPage() {
   }, [modules, search, typeFilter])
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="relative min-w-56 sm:w-64">
@@ -347,6 +353,7 @@ export default function ModuleRegistryPage() {
         onCreated={(created) => {
           setModules((prev) => [created, ...prev])
           setTotal((prev) => prev + 1)
+          notifyModulesChanged()
         }}
       />
     </div>

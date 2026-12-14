@@ -54,12 +54,14 @@ export const STAGE_STATUS_META: Record<
   not_started: { tone: "neutral", label: "Pending" },
 }
 
-export const DEAL_STATUS_META: Record<DealStatus, { tone: Tone; label: string }> =
-  {
-    active: { tone: "signal", label: "Active" },
-    completed: { tone: "ok", label: "Completed" },
-    cancelled: { tone: "danger", label: "Cancelled" },
-  }
+export const DEAL_STATUS_META: Record<
+  DealStatus,
+  { tone: Tone; label: string }
+> = {
+  active: { tone: "signal", label: "Active" },
+  completed: { tone: "ok", label: "Completed" },
+  cancelled: { tone: "danger", label: "Cancelled" },
+}
 
 export const EVENT_LABELS: Record<TimelineEventType, string> = {
   "deal.imported": "Deal imported",
@@ -119,7 +121,8 @@ export function currentBanner(current: ReturnType<typeof currentStage>): {
     return {
       tone: "warn",
       title: "Returned",
-      description: "Awaiting re-validation — see Order activity for the reason.",
+      description:
+        "Awaiting re-validation — see Order activity for the reason.",
     }
   }
   if (current.status === "in_progress" || current.status === "partial") {

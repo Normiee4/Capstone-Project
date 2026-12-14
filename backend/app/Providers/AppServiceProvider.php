@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\User;
+use App\Modules\OrderTracking\Services\Bitrix24DealSource;
 use App\Modules\OrderTracking\Services\DealSource;
 use App\Modules\OrderTracking\Services\DisconnectedDealSource;
 use App\Support\Action;
@@ -20,7 +21,13 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        $this->app->bind(DealSource::class, DisconnectedDealSource::class);
+        $this->app->bind(DealSource::class, function ($app): DealSource {
+            $webhookUrl = trim((string) config('services.bitrix24.webhook_url'));
+
+            return $webhookUrl !== ''
+                ? $app->make(Bitrix24DealSource::class)
+                : $app->make(DisconnectedDealSource::class);
+        });
     }
 
     /**

@@ -27,6 +27,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { ModuleDashboard } from "@/components/modules/module-dashboard"
 import { ApiError } from "@/lib/api/client"
 import { modulesApi } from "@/lib/api/modules"
 import { useAuth } from "@/lib/auth"
@@ -42,7 +43,7 @@ import type {
   PipelineValidationResult,
 } from "@/lib/types"
 
-type TabKey = "schema" | "pipeline" | "records"
+type TabKey = "dashboard" | "schema" | "pipeline" | "records"
 
 export default function ModuleDetailPage() {
   const params = useParams<{ id: string }>()
@@ -55,7 +56,7 @@ export default function ModuleDetailPage() {
   const canCreateRecords = hasAction("records.create")
   const canArchiveRecords = hasAction("records.archive")
 
-  const [tab, setTab] = React.useState<TabKey>("schema")
+  const [tab, setTab] = React.useState<TabKey>("dashboard")
   const [mod, setMod] = React.useState<ModuleItem | null>(null)
   const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
@@ -374,9 +375,9 @@ export default function ModuleDetailPage() {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-2xl font-semibold tracking-tight">
+              <h2 className="text-xl font-semibold tracking-tight">
                 {mod.name}
-              </h1>
+              </h2>
               <Badge variant="outline">{mod.type}</Badge>
               <Badge
                 variant={mod.status === "active" ? "success" : "secondary"}
@@ -428,6 +429,7 @@ export default function ModuleDetailPage() {
       <div className="flex border-b border-border-soft">
         {(
           [
+            { key: "dashboard", label: "Dashboard" },
             { key: "schema", label: "Schema and details" },
             { key: "pipeline", label: "Pipeline rules" },
             { key: "records", label: "Records and import" },
@@ -447,6 +449,14 @@ export default function ModuleDetailPage() {
           </button>
         ))}
       </div>
+
+      {tab === "dashboard" ? (
+        <ModuleDashboard
+          module={mod}
+          canViewRecords={canViewRecords}
+          onViewRecords={() => setTab("records")}
+        />
+      ) : null}
 
       {tab === "schema" ? (
         <form onSubmit={handleSaveSchema} className="space-y-6">

@@ -1,4 +1,4 @@
-import { apiRequest } from "./client"
+import { apiRequest, type RequestOptions } from "./client"
 import type {
   ConnectionConfig,
   ConnectionStatus,
@@ -60,10 +60,13 @@ export const modulesApi = {
   },
 
   async create(payload: CreateModulePayload) {
-    const res = await apiRequest<{ data: ModuleItem } | ModuleItem>("/modules", {
-      method: "POST",
-      body: payload,
-    })
+    const res = await apiRequest<{ data: ModuleItem } | ModuleItem>(
+      "/modules",
+      {
+        method: "POST",
+        body: payload,
+      }
+    )
     return "data" in res ? res.data : res
   },
 
@@ -155,9 +158,14 @@ export const modulesApi = {
     return res.data
   },
 
-  listRecords(moduleId: number | string, page = 1) {
+  listRecords(
+    moduleId: number | string,
+    page = 1,
+    options?: RequestOptions
+  ) {
     return apiRequest<PaginatedResponse<ModuleRecord>>(
-      `/modules/${moduleId}/records?page=${page}`
+      `/modules/${moduleId}/records?page=${page}`,
+      options
     )
   },
 
