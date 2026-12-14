@@ -9,6 +9,7 @@ use App\Http\Controllers\OrderTracking\ImportFailureController;
 use App\Http\Controllers\OrderTracking\LookupController;
 use App\Http\Controllers\OrderTracking\PurchaseOrderController;
 use App\Http\Controllers\OrderTracking\InventoryController;
+use App\Http\Controllers\OrderTracking\InvoiceController;
 use App\Http\Controllers\OrderTracking\TechnicalController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\UserController;
@@ -64,6 +65,8 @@ Route::prefix('v1')->group(function () {
                 ->middleware('can:tracking.stage.approve');
             Route::get('/deals/{deal}/technical', [TechnicalController::class, 'show'])
                 ->middleware('can:tracking.view,deal');
+            Route::post('/deals/{deal}/invoice/preview', [InvoiceController::class, 'preview']);
+            Route::post('/deals/{deal}/invoice/issue', [InvoiceController::class, 'issue']);
         });
 
         Route::get('/users', [UserController::class, 'index'])->middleware('can:users.view');

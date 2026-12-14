@@ -1,0 +1,60 @@
+<?php
+
+namespace App\Models\OrderTracking;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class SalesInvoice extends Model
+{
+    protected $primaryKey = 'invoice_id';
+    protected $keyType = 'int';
+    public $incrementing = true;
+
+    protected $fillable = [
+        'invoice_id',
+        'invoice_number',
+        'deal_id',
+        'si_date',
+        'vat_type_id',
+        'withholding_2307_rate_id',
+        'gross',
+        'vat_amount',
+        'net',
+        'withholding_amount',
+        'total',
+        'gross_profit',
+        'status',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'deal_id' => 'integer',
+            'si_date' => 'date:Y-m-d',
+            'vat_type_id' => 'integer',
+            'withholding_2307_rate_id' => 'integer',
+            'gross' => 'decimal:2',
+            'vat_amount' => 'decimal:2',
+            'net' => 'decimal:2',
+            'withholding_amount' => 'decimal:2',
+            'total' => 'decimal:2',
+            'gross_profit' => 'decimal:2',
+        ];
+    }
+
+    public function deal(): BelongsTo
+    {
+        return $this->belongsTo(Deal::class, 'deal_id', 'deal_id');
+    }
+
+    public function vatType(): BelongsTo
+    {
+        return $this->belongsTo(VatType::class, 'vat_type_id', 'id');
+    }
+
+    public function withholdingRate(): BelongsTo
+    {
+        return $this->belongsTo(WithholdingRate::class, 'withholding_2307_rate_id', 'id');
+    }
+}
