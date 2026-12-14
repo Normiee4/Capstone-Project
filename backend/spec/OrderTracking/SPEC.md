@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v1.13` (modified: specified the first Inventory slice and receiving migrations; see Revision History)
+- **Version:** `v1.15` (modified: specified the deal purchase-order list read endpoint; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -13,6 +13,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v1.15 | **Modified (2026-12-14).** Specified `GET /deals/{deal}/purchase-orders`, including all-status PO listing, ascending `po_id` order, the existing PO preview response shape, deal-view authorization, empty-list behavior, read-only guarantees, and acceptance criteria. No migration or existing endpoint/response-shape changes are included. | 3A, 5, 7, 8 |
 | v1.13 | **Modified (2026-12-13).** Specified the first Inventory slice: PO lookup, receiving-report creation, ordered CoR checks, serial and receipt behavior, PO/stage completion rules, MySQL/SQLite migrations, and acceptance criteria. RR preview, Inventory reservation figures, restock receiving, PO cancellation, role-specific serial entry, technician verification, and the Technical route decision remain deferred. | 3, 3A, 5, 7, 8, 9 |
 | v1.12 | **Modified (2026-12-13).** Specified MySQL-compatible `POST /deals` limits for deal identifiers and item values, including Laravel default `422` validation and no database writes for rejected payloads. | 3, 5, 8 |
 | v1.11 | **Modified (2026-12-12).** Reconciled iFixz company answers: managers may cancel deals at any stage with reservation/PO cancellation rules; JO cards follow the deal process; card types and problem-card handling are defined; Don Don validates and approves with staff-edit approval rules; payment modes, terms, payment completeness and overdue Collection behavior are specified; restocking, serial handling, DR/warranty delivery documents, delivery dates and 2307 tracking are specified. Withholding/rounding rules remain open. The earlier same-user/v1 approval assumption and the JO scope uncertainty are corrected. Team assumptions, pending iFixz confirmation: Don Don's validation and approval are performed and recorded in the system with user and time; staff edits can happen in every stage and the Don Don edit-adjustment approval rule applies to every stage. | 1, 2, 3, 3A, 4, 5, 7, 8, 9 |
@@ -452,6 +453,14 @@ An Accounting approver may return an `in_progress` Accounting stage to be correc
 - `po.drafted` and `po.generated` are `stage_events` timeline entries.
 - The add-item endpoint, re-PO endpoint, item-edit `PoLocked` behavior, manager-approved restock endpoint and PO lookup endpoint remain deferred and are not implemented by this historical slice.
 
+**v1.15 Purchasing read slice**
+- `GET /deals/{deal}/purchase-orders` lists every purchase order belonging to the resolved deal, regardless of PO status.
+- The result is ordered by `po_id` ascending and uses the existing PO preview shape: `po_id`, `po_number`, `deal_id`, `deal_number`, `source_type`, `supplier_name`, `payment_term_id`, `status`, `items[]`, and `total`.
+- PO items use exactly `po_item_id`, `deal_item_id`, `product_name`, `quantity`, `unit_cost`, and `line_total`. Money values use two-decimal strings.
+- A deal with no purchase orders returns `{"data": []}`.
+- The endpoint requires `tracking.view` against the resolved deal. It returns `401` when unauthenticated, `403` when unauthorized, and `404` when the deal does not exist.
+- The endpoint is read-only. It makes no stage/status change, writes no `stage_events`, and dispatches no Laravel events.
+
 **CoR (stops at first failure)**
 1. `DealApproved` - validated and approved in Accounting.
 2. `HasItems` - at least one PO item.
@@ -662,6 +671,7 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `GET` | `/deals` | `can:tracking.view` | Query: `stage`, `status`, `q` (deal number), `page` | `200` paginated deals with per-stage status, scoped by role |
 | `GET` | `/deals/{deal}` | `can:tracking.view,deal` | | `200` deal, items, `deal_stages`, derived overall status |
 | `GET` | `/deals/{deal}/timeline` | `can:tracking.view,deal` | | `200` `stage_events` in order (history) |
+| `GET` | `/deals/{deal}/purchase-orders` | `can:tracking.view,deal` | | `200` `{"data":[...]}`; every PO for the deal in every status, ordered by `po_id` ascending; each entry uses exactly the existing PO preview shape; `{"data":[]}` for a deal with no POs; `401` unauthenticated, `403` unauthorized, `404` unknown deal |
 | `POST` | `/deals/{deal}/cancel` | `can:tracking.stage.approve,dealStage` + manager role | No body or required reason | `200` deal cancelled; release reserved stock not yet invoiced and cancel the PO if stock has not been received; `403` for non-managers |
 | `POST` | `/deals/{deal}/accounting/validate` | `can:tracking.act` + stage guard; `returned` is explicitly allowed | Accounting selections listed in Stage 2; no alias keys | `200` validated review and non-persisted warnings; `422` blocking check failure; `409` if already approved |
 | `POST` | `/deals/{deal}/accounting/approve` | `can:tracking.stage.approve` + stage guard | No body | `200` approved review and stage statuses; `422` if never validated or if not revalidated after return; `409` if already approved |
@@ -771,6 +781,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 - **Receiving failure rule:** every check failure for a known PO, including `PoExists` for draft, `PoOpen` for superseded/cancelled, `ItemOnPo`, `Quantity`, `SerialUnique`, and later chain failures, writes `check.failed` against the resolved deal's Inventory stage in the same transaction and creates no RR, RR item, or serial. It changes no PO or stage status. An unknown PO writes no history.
 - **Receiving persistence rule:** success writes RR, RR items, and serial rows; sets RR `complete` or `partial`; sets PO `received` or `partially_received`; and updates Inventory `done` or `partial` in one transaction. Inventory `done` sets `completed_at`, writes `rr.generated`, and dispatches `TrackingActionCompleted` plus `DealStageCompleted` after commit. Partial leaves `completed_at` null and dispatches `TrackingActionCompleted` after commit for `rr.generated`. `check.failed` dispatches `TrackingActionCompleted` after commit. Technical and Invoicing remain unchanged.
 - **Purchasing preview/generate rule:** preview requires `tracking.view` against the deal. Generate requires `tracking.act` against the deal and requires a `draft` PO; a generated PO fails `422 PoLocked` without changes. Generate requires Purchasing `in_progress` or `partial`, re-runs `DuplicatePo`, and then performs the PO/stage/history updates in one transaction with a row lock on the Purchasing stage. It sets Purchasing `done` only when every deal item is covered by a generated PO, otherwise `partial`; if Purchasing becomes `done`, Inventory becomes `in_progress`. `po.generated` is written in the same transaction and appears in the timeline. Dispatch `TrackingActionCompleted` after commit, and dispatch `DealStageCompleted` after commit when Purchasing becomes `done`.
+- **Deal purchase-order list rule:** `GET /deals/{deal}/purchase-orders` is a read-only deal-wide read. It requires `tracking.view` against the resolved deal, returns `401` for an unauthenticated request, `403` for a deal-view authorization failure, and `404` for an unknown deal. It includes draft, generated, partially received, received, superseded, cancelled, and every other existing PO status without filtering. It orders POs by `po_id` ascending and returns `{"data": []}` when the deal has no POs. Each entry is exactly the existing PO preview shape, with two-decimal strings for `unit_cost`, `line_total`, and `total`. The endpoint does not change stages or PO status, write `stage_events`, or dispatch Laravel events.
 - **Purchasing response and money rule:** create and preview return `po_id`, `po_number`, `deal_id`, `deal_number`, `source_type`, `supplier_name`, `payment_term_id`, `status`, `items[]`, and `total`. PO items contain `po_item_id`, `deal_item_id`, `product_name`, `quantity`, `unit_cost`, and `line_total`. Generate returns the preview shape plus `stages: { "purchasing", "inventory" }`. Unit cost, line totals and total are two-decimal strings.
 - **Accounting return rule:** the Accounting stage must be `in_progress` for return. Return has no CoR chain and no stage guard `403` for a non-`in_progress` status: an authorized request returns `409` instead. Missing or invalid `reason` returns `422`. The stage update, existing-review update or unchanged no-review state, and append-only `review.returned` event commit as one transaction. Dispatch `TrackingActionCompleted` only after commit. Purchasing is unchanged.
 - **Returned-stage validate/approve rule:** validate is allowed on a `returned` stage and does not use a successful-return state as approval. A successful validate transaction sets the stage to `in_progress`, persists or overwrites the review, sets validation fields, and clears `return_reason`; a blocking failure leaves it `returned` and makes no review change. Approve on `returned` before successful re-validation returns `422`, not `403`. This exception is explicit and does not resolve the general validate/approve stage-status guard deferred by Open Item 39.
@@ -937,6 +948,11 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-116 | Known PO receiving lacks Inventory-stage `tracking.act` or the stage guard fails | Receiving is called | `403`; no check.failed history or receiving/PO/stage changes are written |
 | AC-117 | PO status enum migration runs on MySQL or SQLite | Migration and rollback are tested | Existing statuses plus `partially_received`, `received`, and `cancelled` work on both engines without data loss |
 | AC-118 | Restock receiving or PO cancellation is requested in this slice | The request is considered | Restock receiving remains deferred; PO cancellation uses the existing v1.11 cancellation contract and is not implemented as receiving behavior |
+| AC-134 | A deal has POs in mixed statuses, including draft | `GET /deals/{deal}/purchase-orders` is called by a user with deal-view authorization | `200 {"data":[...]}` includes every PO status, including draft, and orders entries by ascending `po_id` |
+| AC-135 | A deal has no POs | The deal purchase-order list endpoint is called | `200 {"data":[]}` |
+| AC-136 | PO previews are collected for the deal list | A list response is built | Every entry exactly matches the existing PO preview shape: `po_id`, `po_number`, `deal_id`, `deal_number`, `source_type`, `supplier_name`, `payment_term_id`, `status`, `items[]`, and `total`; items contain exactly `po_item_id`, `deal_item_id`, `product_name`, `quantity`, `unit_cost`, and `line_total`; `unit_cost`, `line_total`, and `total` are two-decimal strings |
+| AC-137 | The deal purchase-order list endpoint is requested | Authentication or deal-view authorization is checked | Unauthenticated requests return `401`; authenticated requests without `tracking.view` against the deal return `403`; an unknown deal route resolves to `404` |
+| AC-138 | The deal purchase-order list endpoint is requested successfully | The read completes | No PO or deal stage/status changes, no `stage_events` row is written, and no Laravel event is dispatched |
 
 Manual import and read-contract verification for this slice:
 - [ ] Synthetic JSON deals import through `POST /deals` and business-invalid values create `import_failures` with `422` responses.
