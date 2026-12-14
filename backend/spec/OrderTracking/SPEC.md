@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v1.15` (modified: specified the deal purchase-order list read endpoint; see Revision History)
+- **Version:** `v1.17` (modified: specified the minimal Technical stage slice; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -13,6 +13,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v1.17 | **Modified (2026-12-14).** Specified the minimal Technical slice: `POST /deals/{deal}/inventory/route`, `GET /deals/{deal}/technical`, `POST /deals/{deal}/technical/approve`, the `not_required` stage status with its migration, activation of Invoicing, and acceptance criteria. Route decision, skipped status and approval ending are team assumptions pending iFixz confirmation (Open Item 26). | 3, 3A, 4, 5, 8, 9 |
 | v1.15 | **Modified (2026-12-14).** Specified `GET /deals/{deal}/purchase-orders`, including all-status PO listing, ascending `po_id` order, the existing PO preview response shape, deal-view authorization, empty-list behavior, read-only guarantees, and acceptance criteria. No migration or existing endpoint/response-shape changes are included. | 3A, 5, 7, 8 |
 | v1.14 | **Modified (2026-12-14).** Specified the read-only Bitrix24 inbound import slice: poll every 5 minutes, stage-history discovery, overlap and import cutoff, deal/item mapping, duplicate suppression, zero-price bundled items, fake-HTTP tests, and the polling/open-item decisions. No outbound write-back is added in this slice. | 1, 3, 3A, 6, 7, 8, 9 |
 | v1.13 | **Modified (2026-12-13).** Specified the first Inventory slice: PO lookup, receiving-report creation, ordered CoR checks, serial and receipt behavior, PO/stage completion rules, MySQL/SQLite migrations, and acceptance criteria. RR preview, Inventory reservation figures, restock receiving, PO cancellation, role-specific serial entry, technician verification, and the Technical route decision remain deferred. | 3, 3A, 5, 7, 8, 9 |
@@ -51,7 +52,7 @@
 
 - **Per-stage CoR runs in the application layer (Laravel)** when a user submits a stage form. It is **not** part of the ETL. The ETL (`etl/SPEC.md`) stays for bulk file imports and migrations, and "Laravel remains the source of truth".
 - **Unit tracked:** `deal_number` identifies a deal and everything attached to it (PO, RR, DR, SI, payments). Inventory records received-item serials in `item_serials`. Whether that table can represent a newly assembled unit's serial is open (Section 9).
-- **Per-stage status:** every stage keeps its own status. The deal's overall status is **derived** from the stage statuses (not a single "current stage"). Technical is optional; the unconfirmed proposed way to represent a skipped stage is `not_required` (Section 9).
+- **Per-stage status:** every stage keeps its own status. The deal's overall status is **derived** from the stage statuses (not a single "current stage"). Technical is optional; a skipped stage is `not_required` (team assumption, Section 9).
 - **Append-only history:** history rows are never edited or deleted. A correction is a new event. Stage history, including `check.failed`, is written synchronously in the same database transaction as the action.
 - **Zentra wins on totals.** Zentra computes totals automatically. If a figure in Bitrix24 differs, Zentra's value is the correct one.
 - **Behavior and data rules are technology-neutral;** section 6 notes how they map onto Laravel.
@@ -131,7 +132,7 @@ One row per deal and stage. This is the per-stage status.
 | `deal_stage_id` | `bigint` | PK | |
 | `deal_id` | `foreignId` | FK -> `deals.deal_id`, cascade | |
 | `stage` | `enum('lead_crm','accounting','purchasing','inventory','technical','invoice','delivery','collection')` | unique with `deal_id` | `invoice` is the internal key displayed as "Invoicing" |
-| `status` | `enum('not_started','in_progress','partial','done','returned','not_required')` | default `'not_started'` | `partial` = some items/amounts processed; `not_required` is an unconfirmed proposed status for a skipped Technical stage and, if adopted, bypasses it in stage progression |
+| `status` | `enum('not_started','in_progress','partial','done','returned','not_required')` | default `'not_started'` | `partial` = some items/amounts processed; `not_required` marks a skipped Technical stage and bypasses it in stage progression (team assumption, Open Item 26) |
 | `started_at`, `completed_at` | `timestamp` | nullable | |
 
 Technical duration is derived from the Technical `deal_stages.started_at` and `completed_at` timestamps (`completed_at - started_at`), where `started_at` is set when the stage becomes `in_progress` and `completed_at` when it becomes `done`. No duration column is added.
@@ -144,7 +145,7 @@ On successful import, `lead_crm` is `done`, `accounting` is `in_progress`, and e
 | `event_id` | `bigint` | PK | No updates or deletes; each action's history, including `check.failed`, is written synchronously in the same database transaction as that action |
 | `deal_id` | `foreignId` | nullable FK -> `deals.deal_id` | `null` is valid only for a failed Lead CRM import (`stage = lead_crm`, `event_type = check.failed`) before a deal exists |
 | `stage` | `string(30)` | | |
-| `event_type` | `string(60)` | | e.g. `deal.imported`, `check.failed`, `review.validated`, `review.approved`, `review.returned`, `po.drafted`, `po.generated`, `rr.generated`, `technical.completed`, `technical.approved`, `invoice.issued`, `delivery.confirmed`, `payment.recorded`, `bitrix.write_back` (request recorded with the action), `bitrix.inbound_change` |
+| `event_type` | `string(60)` | | e.g. `deal.imported`, `check.failed`, `review.validated`, `review.approved`, `review.returned`, `po.drafted`, `po.generated`, `rr.generated`, `technical.routed`, `technical.completed`, `technical.approved`, `invoice.issued`, `delivery.confirmed`, `payment.recorded`, `bitrix.write_back` (request recorded with the action), `bitrix.inbound_change` |
 | `actor_user_id` | `foreignId` | nullable | `null` for system events |
 | `payload` | `json` | nullable | Before/after values, failed check name, reason |
 | `created_at` | `timestamp` | | |
@@ -538,7 +539,7 @@ An unknown PO number uses route-level `tracking.act` and returns `422 PoExists` 
 - OT-TE-03: Users can view item information and the completed product with its serial. Ace or the Inventory Assistant enters the serial; the technician verifies the item, serial number and specifications.
 - OT-TE-04: Users verify that sales PO information from Bitrix24 matches the purchasing PO created in Zentra. Bitrix24 has sales PO information but no sales PO document. The fields compared and whether a mismatch blocks are unconfirmed; do not implement `SalesPoMatch` until confirmed.
 - OT-TE-05: Monitor how long a deal stays in Technical, derived from the Technical `deal_stages.started_at` and `completed_at` values (`completed_at - started_at`), from when the stage becomes `in_progress` until it becomes `done`. No duration field is added; the target duration remains open.
-- OT-TE-06: The proposed, unconfirmed defaults are that a permitted user decides at Inventory completion whether Technical is required, a skipped Technical stage has status `not_required`, and Technical ends with an approval like other stages (Section 9).
+- OT-TE-06: Team assumption pending iFixz confirmation (Open Item 26): a permitted user decides after Inventory is `done` whether Technical is required, a skipped Technical stage has status `not_required`, and Technical ends with an approval like other stages.
 
 **CoR (stops at first failure)**
 1. `SalesPoMatch` - proposed check only; do not implement until the compared fields and whether a mismatch blocks are confirmed.
@@ -549,7 +550,39 @@ These check names and exact blocking behavior are provisional until the open com
 
 **Representation:** Use the existing Technical `deal_stages` row for status and start/completion timestamps, proposed `deal_technician_assignments` rows for per-deal technician allocation, `stage_assignments` with `stage = 'technical'` for stage access, and deal items for item information. The completed-unit serial representation remains open; do not assume the existing `item_serials` table covers newly assembled units or design a serial field yet.
 
-**Proposed ending (unconfirmed):** approval using `tracking.stage.approve`, followed by Technical `done` and Invoicing `in_progress`.
+**Ending (team assumption, Open Item 26):** approval using `tracking.stage.approve`, followed by Technical `done` and Invoicing `in_progress`.
+
+**v1.17 Technical slice**
+
+The route decision, skipped status and approval ending are team assumptions pending iFixz confirmation. This slice does not implement `SalesPoMatch`, `AssemblyComplete`, `CompletedUnitSerial`, technician assignments, `technical/verify` or any serial field, so it runs no CoR checks.
+
+*Route decision* - `POST /deals/{deal}/inventory/route`
+- Request: `technical_required`, a required boolean.
+- Requires `tracking.act` against the deal's Inventory stage. This is an exception to the stage guard, because Inventory is already `done`.
+- Inventory must be `done`; otherwise `422` with no change.
+- A deal is routed once. If Technical or Invoicing is no longer `not_started`, the call returns `409` with no change.
+- `true`: Technical becomes `in_progress` and `started_at` is set. Invoicing stays `not_started`.
+- `false`: Technical becomes `not_required` with null `started_at` and `completed_at`. Invoicing becomes `in_progress` and `started_at` is set.
+- Success is `200 { "deal_id", "technical_required", "stages": { "inventory", "technical", "invoice" } }`, where each stage value is its status.
+- Writes `technical.routed` on the `inventory` stage with payload `{ "technical_required" }`. It dispatches `TrackingActionCompleted` after commit and no `DealStageCompleted`.
+- Deals whose Inventory was completed before this slice are routed with the same call.
+
+*Approval* - `POST /deals/{deal}/technical/approve`
+- No body. Requires `tracking.stage.approve` against the deal's Technical stage.
+- Technical `done` returns `409`. Any other status except `in_progress` returns `403` (stage guard). Neither changes anything.
+- Sets Technical `done` and `completed_at`, sets Invoicing `in_progress` and `started_at`, and writes `technical.approved` on the `technical` stage with payload `{ "approved_by", "approved_at" }`.
+- Success is `200 { "deal_id", "approved_by", "approved_at", "stages": { "technical", "invoice" } }`.
+- Dispatches `TrackingActionCompleted` and `DealStageCompleted` for Technical after commit.
+
+*Read* - `GET /deals/{deal}/technical`
+- Requires `tracking.view` against the deal.
+- Returns `200 { "deal_id", "deal_number", "status", "started_at", "completed_at", "duration_seconds", "items": [{ "deal_item_id", "product_name", "quantity" }] }`.
+- `status` is the Technical stage status. `duration_seconds` is `completed_at - started_at` in whole seconds, and `null` until both are set. No prices or serials are returned.
+- The read changes nothing, writes no history and dispatches no event.
+
+Both actions lock the affected stage rows and write the stage changes and history in one transaction. The new `technical.*` events are not added to the timeline endpoint in this slice.
+
+A migration adds `not_required` to `deal_stages.status` on MySQL and SQLite and leaves existing rows unchanged.
 
 ### Stage 6 - Invoicing (internal key `invoice`; class `SalesInvoice`)
 
@@ -655,7 +688,7 @@ Super Admin, Department Head and Department Employee (the three platform roles).
 `Deal` and `DealStage` implement the `ScopeResolvable` contract from the Auth spec. Sales employees are ordinary `employee` users with no stage assignment.
 
 ### Guardrails
-- **Stage guard:** an action on stage S is allowed only if the user has `tracking.act` for S (a row in `stage_assignments`, or a head/admin role) **and** the deal's stage S is `in_progress` or `partial`. A `not_required` stage cannot be acted on. Otherwise `403`.
+- **Stage guard:** an action on stage S is allowed only if the user has `tracking.act` for S (a row in `stage_assignments`, or a head/admin role) **and** the deal's stage S is `in_progress` or `partial`. A `not_required` stage cannot be acted on. Otherwise `403`. The one exception is `inventory/route`, which acts on Inventory after it is `done` (Stage 5).
 - **Accounting return guard:** `return` requires `tracking.stage.approve` against the Accounting stage and is allowed only when Accounting is `in_progress`. Lack of permission returns `403`; an otherwise authorized call on `done`/`approved` or `returned` returns `409`, not `403`, and makes no change. `validate` is explicitly allowed on `returned`; successful re-validation makes it `in_progress`. `approve` on `returned` before re-validation returns `422`, not `403`; the general validate/approve stage-status guard remains open under Open Item 39.
 - **Prior-stage guard:** a stage can start only when the previous required stage is `done` (or `partial` where the diagram allows partial flow, e.g. Inventory -> Invoicing by DR). For the Technical branch, Invoicing follows Technical; when Technical is skipped, Invoicing follows Inventory directly. Otherwise `422` with the failing check.
 - **Read-only guard:** a user can view other stages' deals but never act on them.
@@ -691,9 +724,10 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `POST` | `/purchase-orders/restock` | `can:tracking.act` + manager approval | Open-stock restock details | `201` restock PO tagged `Open Stock`; stock visibility notification is sent to employees |
 | `GET` | `/purchase-orders/lookup/{po_number}` | Unknown PO: route-level `tracking.act`; known PO: `tracking.act` on resolved Inventory stage, no stage-status guard | | `200` PO lookup with open-item quantities and no costs; `422 PoExists` for draft, `422 PoOpen` for superseded/cancelled/non-active, received lookup succeeds with zero open quantities; no history |
 | `POST` | `/receiving-reports` | `can:tracking.act` against resolved Inventory stage + stage guard | `po_number` required; nullable `dr_number` max 100; required non-empty `items[]` `{po_item_id, quantity, serials[] optional}` | `201` `{rr_id, rr_number, po_id, po_number, deal_id, dr_number, status, items[], po_status, stages: {inventory}}`; Laravel structural `422`; known-PO CoR `422` with `check.failed`; unknown PO `422 PoExists` with no history |
-| `GET` | `/deals/{deal}/technical` | `can:tracking.view,deal` + specific deal/stage check | | `200` item details, completed unit information and its serial when available; serial source remains open; Technical duration from `in_progress` to `done` |
+| `POST` | `/deals/{deal}/inventory/route` | `can:tracking.act` against the Inventory stage; allowed after Inventory is `done` | `technical_required` (required boolean) | `200` route result; `422` invalid body or Inventory not `done`; `409` already routed |
+| `GET` | `/deals/{deal}/technical` | `can:tracking.view,deal` | | `200` Technical status, timestamps, `duration_seconds` and items as defined in Stage 5; no serial in this slice |
 | `POST` | `/deals/{deal}/technical/verify` | `can:tracking.act` + Technical stage guard | | Proposed only; do not implement the `SalesPoMatch` check until compared fields and whether mismatch blocks are confirmed |
-| `POST` | `/deals/{deal}/technical/approve` | `can:tracking.stage.approve` + Technical stage guard | | Proposed, unconfirmed endpoint: approve Technical and move to Invoicing |
+| `POST` | `/deals/{deal}/technical/approve` | `can:tracking.stage.approve` + Technical stage guard | No body | `200` Technical `done`, Invoicing `in_progress`; `409` already `done`; `403` permission or stage guard |
 | `POST` | `/deals/{deal}/technical/technicians` | Proposed: authorization against the specific deal and Technical stage; assignment permission/eligible role TBD | `user_ids[]` | Proposed: creates per-deal technician assignment rows; `assigned_by` is the actor and `assigned_at` is recorded |
 | `POST` | `/deals/{deal}/invoice/preview` | `can:tracking.act` | | `200` computed gross, VAT, net, gross profit |
 | `POST` | `/deals/{deal}/invoice/issue` | `can:tracking.act` + stage guard | | `201` sales invoice, or `422` |
@@ -752,7 +786,7 @@ Manual and read contracts for this slice:
 
 Build incrementally by layer, in this order of value (20/80): first make a deal move through the stages correctly, then dashboards and polish.
 
-1. **Data Layer:** Migrations for the tables in Section 3, models, relationships, factories and seeders (lookup defaults, `stage_assignments` sample data). Include the proposed `deal_technician_assignments` table. Extend both stage enums with `technical`; retain `invoice` as the internal key. The proposed `not_required` status remains subject to confirmation.
+1. **Data Layer:** Migrations for the tables in Section 3, models, relationships, factories and seeders (lookup defaults, `stage_assignments` sample data). Include the proposed `deal_technician_assignments` table. Extend both stage enums with `technical`; retain `invoice` as the internal key. The `not_required` status is added in v1.17 (team assumption, Open Item 26).
 2. **Application Layer:**
    - `DealImportService` (canonical payload, Lead CRM CoR, `import_failures`, retry). Retry reads the current payload through `DealSource`; the default binding reports `503` while Bitrix24 is disconnected.
    - A shared CoR base (`Handler` chain: each handler returns pass or `(check, reason)`), with one chain per stage (Section 3A).
@@ -870,8 +904,8 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-25 | A `dept_head` and an `employee` in the same department | `PUT /users/{user}/stage-assignments` with `["purchasing"]` | `200`; the employee can now act on Purchasing and cannot act on Accounting |
 | AC-26 | A Sales `employee` who then receives one stage assignment | Lists deals | Now sees every deal, read-only; action endpoints for other stages still return `403` |
 | AC-27 | An `employee` | Calls `PUT /users/{user}/stage-assignments` | `403` |
-| AC-28 | A deal requires technical work after Inventory and the proposed Technical approval default is in force | Inventory completes | Technical becomes the next active stage; after Technical completion/approval, Invoicing becomes active (approval default pending confirmation) |
-| AC-29 | A deal does not require Technical | Inventory completes and the proposed default is in force | Technical is marked `not_required` and Invoicing becomes active (proposed default; pending confirmation) |
+| AC-28 | Inventory is `done` and the deal requires technical work | The deal is routed with `technical_required: true` and Technical is later approved | Technical is the active stage after routing; Invoicing becomes active after approval (team assumption) |
+| AC-29 | Inventory is `done` and the deal does not require Technical | The deal is routed with `technical_required: false` | Technical is `not_required` and Invoicing becomes active (team assumption) |
 | AC-30 | A deal's Technical stage becomes `in_progress` and later `done` | Stage timestamps are recorded | Duration is derived as `completed_at - started_at` from `deal_stages`; only the target duration remains open and no duration field is stored |
 | AC-31 | A user views the Technical details for a deal with a completed unit and the serial source/recording workflow has been confirmed | Technical details are returned | Item data and the completed unit's serial are shown; the spec does not assume the serial is in `item_serials` or define a new field |
 | AC-32 | A user is authorized for one deal/stage but not the requested deal/stage | Calls any protected deal/stage endpoint for the unauthorized target | Request is refused with `403`; authorization is checked against the resolved deal and stage |
@@ -976,6 +1010,16 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-136 | PO previews are collected for the deal list | A list response is built | Every entry exactly matches the existing PO preview shape: `po_id`, `po_number`, `deal_id`, `deal_number`, `source_type`, `supplier_name`, `payment_term_id`, `status`, `items[]`, and `total`; items contain exactly `po_item_id`, `deal_item_id`, `product_name`, `quantity`, `unit_cost`, and `line_total`; `unit_cost`, `line_total`, and `total` are two-decimal strings |
 | AC-137 | The deal purchase-order list endpoint is requested | Authentication or deal-view authorization is checked | Unauthenticated requests return `401`; authenticated requests without `tracking.view` against the deal return `403`; an unknown deal route resolves to `404` |
 | AC-138 | The deal purchase-order list endpoint is requested successfully | The read completes | No PO or deal stage/status changes, no `stage_events` row is written, and no Laravel event is dispatched |
+| AC-141 | Inventory is `done` and the deal is not routed | `inventory/route` is called with `technical_required: true` | `200`; Technical is `in_progress` with `started_at`; Invoicing stays `not_started`; one `technical.routed` event is written |
+| AC-142 | Inventory is `done` and the deal is not routed | `inventory/route` is called with `technical_required: false` | `200`; Technical is `not_required` with null timestamps; Invoicing is `in_progress` with `started_at`; one `technical.routed` event is written |
+| AC-143 | Inventory is not `done` | `inventory/route` is called | `422`; no stage or history change |
+| AC-144 | The deal is already routed | `inventory/route` is called again with either value | `409`; no stage or history change |
+| AC-145 | A caller is unauthenticated, lacks `tracking.act` for Inventory, or omits a boolean `technical_required` | `inventory/route` is called | `401`, `403` and `422` respectively; no change |
+| AC-146 | Technical is `in_progress` | A user with `tracking.stage.approve` for Technical approves it | `200`; Technical is `done` with `completed_at`; Invoicing is `in_progress` with `started_at`; `technical.approved` is written; `DealStageCompleted` is dispatched for Technical after commit |
+| AC-147 | Technical is `done`, `not_started` or `not_required` | `technical/approve` is called | `409` for `done` and `403` otherwise; no change |
+| AC-148 | A caller is unauthenticated or lacks `tracking.stage.approve` for Technical | `technical/approve` is called | `401` or `403`; no change |
+| AC-149 | A deal with items is viewed before, during and after Technical | `GET /deals/{deal}/technical` is called by a user with deal-view authorization | `200` with the Stage 5 shape; `duration_seconds` is null until Technical is `done`; nothing changes |
+| AC-150 | The `not_required` migration runs on a database with existing deal stages | Migrations complete on MySQL and SQLite | `not_required` can be stored and existing rows are unchanged |
 
 Manual import and read-contract verification for this slice:
 - [ ] Synthetic JSON deals import through `POST /deals` and business-invalid values create `import_failures` with `422` responses.
@@ -1041,7 +1085,7 @@ Not blockers. The full question list for iFixz (split by stage and by employee/h
 | 23 | **Partly resolved:** Technical target duration | Stage duration is derived from timestamps. A standard unit takes about 30 minutes to assemble; overall Technical deal duration targets remain open | iFixz / Lead dev |
 | 24 | **Resolved:** JO repair routing | JO cards follow the deal stage process and do not skip the stages that are required for the order | iFixz |
 | 25 | Which Technical fields/checks are required and which values are confirmed against company records | Do not invent fields or checks beyond the workflow descriptions; confirm company records and CoR behavior | iFixz |
-| 26 | Technical route decision, skipped-stage status and Technical completion approval | **Unconfirmed proposed defaults:** a permitted user decides at Inventory completion whether Technical is required; skipped Technical is `not_required`; Technical ends with an approval like other stages | iFixz / Lead dev |
+| 26 | Technical route decision, skipped-stage status and Technical completion approval | **Team assumption, pending iFixz confirmation (built in v1.17):** a user with `tracking.act` for Inventory decides after Inventory is `done` whether Technical is required; skipped Technical is `not_required`; Technical ends with an approval like other stages | iFixz / Lead dev |
 | <a id="open-item-27"></a>27 | **Resolved:** JO repair cards | JO cards are in scope and follow the same process as deals | iFixz |
 | 28 | Rounding each computed amount to two decimals using half-up rounding | **Assumption pending iFixz confirmation:** round each computed amount half-up to 2 decimals | iFixz |
 | 29 | Canonical Accounting payload key names and requiredness for sale category and government flag | **Assumption pending iFixz confirmation:** required `sale_category` string enum (`products` or `services`) and required `is_government` boolean; no alias keys | iFixz |
@@ -1057,7 +1101,7 @@ Not blockers. The full question list for iFixz (split by stage and by employee/h
 | 39 | Accounting stage-status guard enforcement | The Accounting validate/approve guard for `in_progress` or `partial` stages is deferred; route authorization remains required | iFixz / Lead dev |
 | 40 | **Team assumption, pending iFixz confirmation:** Don Don's validation and approval are performed and recorded in the system, each with the user and time. Confirm with iFixz. | Implement system-recorded validation and approval with `validated_by`/`validated_at` and `approved_by`/`approved_at` | iFixz |
 | 41 | **Team assumption, pending iFixz confirmation:** staff edits can happen in every stage, and Don Don approves staff edits, all adjustments when moving to Purchasing, and any adjustment once a PO exists. Confirm with iFixz. | Apply the edit-adjustment approval rule in every stage | iFixz |
-| 42 | **Deferred in v1.13:** RR preview, Inventory reservation figures, and the finalized Technical route decision | Do not implement RR preview or reservation calculations; do not enforce a final Technical route decision in this slice | iFixz / Lead dev |
+| 42 | **Deferred in v1.13:** RR preview and Inventory reservation figures. The Technical route is built in v1.17 as a team assumption (Open Item 26) | Do not implement RR preview or reservation calculations | iFixz / Lead dev |
 | 43 | **Deferred in v1.13:** receiving restock POs and PO cancellation as receiving behavior | Receiving remains for deal-backed POs only; cancellation continues under the v1.11 card/PO cancellation contract and is not implemented as receiving | iFixz / Lead dev |
 | 44 | **Deferred in v1.13:** role-specific serial entry and technician verification | OT-IN-09 through OT-IN-11 remain workflow descriptions, but this receiving slice does not enforce Ace/Inventory Assistant entry or technician verification as CoR checks | iFixz / Lead dev |
 | 45 | **Pending lead-dev confirmation in v1.14:** whether a zero `unit_price` is permanently allowed for free/bundle items | Accept zero only when the complete deal total is above zero; negative and all-zero deals remain invalid | Lead dev / iFixz |
