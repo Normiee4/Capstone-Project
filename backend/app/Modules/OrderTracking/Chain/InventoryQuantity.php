@@ -18,7 +18,11 @@ class InventoryQuantity implements Handler
             }
             $seen[$poItemId] = true;
 
-            if (!is_int($quantity) || $quantity <= 0) {
+            if (!is_int($quantity) && !(is_string($quantity) && ctype_digit($quantity))) {
+                return new CheckFailure('Quantity', 'Each received quantity must be a positive integer.');
+            }
+            $quantity = (int) $quantity;
+            if ($quantity <= 0) {
                 return new CheckFailure('Quantity', 'Each received quantity must be a positive integer.');
             }
 
