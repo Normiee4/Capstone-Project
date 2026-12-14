@@ -25,6 +25,8 @@ import {
 import { ThemeToggle } from "@/components/theme-toggle"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/lib/auth"
+import { modulesApi } from "@/lib/api/modules"
+import type { ModuleItem } from "@/lib/types"
 import { useUiStore } from "@/lib/stores/ui-store"
 import { ROLES } from "@/lib/workspace/seed"
 import { fmtInt } from "@/lib/workspace/format"
@@ -121,7 +123,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const {
     state,
     role,
-    activeModules,
     staleModules,
     totalRecordCount,
     setRole,
@@ -143,6 +144,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [navOpen, setNavOpen] = React.useState(false)
   const [menuOpen, setMenuOpen] = React.useState(false)
   const menuRef = React.useRef<HTMLDivElement>(null)
+  const [navModules, setNavModules] = React.useState<ModuleItem[]>([])
+
+  // The sidebar must mirror the backend registry, not the local prototype store.
+  React.useEffect(() => {
+    let active = true
+
+    async function loadActiveModules() {
+      try {
+        const first = await modulesApi.list({ page: 1, status: "active" })
+        let items = first.data
+        const lastPage = first.meta?.last_page ?? 1
+        for (let nextPage = 2; nextPage <= lastPage; nextPage++) {
+          const next = await modulesApi.list({
+            page: nextPage,
+            status: "active",
+          })
+          items = items.concat(next.data)
+        }
+        if (active) setNavModules(items)
+      } catch {
+        if (active) setNavModules([])
+      }
+    }
+
+    void loadActiveModules()
+    const onChanged = () => void loadActiveModules()
+    window.addEventListener("modules:changed", onChanged)
+    return () => {
+      active = false
+      window.removeEventListener("modules:changed", onChanged)
+    }
+  }, [pathname, user?.id])
 
   React.useEffect(() => {
     if (!menuOpen) return
@@ -159,7 +192,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ? pathname.split("/")[2]
     : undefined
   const currentModule = currentModuleId
-    ? state.modules.find((m) => m.id === currentModuleId)
+    ? navModules.find((m) => String(m.module_id) === currentModuleId)
     : undefined
   const meta = getPageMeta(pathname, currentModule?.name)
 
@@ -330,22 +363,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="mx-2 mb-2 hidden h-px bg-sidebar-border lg:block" />
             )}
             <div className="space-y-0.5">
-              {activeModules.length === 0
+              {navModules.length === 0
                 ? !collapsed && (
                     <p className="px-3 py-2 text-xs text-muted-foreground">
                       No active modules.
                     </p>
                   )
-                : activeModules.map((mod) => {
-                    const active = pathname.startsWith(`/module/${mod.id}`)
-                    const rejectedCount = state.rejected.filter(
-                      (r) => r.moduleId === mod.id
-                    ).length
-                    const isDown = mod.source.state === "down"
+                : navModules.map((mod) => {
+                    const active = pathname.startsWith(
+                      `/workspace/modules/${mod.module_id}`
+                    )
                     return (
                       <Link
-                        key={mod.id}
-                        href={`/module/${mod.id}`}
+                        key={mod.module_id}
+                        href={`/workspace/modules/${mod.module_id}`}
                         title={collapsed ? mod.name : undefined}
                         onClick={() => setNavOpen(false)}
                         aria-current={active ? "page" : undefined}
@@ -364,20 +395,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           )}
                         />
                         {!collapsed && (
-                          <>
-                            <span className="flex-1 truncate">{mod.name}</span>
-                            {isDown && (
-                              <span
-                                title="Source unreachable"
-                                className="size-2 shrink-0 rounded-full bg-warn"
-                              />
-                            )}
-                            {rejectedCount > 0 && (
-                              <span className="rounded-full bg-danger-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-danger-text">
-                                {rejectedCount}
-                              </span>
-                            )}
-                          </>
+                          <span className="truncate">{mod.name}</span>
                         )}
                       </Link>
                     )
