@@ -764,6 +764,89 @@ class InventoryStageTest extends TestCase
         }
     }
 
+    public function test_ac139_timeline_includes_rr_generated_after_a_receipt(): void
+    {
+        $this->assertInventorySchemaExists();
+        $actor = $this->inventoryActor();
+        $deal = $this->deal('in_progress');
+        $item = $this->dealItem($deal, 2);
+        $po = $this->directPo($deal, 'generated', $item);
+
+        $this->actingAs($actor, 'sanctum')
+            ->postJson('/api/v1/order-tracking/receiving-reports', [
+                'po_number' => $po->po_number,
+                'items' => [[
+                    'po_item_id' => $po->items()->value('po_item_id'),
+                    'quantity' => $item->quantity,
+                ]],
+            ])
+            ->assertCreated();
+
+        $response = $this->actingAs($this->actor('super_admin'), 'sanctum')
+            ->getJson("/api/v1/order-tracking/deals/{$deal->deal_id}/timeline")
+            ->assertOk()
+            ->assertJsonCount(1, 'data.timeline');
+
+        $event = $response->json('data.timeline.0');
+        $this->assertSame('rr.generated', $event['type']);
+        $this->assertSame('inventory', $event['stage']);
+        $this->assertSame($actor->id, $event['user_id']);
+        $this->assertNotEmpty($event['occurred_at']);
+        $this->assertArrayNotHasKey('reason', $event);
+        $this->assertArrayNotHasKey('deal_review_id', $event);
+    }
+
+    public function test_ac140_timeline_orders_purchasing_and_inventory_events_chronologically(): void
+    {
+        $this->assertInventorySchemaExists();
+        $deal = $this->deal('in_progress');
+        $admin = $this->actor('super_admin');
+        $payload = ['po_id' => 140, 'po_number' => 'PO-140'];
+
+        StageEvent::create([
+            'deal_id' => $deal->deal_id,
+            'stage' => 'inventory',
+            'event_type' => 'rr.generated',
+            'actor_user_id' => $admin->id,
+            'payload' => $payload,
+            'created_at' => now()->subMinute(),
+        ]);
+        StageEvent::create([
+            'deal_id' => $deal->deal_id,
+            'stage' => 'purchasing',
+            'event_type' => 'po.drafted',
+            'actor_user_id' => $admin->id,
+            'payload' => $payload,
+            'created_at' => now()->subMinutes(3),
+        ]);
+        StageEvent::create([
+            'deal_id' => $deal->deal_id,
+            'stage' => 'purchasing',
+            'event_type' => 'po.generated',
+            'actor_user_id' => $admin->id,
+            'payload' => $payload,
+            'created_at' => now()->subMinutes(2),
+        ]);
+
+        $response = $this->actingAs($admin, 'sanctum')
+            ->getJson("/api/v1/order-tracking/deals/{$deal->deal_id}/timeline")
+            ->assertOk()
+            ->assertJsonCount(3, 'data.timeline');
+
+        $timeline = $response->json('data.timeline');
+        $this->assertSame(
+            ['po.drafted', 'po.generated', 'rr.generated'],
+            array_column($timeline, 'type'),
+        );
+
+        foreach ($timeline as $event) {
+            $this->assertSame(
+                ['event_id', 'type', 'stage', 'user_id', 'occurred_at'],
+                array_keys($event),
+            );
+        }
+    }
+
     private function assertInventorySchemaExists(): void
     {
         $this->assertPurchaseOrderSchemaExists();
