@@ -308,7 +308,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   >
                     <Icon
                       className={cn(
-                        "size-[18px] shrink-0",
+                        "size-4 shrink-0",
                         active ? "text-signal" : "text-muted-foreground"
                       )}
                     />
@@ -359,7 +359,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       >
                         <Box
                           className={cn(
-                            "size-[18px] shrink-0",
+                            "size-4 shrink-0",
                             active ? "text-signal" : "text-muted-foreground"
                           )}
                         />
@@ -399,7 +399,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <PanelLeft
               className={cn(
-                "size-[18px] shrink-0 transition-transform duration-200",
+                "size-4 shrink-0 transition-transform duration-200",
                 collapsed && "rotate-180"
               )}
             />
