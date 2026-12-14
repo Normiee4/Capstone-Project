@@ -29,17 +29,68 @@ import { useUiStore } from "@/lib/stores/ui-store"
 import { ROLES } from "@/lib/workspace/seed"
 import { fmtInt } from "@/lib/workspace/format"
 import { useWorkspace } from "@/lib/workspace/store"
+import type { LucideIcon } from "lucide-react"
 import type { RoleId } from "@/lib/workspace/types"
 import { StatusChip } from "@/components/ui/workspace-ui"
 
-const PRIMARY_NAV = [
+// Department heads and the super admin may manage modules and pipelines.
+const MANAGEMENT_ROLES = new Set(["super_admin", "dept_head"])
+// Backups are restricted to the top admin role.
+const ADMIN_ROLES = new Set(["super_admin"])
+
+interface NavItem {
+  href: string
+  label: string
+  icon: LucideIcon
+  roles?: Set<string>
+}
+
+const PRIMARY_NAV: NavItem[] = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
   { href: "/order-tracking", label: "Order tracking", icon: Route },
-  { href: "/pipeline", label: "Data pipeline", icon: GitBranch },
-  { href: "/workspace/modules", label: "Module registry", icon: Boxes },
-  { href: "/workspace/integrations", label: "Integration hub", icon: Network },
-  { href: "/backups", label: "Backups & restore", icon: DatabaseBackup },
+  {
+    href: "/pipeline",
+    label: "Data pipeline",
+    icon: GitBranch,
+    roles: MANAGEMENT_ROLES,
+  },
+  {
+    href: "/workspace/modules",
+    label: "Module registry",
+    icon: Boxes,
+    roles: MANAGEMENT_ROLES,
+  },
+  {
+    href: "/workspace/integrations",
+    label: "Integration hub",
+    icon: Network,
+    roles: MANAGEMENT_ROLES,
+  },
+  {
+    href: "/backups",
+    label: "Backups & restore",
+    icon: DatabaseBackup,
+    roles: ADMIN_ROLES,
+  },
 ]
+
+// Guards direct URL access to the same tabs the sidebar hides.
+const RESTRICTED_ROUTES: { matches: (pathname: string) => boolean; roles: Set<string> }[]
+  = [
+    { matches: (p) => p.startsWith("/pipeline"), roles: MANAGEMENT_ROLES },
+    { matches: (p) => p === "/workspace/modules", roles: MANAGEMENT_ROLES },
+    {
+      matches: (p) => p.startsWith("/workspace/integrations"),
+      roles: MANAGEMENT_ROLES,
+    },
+    { matches: (p) => p.startsWith("/backups"), roles: ADMIN_ROLES },
+  ]
+
+function canAccessPath(pathname: string, role: string | null | undefined) {
+  const rule = RESTRICTED_ROUTES.find((item) => item.matches(pathname))
+  if (!rule) return true
+  return Boolean(role && rule.roles.has(role))
+}
 
 function getPageMeta(pathname: string, moduleName?: string) {
   if (pathname === "/") {
@@ -162,6 +213,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ? state.modules.find((m) => m.id === currentModuleId)
     : undefined
   const meta = getPageMeta(pathname, currentModule?.name)
+  const visibleNav = PRIMARY_NAV.filter(
+    (item) => !item.roles || (user?.role ? item.roles.has(user.role) : false)
+  )
+  const accessDenied = !canAccessPath(pathname, user?.role)
 
   const toastStack = (
     <div
@@ -285,7 +340,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="mx-2 mb-2 hidden h-px bg-sidebar-border lg:block" />
             )}
             <div className="space-y-0.5">
-              {PRIMARY_NAV.map((item) => {
+              {visibleNav.map((item) => {
                 const active =
                   item.href === "/"
                     ? pathname === "/"
@@ -601,7 +656,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {meta.subtitle}
               </p>
             </div>
-            {children}
+            {accessDenied ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-lg border border-danger/25 bg-danger-soft px-4 py-3 text-sm text-danger-text"
+              >
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                <span>
+                  Access restricted. Your role cannot open this page. Ask your
+                  department head or the system administrator.
+                </span>
+              </div>
+            ) : (
+              children
+            )}
           </div>
         </main>
       </div>
