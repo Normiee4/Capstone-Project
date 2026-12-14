@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v1.17` (modified: specified the minimal Technical stage slice; see Revision History)
+- **Version:** `v1.18` (modified: specified the first Invoicing slice; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -13,6 +13,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v1.18 | **Modified (2026-12-14).** Specified the first Invoicing slice: invoice preview and issue, the `sales_invoices` table, one sales invoice per deal, amounts copied from the approved Accounting review, four ordered checks, activation of Delivery, and acceptance criteria. Requiring an invoice before Delivery is a team assumption (Open Item 47). | 3, 3A, 4, 5, 8, 9 |
 | v1.17 | **Modified (2026-12-14).** Specified the minimal Technical slice: `POST /deals/{deal}/inventory/route`, `GET /deals/{deal}/technical`, `POST /deals/{deal}/technical/approve`, the `not_required` stage status with its migration, activation of Invoicing, and acceptance criteria. Route decision, skipped status and approval ending are team assumptions pending iFixz confirmation (Open Item 26). | 3, 3A, 4, 5, 8, 9 |
 | v1.16 | **Modified (2026-12-14).** Specified that `GET /deals/{deal}/timeline` returns `rr.generated` (Inventory receiving) alongside the existing events, in chronological order and with the standard event fields only, and documented the returned event types. No migration, new endpoint, or other response-shape change is included. | 5, 8 |
 | v1.15 | **Modified (2026-12-14).** Specified `GET /deals/{deal}/purchase-orders`, including all-status PO listing, ascending `po_id` order, the existing PO preview response shape, deal-view authorization, empty-list behavior, read-only guarantees, and acceptance criteria. No migration or existing endpoint/response-shape changes are included. | 3A, 5, 7, 8 |
@@ -221,14 +222,15 @@ Several POs per deal are allowed (confirmed by iFixz).
 | Column | Type | Constraints / Default | Notes |
 | --- | --- | --- | --- |
 | `invoice_id` | `bigint` | PK | |
-| `invoice_number` | `string(100)` | unique | |
-| `deal_id` | `foreignId` | FK -> `deals.deal_id` | |
-| `si_date` | `date` | nullable | Due-date start date for credit terms |
-| `vat_type_id`, `withholding_2307_rate_id` | `foreignId` | | Must equal the approved profile |
-| `gross`, `vat_amount`, `net`, `total`, `gross_profit` | `decimal(15,2)` | computed | |
-| `status` | `enum('draft','issued')` | default `'draft'` | |
+| `invoice_number` | `string(100)` | unique, required | Entered by the employee |
+| `deal_id` | `foreignId` | unique, FK -> `deals.deal_id` | One sales invoice per deal |
+| `si_date` | `date` | required | Entered by the employee; due-date start date for credit terms |
+| `vat_type_id` | `foreignId` | FK -> `vat_types.id` | Copied from the approved review |
+| `withholding_2307_rate_id` | `foreignId` | nullable, FK -> `withholding_rates.id` | Copied from the approved review (Open Item 30) |
+| `gross`, `vat_amount`, `net`, `withholding_amount`, `total`, `gross_profit` | `decimal(15,2)` | | See the v1.18 Invoicing slice |
+| `status` | `enum('draft','issued')` | default `'draft'` | v1.18 only creates `issued` rows |
 
-An SI is not required before every release. Delivery or turnover requires a DR and warranty certificate; a delivery may have no SI.
+An SI is not required before every release (OT-IV-05). The v1.18 slice still requires one before Delivery (Open Item 47).
 
 #### `deliveries`
 | Column | Type | Constraints / Default | Notes |
@@ -608,6 +610,39 @@ A migration adds `not_required` to `deal_stages.status` on MySQL and SQLite and 
 
 **Class `SalesInvoice`:** `invoiceNumber`, `dealId`, `items`, `vatType`, `withholding`, `total`, `grossProfit`. **Behaviors:** `computeTax()`, `computeProfit()`, `preview()`, `issue()`.
 
+**v1.18 Invoicing slice**
+
+One sales invoice per deal, for all of its items. Partial invoicing (AC-12), DR-only delivery, invoice cancellation and editing, and printed documents are deferred.
+
+*Amounts* (two-decimal strings in responses; the client never supplies them)
+- `gross` is the approved review's `subtotal`; `vat_amount`, `withholding_amount` and `total` (amount due) are copied from the same review.
+- `net` is `gross` minus `vat_amount`.
+- `gross_profit` is `gross` minus the sum of `quantity * unit_cost` over the items of the deal's POs, excluding `draft`, `superseded` and `cancelled` POs. It may be negative. This formula is the team default (Open Item 11).
+
+*Checks, in order, stopping at the first failure*
+1. `DealApproved` - the deal has a review with `approved_at`.
+2. `ItemsReceived` - the Inventory stage is `done`.
+3. `NotInvoiced` - the deal has no sales invoice.
+4. `TotalComputation` - the review amounts still match the amounts recomputed from the deal items and the approved VAT and withholding profile.
+
+`PaymentTerms`, `VatType` and `Withholding` are not separate checks in this slice, because the profile is copied from the approved review.
+
+*Permission and stage guard (both endpoints)* - `tracking.act` against the deal's Invoicing stage, otherwise `403`. The stage must be `in_progress` or `partial`, otherwise `403`. The one exception: when the deal already has an invoice, the call reaches the checks and fails `NotInvoiced` with `422`.
+
+*Preview* - `POST /deals/{deal}/invoice/preview`
+- No body.
+- Success is `200 { "deal_id", "deal_number", "vat_type_id", "withholding_2307_rate_id", "gross", "vat_amount", "net", "withholding_amount", "total", "gross_profit", "items": [{ "deal_item_id", "product_name", "quantity", "unit_price", "line_total" }] }`.
+- A failed check returns `422`. Preview writes nothing, including `check.failed`, and dispatches no event.
+
+*Issue* - `POST /deals/{deal}/invoice/issue`
+- Request: `invoice_number` (required string, max 100, unique) and `si_date` (required, `Y-m-d`). Invalid values return Laravel's default `422` and write nothing.
+- A failed check returns `422` and writes `check.failed` on the `invoice` stage, following the Purchasing check-failure response and payload.
+- Success, in one transaction with the stage rows locked: creates the `issued` invoice, sets Invoicing `done` and `completed_at`, sets Delivery `in_progress` and `started_at`, and writes `invoice.issued` on the `invoice` stage with payload `{ "invoice_id", "invoice_number", "si_date", "total" }`.
+- Success is `201` with the preview fields plus `invoice_id`, `invoice_number`, `si_date`, `status` and `"stages": { "invoice", "delivery" }`.
+- Dispatches `TrackingActionCompleted` and `DealStageCompleted` for Invoicing after commit.
+
+The `invoice.issued` event is not added to the timeline endpoint in this slice.
+
 ### Stage 7 - Delivery (class `Delivery`)
 
 **What happens**
@@ -730,8 +765,8 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `POST` | `/deals/{deal}/technical/verify` | `can:tracking.act` + Technical stage guard | | Proposed only; do not implement the `SalesPoMatch` check until compared fields and whether mismatch blocks are confirmed |
 | `POST` | `/deals/{deal}/technical/approve` | `can:tracking.stage.approve` + Technical stage guard | No body | `200` Technical `done`, Invoicing `in_progress`; `409` already `done`; `403` permission or stage guard |
 | `POST` | `/deals/{deal}/technical/technicians` | Proposed: authorization against the specific deal and Technical stage; assignment permission/eligible role TBD | `user_ids[]` | Proposed: creates per-deal technician assignment rows; `assigned_by` is the actor and `assigned_at` is recorded |
-| `POST` | `/deals/{deal}/invoice/preview` | `can:tracking.act` | | `200` computed gross, VAT, net, gross profit |
-| `POST` | `/deals/{deal}/invoice/issue` | `can:tracking.act` + stage guard | | `201` sales invoice, or `422` |
+| `POST` | `/deals/{deal}/invoice/preview` | `can:tracking.act` + stage guard | No body | `200` preview as defined in Stage 6; `422` check failure, nothing written; `403` permission or stage guard |
+| `POST` | `/deals/{deal}/invoice/issue` | `can:tracking.act` + stage guard | `invoice_number`, `si_date` | `201` sales invoice; `422` invalid body or check failure; `403` permission or stage guard |
 | `POST` | `/deals/{deal}/deliveries` | `can:tracking.act` + stage guard | `schedule_date`, `slot`, `address`, `personnel[]` | `201` |
 | `POST` | `/deliveries/{delivery}/confirm` | `can:tracking.act` | `delivered_items[]`, `cod_collected_amount` | `200` |
 | `POST` | `/invoices/{invoice}/payments` | `can:tracking.act` + stage guard | `amount`, `method`, `paid_at`, `reference_no`, `has_2307` | `201`, or `422` |
@@ -1023,6 +1058,16 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-148 | A caller is unauthenticated or lacks `tracking.stage.approve` for Technical | `technical/approve` is called | `401` or `403`; no change |
 | AC-149 | A deal with items is viewed before, during and after Technical | `GET /deals/{deal}/technical` is called by a user with deal-view authorization | `200` with the Stage 5 shape; `duration_seconds` is null until Technical is `done`; nothing changes |
 | AC-150 | The `not_required` migration runs on a database with existing deal stages | Migrations complete on MySQL and SQLite | `not_required` can be stored and existing rows are unchanged |
+| AC-151 | An approved deal has Inventory `done` and Invoicing `in_progress` | Preview is called by an Invoicing employee | `200` with the Stage 6 shape; no invoice row, stage change, history row or event |
+| AC-152 | The approved review is VAT-inclusive and generated POs exist | Preview is called | `gross`, `vat_amount`, `withholding_amount` and `total` equal the review; `net` is `gross` minus VAT; `gross_profit` is `gross` minus PO cost, excluding draft, superseded and cancelled POs |
+| AC-153 | All checks pass | Issue is called with a new `invoice_number` and a valid `si_date` | `201`; one `issued` row; Invoicing `done`; Delivery `in_progress`; `invoice.issued` written; both Laravel events dispatched |
+| AC-154 | The review is missing or not approved | Issue is called | `422` `DealApproved`; `check.failed` written; no invoice or stage change |
+| AC-155 | Inventory is not `done` | Issue is called | `422` `ItemsReceived`; `check.failed` written; no invoice or stage change |
+| AC-156 | The deal already has an invoice | Issue is called again | `422` `NotInvoiced`; no second row or stage change |
+| AC-157 | A deal item quantity or price changed after approval | Issue is called | `422` `TotalComputation`; `check.failed` written; no invoice or stage change |
+| AC-158 | `invoice_number` or `si_date` is missing or invalid, or the number is already used | Issue is called | Laravel `422`; nothing written |
+| AC-159 | The caller is unauthenticated, lacks Invoicing access, or the stage is not active and no invoice exists | Preview or issue is called | `401`, `403` or `403` respectively; nothing written |
+| AC-160 | A check fails | Preview is called | `422`; no invoice, stage change, history row or event |
 
 Manual import and read-contract verification for this slice:
 - [ ] Synthetic JSON deals import through `POST /deals` and business-invalid values create `import_failures` with `422` responses.
@@ -1109,3 +1154,4 @@ Not blockers. The full question list for iFixz (split by stage and by employee/h
 | 44 | **Deferred in v1.13:** role-specific serial entry and technician verification | OT-IN-09 through OT-IN-11 remain workflow descriptions, but this receiving slice does not enforce Ace/Inventory Assistant entry or technician verification as CoR checks | iFixz / Lead dev |
 | 45 | **Pending lead-dev confirmation in v1.14:** whether a zero `unit_price` is permanently allowed for free/bundle items | Accept zero only when the complete deal total is above zero; negative and all-zero deals remain invalid | Lead dev / iFixz |
 | 46 | **Deferred in v1.14:** backfill/import of won deals older than `BITRIX24_IMPORT_FROM` | Polling ignores older deals and manual retry still uses the current reader; no historical-backfill workflow is implemented in this slice | Lead dev / iFixz |
+| 47 | iFixz said some deliveries have only a DR and no invoice. Which deals are these, and who decides? | **Team assumption, pending iFixz confirmation:** v1.18 requires an issued invoice before Delivery | iFixz |
