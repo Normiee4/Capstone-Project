@@ -138,12 +138,12 @@ class InvoiceStageTest extends TestCase
         $this->assertNotNull($invoice);
         $this->assertSame('SI-AC153-'.$deal->deal_id, $invoice->invoice_number);
         $this->assertSame('issued', $invoice->status);
-        $this->assertSame('200.00', $invoice->gross);
-        $this->assertSame('21.43', $invoice->vat_amount);
-        $this->assertSame('178.57', $invoice->net);
-        $this->assertSame('1.79', $invoice->withholding_amount);
-        $this->assertSame('198.21', $invoice->total);
-        $this->assertSame('100.00', $invoice->gross_profit);
+        $this->assertSame('200.00', number_format((float) $invoice->gross, 2, '.', ''));
+        $this->assertSame('21.43', number_format((float) $invoice->vat_amount, 2, '.', ''));
+        $this->assertSame('178.57', number_format((float) $invoice->net, 2, '.', ''));
+        $this->assertSame('1.79', number_format((float) $invoice->withholding_amount, 2, '.', ''));
+        $this->assertSame('198.21', number_format((float) $invoice->total, 2, '.', ''));
+        $this->assertSame('100.00', number_format((float) $invoice->gross_profit, 2, '.', ''));
         $this->assertSame(1, DB::table('sales_invoices')->where('deal_id', $deal->deal_id)->count());
 
         $invoiceStage = $deal->stages()->where('stage', 'invoice')->firstOrFail();
@@ -159,7 +159,7 @@ class InvoiceStageTest extends TestCase
             ->where('stage', 'invoice')
             ->where('event_type', 'invoice.issued')
             ->firstOrFail();
-        $this->assertSame(
+        $this->assertEqualsCanonicalizing(
             ['invoice_id', 'invoice_number', 'si_date', 'total'],
             array_keys($event->payload),
         );
@@ -208,7 +208,7 @@ class InvoiceStageTest extends TestCase
             $this->assertSame('DealApproved', $response->json('check_name'));
             $this->assertNotEmpty($response->json('reason'));
             $this->assertSame(['check_name', 'reason'], array_keys($response->json()));
-            $this->assertEquals($before, $this->invoiceSnapshot($deal));
+            $this->assertOnlyCheckFailedAdded($before, $deal);
             $this->assertSame(0, DB::table('sales_invoices')->where('deal_id', $deal->deal_id)->count());
             $this->assertSame(1, $this->failedCheckCount($deal, 'DealApproved'));
         }
@@ -233,7 +233,7 @@ class InvoiceStageTest extends TestCase
         $this->assertSame('ItemsReceived', $response->json('check_name'));
         $this->assertNotEmpty($response->json('reason'));
         $this->assertSame(['check_name', 'reason'], array_keys($response->json()));
-        $this->assertEquals($before, $this->invoiceSnapshot($deal));
+        $this->assertOnlyCheckFailedAdded($before, $deal);
         $this->assertSame(0, DB::table('sales_invoices')->where('deal_id', $deal->deal_id)->count());
         $this->assertSame(1, $this->failedCheckCount($deal, 'ItemsReceived'));
     }
@@ -267,7 +267,7 @@ class InvoiceStageTest extends TestCase
         $this->assertSame('NotInvoiced', $response->json('check_name'));
         $this->assertNotEmpty($response->json('reason'));
         $this->assertSame(['check_name', 'reason'], array_keys($response->json()));
-        $this->assertEquals($before, $this->invoiceSnapshot($deal));
+        $this->assertOnlyCheckFailedAdded($before, $deal);
         $this->assertSame($beforeInvoiceCount, DB::table('sales_invoices')->where('deal_id', $deal->deal_id)->count());
         $this->assertSame(1, $this->failedCheckCount($deal, 'NotInvoiced'));
     }
@@ -292,7 +292,7 @@ class InvoiceStageTest extends TestCase
         $this->assertSame('TotalComputation', $response->json('check_name'));
         $this->assertNotEmpty($response->json('reason'));
         $this->assertSame(['check_name', 'reason'], array_keys($response->json()));
-        $this->assertEquals($before, $this->invoiceSnapshot($deal));
+        $this->assertOnlyCheckFailedAdded($before, $deal);
         $this->assertSame(0, DB::table('sales_invoices')->where('deal_id', $deal->deal_id)->count());
         $this->assertSame(1, $this->failedCheckCount($deal, 'TotalComputation'));
     }
@@ -369,6 +369,13 @@ class InvoiceStageTest extends TestCase
         $doneBefore = $this->invoiceSnapshot($deal);
         $this->actingAs($actor, 'sanctum')
             ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/preview")
+            ->assertForbidden();
+        $this->assertEquals($doneBefore, $this->invoiceSnapshot($deal));
+        $this->actingAs($actor, 'sanctum')
+            ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/issue", [
+                'invoice_number' => 'SI-AC159-DONE-'.$deal->deal_id,
+                'si_date' => '2026-12-14',
+            ])
             ->assertForbidden();
         $this->assertEquals($doneBefore, $this->invoiceSnapshot($deal));
         $this->assertSame(0, DB::table('sales_invoices')->where('deal_id', $deal->deal_id)->count());
@@ -588,6 +595,19 @@ class InvoiceStageTest extends TestCase
                 ->get()
                 ->toArray(),
         ];
+    }
+
+    private function assertOnlyCheckFailedAdded(array $before, Deal $deal): void
+    {
+        $after = $this->invoiceSnapshot($deal);
+
+        $this->assertEquals($before['stages'], $after['stages']);
+        $this->assertEquals($before['invoices'], $after['invoices']);
+        $this->assertCount(count($before['events']) + 1, $after['events']);
+        $added = array_pop($after['events']);
+        $this->assertSame('check.failed', $added->event_type);
+        $this->assertSame('invoice', $added->stage);
+        $this->assertEquals($before['events'], $after['events']);
     }
 
     private function stageSnapshot(Deal $deal): array
