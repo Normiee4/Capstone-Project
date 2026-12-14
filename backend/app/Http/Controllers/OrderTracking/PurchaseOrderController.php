@@ -19,6 +19,13 @@ class PurchaseOrderController extends Controller
     ) {
     }
 
+    public function index(Deal $deal): JsonResponse
+    {
+        return response()->json([
+            'data' => $this->purchaseOrderService->index($deal),
+        ]);
+    }
+
     public function store(Request $request, Deal $deal): JsonResponse
     {
         $purchasingStage = $deal->stages()
