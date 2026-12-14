@@ -223,9 +223,7 @@ export default function PipelinePage() {
       setValidationResult(result)
     } catch (err) {
       setError(
-        err instanceof ApiError
-          ? err.message
-          : "Pipeline validation failed."
+        err instanceof ApiError ? err.message : "Pipeline validation failed."
       )
     } finally {
       setRunning(false)
@@ -250,7 +248,9 @@ export default function PipelinePage() {
         selectedMod.module_id,
         payload
       )
-      setNotice(`Imported ${result.imported_count} record(s) into ${selectedMod.name}.`)
+      setNotice(
+        `Imported ${result.imported_count} record(s) into ${selectedMod.name}.`
+      )
       setImportFile(null)
       setJsonInput("")
     } catch (err) {
@@ -311,7 +311,7 @@ export default function PipelinePage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1.5 min-w-[260px]">
+        <div className="min-w-[260px] space-y-1.5">
           <Label htmlFor="pipeline-module">Target module</Label>
           <Select
             id="pipeline-module"
@@ -413,7 +413,9 @@ export default function PipelinePage() {
               <Button
                 variant="outline"
                 onClick={() => void handleValidate()}
-                disabled={!canRunPipeline || running || loadingMod || !selectedMod}
+                disabled={
+                  !canRunPipeline || running || loadingMod || !selectedMod
+                }
               >
                 {running ? (
                   <Loader2 className="mr-1.5 size-4 animate-spin" />
@@ -456,7 +458,9 @@ export default function PipelinePage() {
                     <ul className="max-h-48 space-y-1 overflow-y-auto text-xs text-destructive">
                       {validationResult.errors.map((errItem, idx) => (
                         <li key={idx}>
-                          {errItem.row !== undefined ? `Row ${errItem.row}: ` : ""}
+                          {errItem.row !== undefined
+                            ? `Row ${errItem.row}: `
+                            : ""}
                           {errItem.field ? `${errItem.field} — ` : ""}
                           {errItem.message ??
                             (errItem.errors
@@ -477,8 +481,8 @@ export default function PipelinePage() {
             <div>
               <CardTitle>Pipeline validation rules</CardTitle>
               <CardDescription>
-                Rules enforced on {selectedMod?.name ?? "module"} during
-                dry-run validation and file/JSON imports.
+                Rules enforced on {selectedMod?.name ?? "module"} during dry-run
+                validation and file/JSON imports.
               </CardDescription>
             </div>
             {canManage && (
@@ -525,7 +529,7 @@ export default function PipelinePage() {
                       )}
                     </div>
                     {canManage && (
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex shrink-0 items-center gap-1.5">
                         <Button
                           variant="outline"
                           size="sm"
@@ -553,7 +557,7 @@ export default function PipelinePage() {
                 onSubmit={handleAddRule}
                 className="space-y-3 rounded-md border bg-muted/30 p-3"
               >
-                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
                   Add rule
                 </p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

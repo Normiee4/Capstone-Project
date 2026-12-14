@@ -81,17 +81,12 @@ export default function WorkspaceOverviewPage() {
   const activeCount = modules.filter((m) => m.status === "active").length
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Workspace overview
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Signed in as {user?.name}. Inspect registered modules and connected
-            external systems.
-          </p>
-        </div>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <p className="text-sm text-muted-foreground">
+          Signed in as {user?.name}. Inspect registered modules and connected
+          external systems.
+        </p>
 
         <div className="flex items-center gap-2">
           <Button
@@ -101,7 +96,9 @@ export default function WorkspaceOverviewPage() {
             onClick={() => void load()}
             disabled={loading}
           >
-            <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw
+              className={`size-3.5 ${loading ? "animate-spin" : ""}`}
+            />
             Refresh
           </Button>
           <Link href="/workspace/modules">
@@ -343,7 +340,7 @@ function StatCard({
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardDescription className="text-xs font-medium uppercase tracking-wider">
+        <CardDescription className="text-xs font-medium tracking-wider uppercase">
           {label}
         </CardDescription>
         <div className="text-2xl font-semibold tracking-tight tabular-nums">

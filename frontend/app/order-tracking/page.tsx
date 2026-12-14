@@ -68,11 +68,7 @@ export default function OrderTrackingListPage() {
         title="Couldn't load deals"
         description={list.errorMessage ?? "Unable to reach the server."}
         action={
-          <PillButton
-            variant="secondary"
-            size="sm"
-            onClick={list.retry}
-          >
+          <PillButton variant="secondary" size="sm" onClick={list.retry}>
             Retry
           </PillButton>
         }

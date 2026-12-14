@@ -127,9 +127,7 @@ export interface EmployeeOverview {
 }
 
 export type ModuleOverview =
-  | SuperAdminOverview
-  | DeptHeadOverview
-  | EmployeeOverview
+  SuperAdminOverview | DeptHeadOverview | EmployeeOverview
 
 export interface PaginationMeta {
   current_page: number

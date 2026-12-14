@@ -19,7 +19,13 @@ export function ReturnModal({
   return <ReturnForm dealId={dealId} onClose={onClose} />
 }
 
-function ReturnForm({ dealId, onClose }: { dealId: string; onClose: () => void }) {
+function ReturnForm({
+  dealId,
+  onClose,
+}: {
+  dealId: string
+  onClose: () => void
+}) {
   const form = useReturnForm(dealId, onClose)
 
   return (
@@ -50,13 +56,13 @@ function ReturnForm({ dealId, onClose }: { dealId: string; onClose: () => void }
         </>
       }
     >
-      <form
-        id="return-deal-form"
-        onSubmit={form.submit}
-        className="space-y-4"
-      >
+      <form id="return-deal-form" onSubmit={form.submit} className="space-y-4">
         {form.error ? (
-          <Banner tone="danger" title="Cannot return" description={form.error} />
+          <Banner
+            tone="danger"
+            title="Cannot return"
+            description={form.error}
+          />
         ) : null}
 
         <label className="block space-y-1.5">

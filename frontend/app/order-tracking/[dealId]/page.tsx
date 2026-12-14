@@ -29,7 +29,11 @@ function backLink(label: string) {
 
 function DetailSkeleton() {
   return (
-    <div className="space-y-6" aria-busy="true" aria-label="Loading deal details">
+    <div
+      className="space-y-6"
+      aria-busy="true"
+      aria-label="Loading deal details"
+    >
       <div className="h-24 animate-pulse rounded-xl border border-border-soft bg-muted" />
       <div className="h-20 animate-pulse rounded-xl border border-border-soft bg-muted" />
       <div className="h-44 animate-pulse rounded-xl border border-border-soft bg-muted" />

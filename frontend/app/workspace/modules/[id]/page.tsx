@@ -375,9 +375,9 @@ export default function ModuleDetailPage() {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-2xl font-semibold tracking-tight">
+              <h2 className="text-xl font-semibold tracking-tight">
                 {mod.name}
-              </h1>
+              </h2>
               <Badge variant="outline">{mod.type}</Badge>
               <Badge
                 variant={mod.status === "active" ? "success" : "secondary"}

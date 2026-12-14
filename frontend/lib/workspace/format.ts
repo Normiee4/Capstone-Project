@@ -73,7 +73,11 @@ export function dateFull(iso?: string): string {
   if (!iso) return "—"
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return iso
-  return d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })
+  return d.toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  })
 }
 
 export function dateTime(iso?: string): string {
@@ -106,12 +110,18 @@ export function fmtList(items: string[], max = 3): string {
   return `${items.slice(0, max).join(", ")} +${items.length - max} more`
 }
 
-export function toCsv(headers: string[], rows: Array<Array<string | number | undefined>>): string {
+export function toCsv(
+  headers: string[],
+  rows: Array<Array<string | number | undefined>>
+): string {
   const esc = (val: string | number | undefined) => {
     const s = val === undefined || val === null ? "" : String(val)
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
-  return [headers.map(esc).join(","), ...rows.map((r) => r.map(esc).join(","))].join("\n")
+  return [
+    headers.map(esc).join(","),
+    ...rows.map((r) => r.map(esc).join(",")),
+  ].join("\n")
 }
 
 export function downloadCsv(filename: string, csv: string): void {

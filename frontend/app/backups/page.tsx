@@ -67,7 +67,7 @@ export default function BackupsPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <section className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           label="Last snapshot"
@@ -199,7 +199,8 @@ export default function BackupsPage() {
               </div>
             ) : (
               <p className="border-t border-border-soft pt-3 text-xs text-muted-foreground">
-                Only the Organization admin can edit the schedule or trigger a manual snapshot.
+                Only the Organization admin can edit the schedule or trigger a
+                manual snapshot.
               </p>
             )}
           </form>
@@ -219,7 +220,9 @@ export default function BackupsPage() {
               description="Every module serves the snapshot contents after a restore. Records, rule edits, and pipeline runs recorded after the snapshot timestamp are excluded."
             />
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Select <strong>Restore</strong> on any verified snapshot in the history table below. You will be asked to confirm before any rollback is logged.
+              Select <strong>Restore</strong> on any verified snapshot in the
+              history table below. You will be asked to confirm before any
+              rollback is logged.
             </p>
           </div>
         </Panel>
@@ -261,20 +264,26 @@ export default function BackupsPage() {
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-border-soft bg-background/40 text-muted-foreground">
-                  <th className="py-3 pl-6 pr-3 font-semibold">Snapshot ID</th>
+                  <th className="py-3 pr-3 pl-6 font-semibold">Snapshot ID</th>
                   <th className="px-3 py-3 font-semibold">Created</th>
                   <th className="px-3 py-3 font-semibold">Trigger</th>
                   <th className="px-3 py-3 text-right font-semibold">Size</th>
-                  <th className="px-3 py-3 text-right font-semibold">Duration</th>
-                  <th className="px-3 py-3 text-right font-semibold">Records</th>
+                  <th className="px-3 py-3 text-right font-semibold">
+                    Duration
+                  </th>
+                  <th className="px-3 py-3 text-right font-semibold">
+                    Records
+                  </th>
                   <th className="px-3 py-3 font-semibold">Status</th>
-                  <th className="py-3 pl-3 pr-6 text-right font-semibold">Action</th>
+                  <th className="py-3 pr-6 pl-3 text-right font-semibold">
+                    Action
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-soft">
                 {items.map((item) => (
                   <tr key={item.id} className="hover:bg-background/40">
-                    <td className="py-3.5 pl-6 pr-3 font-mono font-semibold text-foreground">
+                    <td className="py-3.5 pr-3 pl-6 font-mono font-semibold text-foreground">
                       {item.id}
                     </td>
                     <td className="px-3 py-3.5">
@@ -306,7 +315,7 @@ export default function BackupsPage() {
                     <td className="px-3 py-3.5">
                       <Badge variant="ok">Verified</Badge>
                     </td>
-                    <td className="py-3.5 pl-3 pr-6 text-right">
+                    <td className="py-3.5 pr-6 pl-3 text-right">
                       {canManage ? (
                         <PillButton
                           variant="secondary"
@@ -341,7 +350,8 @@ export default function BackupsPage() {
             <span className="font-mono font-semibold text-foreground">
               {restoreTarget}
             </span>
-            ? Changes made after this snapshot was captured will not be included.
+            ? Changes made after this snapshot was captured will not be
+            included.
           </p>
           <div className="flex justify-end gap-2">
             <PillButton

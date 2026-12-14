@@ -11,8 +11,16 @@ const PER_PAGE = 20
 
 export function useDealsList() {
   const { isLoading: authLoading, isAuthenticated } = useAuth()
-  const { stage, status, search, page, setStage, setStatus, setSearch, setPage } =
-    useOrderTrackingFilters()
+  const {
+    stage,
+    status,
+    search,
+    page,
+    setStage,
+    setStatus,
+    setSearch,
+    setPage,
+  } = useOrderTrackingFilters()
 
   const q = useDebouncedValue(search.trim(), 250)
 

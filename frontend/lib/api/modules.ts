@@ -60,10 +60,13 @@ export const modulesApi = {
   },
 
   async create(payload: CreateModulePayload) {
-    const res = await apiRequest<{ data: ModuleItem } | ModuleItem>("/modules", {
-      method: "POST",
-      body: payload,
-    })
+    const res = await apiRequest<{ data: ModuleItem } | ModuleItem>(
+      "/modules",
+      {
+        method: "POST",
+        body: payload,
+      }
+    )
     return "data" in res ? res.data : res
   },
 

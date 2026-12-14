@@ -17,10 +17,7 @@ import {
 import { ApproveModal } from "./approve-modal"
 import { ReturnModal } from "./return-modal"
 import { ValidateModal } from "./validate-modal"
-import type {
-  AccountingReview,
-  StageDetail,
-} from "@/lib/order-tracking/types"
+import type { AccountingReview, StageDetail } from "@/lib/order-tracking/types"
 
 interface Props {
   dealId: string
@@ -91,14 +88,14 @@ export function AccountingPanel({
 
       {review ? (
         <div className="space-y-4 px-6 py-5">
-          <dl className="grid grid-cols-2 gap-3">
+          <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {totals.map(([label, value]) => (
               <div
                 key={label}
                 className="rounded-lg border border-border-soft bg-background px-4 py-3"
               >
                 <dt className="text-[11px] text-muted-foreground">{label}</dt>
-                <dd className="mt-1 font-mono text-sm font-semibold tabular-nums text-foreground">
+                <dd className="mt-1 font-mono text-sm font-semibold text-foreground tabular-nums">
                   ₱{fmtDec(value, 2)}
                 </dd>
               </div>

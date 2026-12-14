@@ -41,7 +41,7 @@ export function StatusChip({
     <span
       title={title}
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium leading-none",
+        "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] leading-none font-medium whitespace-nowrap",
         TONE_STYLES[tone],
         mono && "font-mono",
         className
@@ -79,7 +79,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-semibold tracking-wide",
+        "inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold tracking-wide whitespace-nowrap",
         styles[variant],
         className
       )}
@@ -131,7 +131,7 @@ export function MetricCard({
       </div>
       <p
         className={cn(
-          "font-sans text-2xl font-semibold leading-none tracking-tight tabular-nums sm:text-3xl",
+          "font-sans text-2xl leading-none font-semibold tracking-tight tabular-nums sm:text-3xl",
           accent ? "text-signal" : "text-foreground"
         )}
       >
@@ -181,15 +181,19 @@ export function PanelHeader({
   return (
     <div className="flex flex-col gap-3 border-b border-border-soft px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0 space-y-0.5">
-        <h2 className="text-[15px] font-semibold leading-snug tracking-tight text-foreground">
+        <h2 className="text-[15px] leading-snug font-semibold tracking-tight text-foreground">
           {title}
         </h2>
         {subtitle ? (
-          <p className="text-xs leading-relaxed text-muted-foreground">{subtitle}</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {subtitle}
+          </p>
         ) : null}
       </div>
       {actions ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {actions}
+        </div>
       ) : null}
     </div>
   )
@@ -242,7 +246,8 @@ export function Banner({
   const styles = {
     info: "border-border-soft border-l-signal bg-signal-soft/70 text-foreground",
     warn: "border-warn/30 border-l-warn bg-warn-soft/80 text-foreground",
-    danger: "border-danger/30 border-l-danger bg-danger-soft/80 text-foreground",
+    danger:
+      "border-danger/30 border-l-danger bg-danger-soft/80 text-foreground",
     ok: "border-success/30 border-l-success bg-success-soft/80 text-foreground",
   }
 
@@ -286,15 +291,14 @@ export function PillButton({
 }) {
   const variants = {
     primary:
-      "bg-primary text-primary-foreground hover:bg-[#2b5592] active:bg-[#00364d] border-transparent",
+      "bg-primary text-primary-foreground hover:bg-primary/80 border-transparent",
     outline:
       "bg-transparent text-signal border-signal/70 hover:bg-signal-soft hover:border-signal border",
     secondary:
       "bg-surface-warm text-foreground-2 border-border-soft hover:border-border border",
     ghost:
       "bg-transparent text-foreground-2 hover:bg-surface-warm border-transparent border",
-    danger:
-      "bg-danger text-white hover:bg-danger/85 border-transparent",
+    danger: "bg-danger text-white hover:bg-danger/85 border-transparent",
   }
   const sizes = {
     sm: "h-9 px-3.5 text-xs",
@@ -304,7 +308,7 @@ export function PillButton({
   return (
     <button
       className={cn(
-        "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45",
+        "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45",
         variants[variant],
         sizes[size],
         className
@@ -362,7 +366,10 @@ export function Modal({
       >
         <div className="flex items-start justify-between gap-4 border-b border-border-soft px-6 py-4">
           <div>
-            <h2 id="modal-title" className="text-base font-semibold text-foreground">
+            <h2
+              id="modal-title"
+              className="text-base font-semibold text-foreground"
+            >
               {title}
             </h2>
             {subtitle ? (

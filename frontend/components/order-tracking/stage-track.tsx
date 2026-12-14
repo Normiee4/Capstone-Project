@@ -68,10 +68,7 @@ export function StageTrack({ stages }: { stages: StageDetail[] }) {
                   {icon ?? index + 1}
                 </span>
                 {index < STAGE_ORDER.length - 1 ? (
-                  <span
-                    aria-hidden="true"
-                    className="h-px flex-1 bg-border"
-                  />
+                  <span aria-hidden="true" className="h-px flex-1 bg-border" />
                 ) : null}
               </div>
 

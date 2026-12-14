@@ -63,8 +63,8 @@ function ApproveConfirm({
         ) : null}
         <p className="text-sm leading-relaxed text-foreground-2">
           Confirm that the validated totals and payment terms for this deal are
-          correct. The approval is recorded on the deal&apos;s order activity and
-          cannot be undone from this screen.
+          correct. The approval is recorded on the deal&apos;s order activity
+          and cannot be undone from this screen.
         </p>
       </div>
     </Modal>

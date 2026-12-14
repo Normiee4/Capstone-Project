@@ -12,6 +12,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Generated design assets and agent scripts, not app source.
+    "assets/**",
+    "scripts/**",
+    ".agents/**",
   ]),
 ]);
 

@@ -30,7 +30,12 @@ export function validateRecord(
 
     if (rule.type === "required") {
       if (str === "") {
-        reasons.push({ ruleId: rule.id, field: rule.field, message: rule.label, value: "(empty)" })
+        reasons.push({
+          ruleId: rule.id,
+          field: rule.field,
+          message: rule.label,
+          value: "(empty)",
+        })
       }
       continue
     }
@@ -40,11 +45,26 @@ export function validateRecord(
       const min = rule.params?.min
       const max = rule.params?.max
       if (Number.isNaN(n)) {
-        reasons.push({ ruleId: rule.id, field: rule.field, message: rule.label, value: str || "(empty)" })
+        reasons.push({
+          ruleId: rule.id,
+          field: rule.field,
+          message: rule.label,
+          value: str || "(empty)",
+        })
       } else if (min !== undefined && n < min) {
-        reasons.push({ ruleId: rule.id, field: rule.field, message: rule.label, value: str })
+        reasons.push({
+          ruleId: rule.id,
+          field: rule.field,
+          message: rule.label,
+          value: str,
+        })
       } else if (max !== undefined && n > max) {
-        reasons.push({ ruleId: rule.id, field: rule.field, message: rule.label, value: str })
+        reasons.push({
+          ruleId: rule.id,
+          field: rule.field,
+          message: rule.label,
+          value: str,
+        })
       }
       continue
     }
@@ -52,7 +72,12 @@ export function validateRecord(
     if (rule.type === "allowed") {
       const allowed = rule.params?.values ?? []
       if (!allowed.includes(str)) {
-        reasons.push({ ruleId: rule.id, field: rule.field, message: rule.label, value: str || "(empty)" })
+        reasons.push({
+          ruleId: rule.id,
+          field: rule.field,
+          message: rule.label,
+          value: str || "(empty)",
+        })
       }
       continue
     }
@@ -61,11 +86,21 @@ export function validateRecord(
       if (rule.params?.kind === "date") {
         const d = new Date(str)
         if (!str || Number.isNaN(d.getTime())) {
-          reasons.push({ ruleId: rule.id, field: rule.field, message: rule.label, value: str || "(empty)" })
+          reasons.push({
+            ruleId: rule.id,
+            field: rule.field,
+            message: rule.label,
+            value: str || "(empty)",
+          })
         }
       } else if (rule.params?.kind === "email") {
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str)) {
-          reasons.push({ ruleId: rule.id, field: rule.field, message: rule.label, value: str || "(empty)" })
+          reasons.push({
+            ruleId: rule.id,
+            field: rule.field,
+            message: rule.label,
+            value: str || "(empty)",
+          })
         }
       }
       continue
@@ -77,12 +112,20 @@ export function validateRecord(
       const dup = mod.records.some((existing) => {
         if (String(existing[rule.field] ?? "").trim() !== str) return false
         if (scope) {
-          return String(existing[scope] ?? "").trim() === String(record[scope] ?? "").trim()
+          return (
+            String(existing[scope] ?? "").trim() ===
+            String(record[scope] ?? "").trim()
+          )
         }
         return true
       })
       if (dup) {
-        reasons.push({ ruleId: rule.id, field: rule.field, message: rule.label, value: str })
+        reasons.push({
+          ruleId: rule.id,
+          field: rule.field,
+          message: rule.label,
+          value: str,
+        })
       }
     }
   }
@@ -159,7 +202,10 @@ export function buildRulesForSchema(schema: SchemaField[]): ValidationRule[] {
   return rules
 }
 
-export function computeMetric(mod: WorkspaceModule, metric: ModuleMetricDef): number {
+export function computeMetric(
+  mod: WorkspaceModule,
+  metric: ModuleMetricDef
+): number {
   const rows = mod.records
   if (metric.type === "count") return rows.length
 
@@ -191,13 +237,17 @@ export function computeMetric(mod: WorkspaceModule, metric: ModuleMetricDef): nu
 
   if (metric.type === "countWhere" && metric.field) {
     const targets = metric.params?.values ?? []
-    return rows.filter((row) => targets.includes(String(row[metric.field!] ?? ""))).length
+    return rows.filter((row) =>
+      targets.includes(String(row[metric.field!] ?? ""))
+    ).length
   }
 
   return 0
 }
 
-export function computeTrend(mod: WorkspaceModule): Array<{ label: string; value: number }> {
+export function computeTrend(
+  mod: WorkspaceModule
+): Array<{ label: string; value: number }> {
   const cfg = mod.dashboard.trend
   if (!cfg) return []
 
@@ -205,7 +255,8 @@ export function computeTrend(mod: WorkspaceModule): Array<{ label: string; value
     const map = new Map<string, number>()
     for (const row of mod.records) {
       const key = String(row[cfg.field] ?? "Unknown")
-      const val = cfg.type === "count" ? 1 : toNumeric(row.gross ?? row.amount ?? 1)
+      const val =
+        cfg.type === "count" ? 1 : toNumeric(row.gross ?? row.amount ?? 1)
       map.set(key, (map.get(key) ?? 0) + (Number.isNaN(val) ? 0 : val))
     }
     return Array.from(map.entries())
@@ -220,13 +271,21 @@ export function computeTrend(mod: WorkspaceModule): Array<{ label: string; value
     const d = new Date(now)
     d.setDate(d.getDate() - i)
     const key = d.toISOString().slice(0, 10)
-    const label = d.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+    const label = d.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+    })
     buckets.push({ key, label, value: 0 })
   }
   const byKey = new Map(buckets.map((b) => [b.key, b]))
 
   for (const row of mod.records) {
-    const rawDate = row.updatedAt ?? row.placedAt ?? row.issuedAt ?? row.openedAt ?? row._ingestedAt
+    const rawDate =
+      row.updatedAt ??
+      row.placedAt ??
+      row.issuedAt ??
+      row.openedAt ??
+      row._ingestedAt
     if (!rawDate || typeof rawDate === "boolean") continue
     const d = new Date(String(rawDate))
     if (Number.isNaN(d.getTime())) continue
@@ -240,7 +299,9 @@ export function computeTrend(mod: WorkspaceModule): Array<{ label: string; value
   return buckets.map(({ label, value }) => ({ label, value }))
 }
 
-export function computeGroup(mod: WorkspaceModule): Array<{ label: string; value: number }> {
+export function computeGroup(
+  mod: WorkspaceModule
+): Array<{ label: string; value: number }> {
   const cfg = mod.dashboard.group
   if (!cfg) return []
   const map = new Map<string, number>()
@@ -248,9 +309,7 @@ export function computeGroup(mod: WorkspaceModule): Array<{ label: string; value
   for (const row of mod.records) {
     const key = String(row[cfg.field] ?? "Unassigned")
     const inc =
-      cfg.type === "count"
-        ? 1
-        : toNumeric(row[cfg.valueField ?? cfg.field])
+      cfg.type === "count" ? 1 : toNumeric(row[cfg.valueField ?? cfg.field])
     map.set(key, (map.get(key) ?? 0) + (Number.isNaN(inc) ? 0 : inc))
   }
 
