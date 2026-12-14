@@ -23,7 +23,6 @@ class Bitrix24DealSourceTest extends TestCase
         parent::setUp();
 
         Http::preventStrayRequests();
-        Http::fake();
         config()->set('services.bitrix24.webhook_url', self::FAKE_WEBHOOK);
     }
 
