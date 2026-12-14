@@ -56,9 +56,11 @@ class InventoryService
 
     public function receive(PurchaseOrder $po, User $actor, array $data): array
     {
-        return DB::transaction(function () use ($po, $actor, $data): array {
-            $deal = $po->deal()->firstOrFail();
+        // Keep this non-locking deal read outside the transaction so it does not fix
+        // the MySQL REPEATABLE READ snapshot before the row locks.
+        $deal = $po->deal()->firstOrFail();
 
+        return DB::transaction(function () use ($po, $actor, $data, $deal): array {
             $inventoryStage = $deal->stages()
                 ->where('stage', 'inventory')
                 ->lockForUpdate()
