@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v1.15` (modified: specified the deal purchase-order list read endpoint; see Revision History)
+- **Version:** `v1.16` (modified: specified the `rr.generated` timeline event; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -13,6 +13,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v1.16 | **Modified (2026-12-14).** Specified that `GET /deals/{deal}/timeline` returns `rr.generated` (Inventory receiving) alongside the existing events, in chronological order and with the standard event fields only, and documented the returned event types. No migration, new endpoint, or other response-shape change is included. | 5, 8 |
 | v1.15 | **Modified (2026-12-14).** Specified `GET /deals/{deal}/purchase-orders`, including all-status PO listing, ascending `po_id` order, the existing PO preview response shape, deal-view authorization, empty-list behavior, read-only guarantees, and acceptance criteria. No migration or existing endpoint/response-shape changes are included. | 3A, 5, 7, 8 |
 | v1.14 | **Modified (2026-12-14).** Specified the read-only Bitrix24 inbound import slice: poll every 5 minutes, stage-history discovery, overlap and import cutoff, deal/item mapping, duplicate suppression, zero-price bundled items, fake-HTTP tests, and the polling/open-item decisions. No outbound write-back is added in this slice. | 1, 3, 3A, 6, 7, 8, 9 |
 | v1.13 | **Modified (2026-12-13).** Specified the first Inventory slice: PO lookup, receiving-report creation, ordered CoR checks, serial and receipt behavior, PO/stage completion rules, MySQL/SQLite migrations, and acceptance criteria. RR preview, Inventory reservation figures, restock receiving, PO cancellation, role-specific serial entry, technician verification, and the Technical route decision remain deferred. | 3, 3A, 5, 7, 8, 9 |
@@ -725,7 +726,7 @@ Manual and read contracts for this slice:
 - `POST /deals` accepts the canonical Lead CRM JSON payload and calls `DealImportService::import()`; success is `201`, import-chain failures are `422`, and structural validation uses Laravel's default `422` shape. The request limits are `bitrix_deal_id` at 50 characters, `deal_number` at 100 characters, `bitrix_client_ref` at 100 characters, `items[].product_name` at 255 characters, `items[].quantity` at the unsigned-integer maximum `4294967295`, and `items[].unit_price` at `9999999999999.99` with at most 2 decimal places. Rejected structural values create no deal, import failure, or stage event.
 - `GET /deals` uses the existing deal-stage and role visibility rules, with `stage`, `status`, `q`, `page`, `per_page`, and `sort` query parameters.
 - `GET /deals/{deal}` returns the deal, items, ordered stage statuses, and Accounting review summary.
-- `GET /deals/{deal}/timeline` returns deal-bound stage events in order; later-stage tables that do not exist yet do not add invented timeline events.
+- `GET /deals/{deal}/timeline` returns deal-bound stage events in order (by creation time, then `event_id`). The returned event types are `deal.imported`, `check.failed`, `review.validated`, `review.approved`, `review.returned`, `po.drafted`, `po.generated`, and `rr.generated`; other event types are not returned until their slices are specified, and later-stage tables that do not exist yet do not add invented timeline events. Each returned event has exactly `event_id`, `type`, `stage`, `user_id`, and `occurred_at`; only `review.returned` adds `reason` and `deal_review_id`.
 - `GET /lookups/{type}` and `GET /my-stages` return active lookup rows and the authenticated user's deduplicated stage assignments respectively.
 
 ### Laravel event contract
@@ -976,6 +977,8 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-136 | PO previews are collected for the deal list | A list response is built | Every entry exactly matches the existing PO preview shape: `po_id`, `po_number`, `deal_id`, `deal_number`, `source_type`, `supplier_name`, `payment_term_id`, `status`, `items[]`, and `total`; items contain exactly `po_item_id`, `deal_item_id`, `product_name`, `quantity`, `unit_cost`, and `line_total`; `unit_cost`, `line_total`, and `total` are two-decimal strings |
 | AC-137 | The deal purchase-order list endpoint is requested | Authentication or deal-view authorization is checked | Unauthenticated requests return `401`; authenticated requests without `tracking.view` against the deal return `403`; an unknown deal route resolves to `404` |
 | AC-138 | The deal purchase-order list endpoint is requested successfully | The read completes | No PO or deal stage/status changes, no `stage_events` row is written, and no Laravel event is dispatched |
+| AC-139 | A receipt has succeeded on a deal | `GET /deals/{deal}/timeline` is called by a user with deal-view authorization | The timeline includes the `rr.generated` event with `stage` `inventory`, the receiving user's `user_id`, and `occurred_at`; it carries no `reason` or `deal_review_id` field |
+| AC-140 | A deal has Purchasing and Inventory events, including `po.drafted`, `po.generated`, and `rr.generated` | The timeline is requested | The events are returned in chronological order (creation time, then `event_id`), and only `review.returned` carries a `reason` field |
 
 Manual import and read-contract verification for this slice:
 - [ ] Synthetic JSON deals import through `POST /deals` and business-invalid values create `import_failures` with `422` responses.
