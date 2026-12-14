@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\OrderTracking;
 
+use App\Events\DealStageCompleted;
+use App\Events\TrackingActionCompleted;
 use App\Models\OrderTracking\Deal;
 use App\Models\OrderTracking\StageAssignment;
 use App\Models\OrderTracking\StageEvent;
@@ -12,6 +14,7 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -475,6 +478,150 @@ class PurchasingStageTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_ac134_deal_purchase_order_list_includes_mixed_statuses_in_po_id_order(): void
+    {
+        $this->assertPurchasingSchemaExists();
+        $actor = $this->actor('super_admin');
+        $deal = $this->deal('in_progress');
+        $item = $this->item($deal);
+
+        $received = $this->directPo($deal, $item, 'received', 'AC134-RECEIVED');
+        $draft = $this->directPo($deal, $item, 'draft', 'AC134-DRAFT');
+        $generated = $this->directPo($deal, $item, 'generated', 'AC134-GENERATED');
+
+        $otherDeal = $this->deal('in_progress');
+        $otherItem = $this->item($otherDeal);
+        $this->directPo($otherDeal, $otherItem, 'draft', 'AC134-OTHER');
+
+        $expectedIds = collect([$received, $draft, $generated])
+            ->pluck('po_id')
+            ->sort()
+            ->values()
+            ->all();
+
+        $response = $this->actingAs($actor, 'sanctum')
+            ->getJson($this->createUrl($deal))
+            ->assertOk();
+
+        $actualIds = array_column($response->json('data'), 'po_id');
+
+        $this->assertSame($expectedIds, $actualIds);
+        $this->assertContains($draft->po_id, $actualIds);
+        $this->assertNotContains(
+            DB::table('purchase_orders')->where('deal_id', $otherDeal->deal_id)->value('po_id'),
+            $actualIds,
+        );
+    }
+
+    public function test_ac135_deal_purchase_order_list_returns_empty_data(): void
+    {
+        $this->assertPurchasingSchemaExists();
+        $actor = $this->actor('super_admin');
+        $deal = $this->deal('in_progress');
+
+        $this->actingAs($actor, 'sanctum')
+            ->getJson($this->createUrl($deal))
+            ->assertOk()
+            ->assertExactJson(['data' => []]);
+    }
+
+    public function test_ac136_deal_purchase_order_list_matches_preview_shape_and_money_format(): void
+    {
+        $this->assertPurchasingSchemaExists();
+        $actor = $this->actor('super_admin');
+        $deal = $this->deal('in_progress');
+        $item = $this->item($deal);
+        $this->directPo($deal, $item, 'draft', 'AC136-DRAFT', '37.50');
+
+        $response = $this->actingAs($actor, 'sanctum')
+            ->getJson($this->createUrl($deal))
+            ->assertOk();
+
+        $this->assertCount(1, $response->json('data'));
+        foreach ($response->json('data') as $entry) {
+            $this->assertSame(
+                ['po_id', 'po_number', 'deal_id', 'deal_number', 'source_type', 'supplier_name', 'payment_term_id', 'status', 'items', 'total'],
+                array_keys($entry),
+            );
+            $this->assertMatchesRegularExpression('/^\d+\.\d{2}$/', $entry['total']);
+
+            foreach ($entry['items'] as $poItem) {
+                $this->assertSame(
+                    ['po_item_id', 'deal_item_id', 'product_name', 'quantity', 'unit_cost', 'line_total'],
+                    array_keys($poItem),
+                );
+                $this->assertMatchesRegularExpression('/^\d+\.\d{2}$/', $poItem['unit_cost']);
+                $this->assertMatchesRegularExpression('/^\d+\.\d{2}$/', $poItem['line_total']);
+            }
+        }
+
+        $this->assertSame('37.50', $response->json('data.0.items.0.unit_cost'));
+        $this->assertSame('75.00', $response->json('data.0.items.0.line_total'));
+        $this->assertSame('75.00', $response->json('data.0.total'));
+    }
+
+    public function test_ac137_deal_purchase_order_list_authentication_and_authorization(): void
+    {
+        $this->assertPurchasingSchemaExists();
+        $deal = $this->deal('in_progress');
+
+        $this->getJson($this->createUrl($deal))
+            ->assertUnauthorized();
+
+        $unownedEmployee = $this->actor('employee');
+        $this->actingAs($unownedEmployee, 'sanctum')
+            ->getJson($this->createUrl($deal))
+            ->assertForbidden();
+
+        $admin = $this->actor('super_admin');
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/order-tracking/deals/99999999/purchase-orders')
+            ->assertNotFound();
+    }
+
+    public function test_ac138_deal_purchase_order_list_is_read_only(): void
+    {
+        $this->assertPurchasingSchemaExists();
+        $actor = $this->actor('super_admin');
+        $deal = $this->deal('in_progress');
+        $item = $this->item($deal);
+        $this->directPo($deal, $item, 'draft', 'AC138-DRAFT');
+        $this->directPo($deal, $item, 'generated', 'AC138-GENERATED');
+
+        $beforeStages = $this->stageSnapshot($deal);
+        $beforePoStatuses = DB::table('purchase_orders')
+            ->where('deal_id', $deal->deal_id)
+            ->orderBy('po_id')
+            ->pluck('status', 'po_id')
+            ->all();
+        $beforeEventCount = StageEvent::query()->where('deal_id', $deal->deal_id)->count();
+
+        Event::fake([
+            TrackingActionCompleted::class,
+            DealStageCompleted::class,
+        ]);
+
+        $this->actingAs($actor, 'sanctum')
+            ->getJson($this->createUrl($deal))
+            ->assertOk();
+
+        $this->assertEquals($beforeStages, $this->stageSnapshot($deal));
+        $this->assertSame(
+            $beforePoStatuses,
+            DB::table('purchase_orders')
+                ->where('deal_id', $deal->deal_id)
+                ->orderBy('po_id')
+                ->pluck('status', 'po_id')
+                ->all(),
+        );
+        $this->assertSame(
+            $beforeEventCount,
+            StageEvent::query()->where('deal_id', $deal->deal_id)->count(),
+        );
+        Event::assertNotDispatched(TrackingActionCompleted::class);
+        Event::assertNotDispatched(DealStageCompleted::class);
+    }
+
     private function assertPurchasingSchemaExists(): void
     {
         $this->assertTrue(Schema::hasTable('purchase_orders'), 'The purchase_orders table must exist.');
@@ -516,6 +663,34 @@ class PurchasingStageTest extends TestCase
             'quantity' => 2,
             'unit_price' => '100.00',
         ]);
+    }
+
+    private function directPo(
+        Deal $deal,
+        object $item,
+        string $status,
+        string $suffix,
+        string $unitCost = '12.50',
+    ): object {
+        $po = $deal->purchaseOrders()->create([
+            'po_number' => 'PO-'.$suffix.'-'.$deal->deal_id,
+            'source_type' => 'customer_order',
+            'supplier_name' => 'Test Supplier',
+            'payment_term_id' => DB::table('payment_terms')
+                ->where('type', 'supplier')
+                ->where('is_active', true)
+                ->value('id'),
+            'status' => $status,
+        ]);
+
+        $po->items()->create([
+            'deal_item_id' => $item->deal_item_id,
+            'product_name' => $item->product_name,
+            'quantity' => $item->quantity,
+            'unit_cost' => $unitCost,
+        ]);
+
+        return $po;
     }
 
     private function approvedReview(Deal $deal, User $actor): object

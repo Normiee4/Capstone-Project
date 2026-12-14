@@ -22,6 +22,16 @@ use Illuminate\Support\Facades\DB;
 
 class PurchaseOrderService
 {
+    public function index(Deal $deal): array
+    {
+        return $deal->purchaseOrders()
+            ->with(['items', 'deal'])
+            ->orderBy('po_id')
+            ->get()
+            ->map(fn (PurchaseOrder $po): array => $this->previewShape($po))
+            ->all();
+    }
+
     public function create(Deal $deal, User $actor, array $data): array
     {
         return DB::transaction(function () use ($deal, $actor, $data): array {

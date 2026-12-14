@@ -48,6 +48,8 @@ Route::prefix('v1')->group(function () {
                 ->middleware('can:tracking.stage.approve');
             Route::post('/deals/{deal}/accounting/return', [AccountingApprovalController::class, 'returnDeal'])
                 ->middleware('can:tracking.stage.approve');
+            Route::get('/deals/{deal}/purchase-orders', [PurchaseOrderController::class, 'index'])
+                ->middleware('can:tracking.view,deal');
             Route::post('/deals/{deal}/purchase-orders', [PurchaseOrderController::class, 'store']);
             Route::get('/purchase-orders/{po}/preview', [PurchaseOrderController::class, 'preview']);
             Route::post('/purchase-orders/{po}/generate', [PurchaseOrderController::class, 'generate']);
