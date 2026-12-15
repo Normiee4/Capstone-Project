@@ -9,6 +9,7 @@ use App\Support\Action;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class UserAuthorizationTest extends TestCase
@@ -158,6 +159,115 @@ class UserAuthorizationTest extends TestCase
 
         $this->actingAs($admin, 'sanctum')
             ->deleteJson("/api/v1/users/{$admin->id}")
+            ->assertForbidden();
+    }
+
+    public function test_super_admin_can_create_a_user_with_a_hashed_password(): void
+    {
+        $admin = $this->actor('super_admin');
+
+        $response = $this->actingAs($admin, 'sanctum')->postJson('/api/v1/users', [
+            'name' => 'New Hire',
+            'email' => 'hire@example.com',
+            'password' => 'secret-password',
+            'role_id' => Role::where('role_name', 'employee')->value('role_id'),
+            'department_id' => $this->deptA->department_id,
+            'status' => 'active',
+        ]);
+
+        $response->assertCreated()
+            ->assertJsonPath('data.email', 'hire@example.com')
+            ->assertJsonMissingPath('data.password');
+
+        $stored = User::where('email', 'hire@example.com')->firstOrFail();
+        $this->assertNotSame('secret-password', $stored->password);
+        $this->assertTrue(Hash::check('secret-password', $stored->password));
+        $this->assertSame('active', $stored->status);
+    }
+
+    public function test_create_user_rejects_duplicate_email(): void
+    {
+        $admin = $this->actor('super_admin');
+        $existing = $this->employee($this->deptA);
+
+        $this->actingAs($admin, 'sanctum')->postJson('/api/v1/users', [
+            'name' => 'Duplicate',
+            'email' => $existing->email,
+            'password' => 'secret-password',
+        ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('email');
+
+        $this->assertDatabaseCount('users', 2);
+    }
+
+    public function test_employee_cannot_create_users(): void
+    {
+        $this->actingAs($this->actor('employee', $this->deptA), 'sanctum')
+            ->postJson('/api/v1/users', [
+                'name' => 'Sneaky',
+                'email' => 'sneaky@example.com',
+                'password' => 'secret-password',
+            ])
+            ->assertForbidden();
+
+        $this->assertDatabaseMissing('users', ['email' => 'sneaky@example.com']);
+    }
+
+    public function test_department_head_cannot_create_users_until_invite_flow_lands(): void
+    {
+        // dept_head holds users.invite, not users.create; the can:users.create
+        // route gate rejects them before guardProvisioning's dept-head branch
+        // runs (IAM-06 invite flow pending — see MEMORY.md).
+        $head = $this->actor('dept_head', $this->deptA);
+
+        $this->actingAs($head, 'sanctum')->postJson('/api/v1/users', [
+            'name' => 'Invitee',
+            'email' => 'invitee@example.com',
+            'password' => 'secret-password',
+            'role_id' => Role::where('role_name', 'employee')->value('role_id'),
+            'department_id' => $this->deptA->department_id,
+        ])->assertForbidden();
+
+        $this->assertDatabaseMissing('users', ['email' => 'invitee@example.com']);
+    }
+
+    public function test_super_admin_can_view_any_user(): void
+    {
+        $admin = $this->actor('super_admin');
+        $employee = $this->employee($this->deptB);
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson("/api/v1/users/{$employee->id}")
+            ->assertOk()
+            ->assertJsonPath('data.id', $employee->id)
+            ->assertJsonPath('data.email', $employee->email)
+            ->assertJsonMissingPath('data.password');
+    }
+
+    public function test_department_head_can_only_view_users_in_own_department(): void
+    {
+        $head = $this->actor('dept_head', $this->deptA);
+        $insider = $this->employee($this->deptA);
+        $outsider = $this->employee($this->deptB);
+
+        $this->actingAs($head, 'sanctum')
+            ->getJson("/api/v1/users/{$insider->id}")
+            ->assertOk()
+            ->assertJsonPath('data.id', $insider->id);
+
+        $this->actingAs($head, 'sanctum')
+            ->getJson("/api/v1/users/{$outsider->id}")
+            ->assertForbidden();
+    }
+
+    public function test_employee_cannot_view_any_user_record(): void
+    {
+        $viewer = $this->actor('employee', $this->deptA);
+        $target = $this->employee($this->deptA);
+
+        $this->actingAs($viewer, 'sanctum')
+            ->getJson("/api/v1/users/{$target->id}")
             ->assertForbidden();
     }
 }
