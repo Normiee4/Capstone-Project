@@ -9,6 +9,7 @@ import {
   currentBanner,
   currentStage,
 } from "@/lib/order-tracking/stages"
+import type { StageKey } from "@/lib/order-tracking/types"
 
 export function useDealDetail() {
   const { dealId } = useParams<{ dealId: string }>()
@@ -37,15 +38,20 @@ export function useDealDetail() {
   }
 
   const accountingStage = deal?.stages.find((s) => s.stage === "accounting")
-  // While my-stages is pending the Accounting buttons render disabled, never flash-hidden.
+  const purchasingStage = deal?.stages.find((s) => s.stage === "purchasing")
+  const inventoryStage = deal?.stages.find((s) => s.stage === "inventory")
+  // While my-stages is pending the stage buttons render disabled, never flash-hidden.
   const stagePending = myStages.isPending
-  const stageOk =
+  const stageAssigned = (stage: StageKey) =>
     stagePending ||
-    Boolean(myStages.data?.some((s) => s.stage === "accounting")) ||
+    Boolean(myStages.data?.some((s) => s.stage === stage)) ||
     user?.role === "super_admin" ||
     user?.role === "dept_head"
-  const canValidate = hasAction("tracking.act") && stageOk
-  const canApprove = hasAction("tracking.stage.approve") && stageOk
+  const canValidate = hasAction("tracking.act") && stageAssigned("accounting")
+  const canApprove =
+    hasAction("tracking.stage.approve") && stageAssigned("accounting")
+  const canPurchase = hasAction("tracking.act") && stageAssigned("purchasing")
+  const canReceive = hasAction("tracking.act") && stageAssigned("inventory")
 
   const banner = deal
     ? currentBanner(currentStage(deal.stages, deal.status))
@@ -65,8 +71,12 @@ export function useDealDetail() {
     banner,
     overall,
     accountingStage,
+    purchasingStage,
+    inventoryStage,
     stagePending,
     canValidate,
     canApprove,
+    canPurchase,
+    canReceive,
   }
 }

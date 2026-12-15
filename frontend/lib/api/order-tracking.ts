@@ -1,10 +1,16 @@
 import { apiRequest } from "./client"
 import type {
   ApproveResponse,
+  CreatePoPayload,
   DealDetail,
   DealListResponse,
+  GeneratePoResponse,
   LookupItem,
   MyStage,
+  PurchaseOrderLookup,
+  PurchaseOrderPreview,
+  ReceivePayload,
+  ReceiveResponse,
   ReturnPayload,
   ReturnResponse,
   StageKey,
@@ -83,5 +89,45 @@ export const orderTrackingApi = {
       `/order-tracking/deals/${dealId}/accounting/return`,
       { method: "POST", body: payload }
     )
+  },
+
+  async listPurchaseOrders(dealId: string) {
+    const res = await apiRequest<{ data: PurchaseOrderPreview[] }>(
+      `/order-tracking/deals/${dealId}/purchase-orders`
+    )
+    return res.data
+  },
+
+  createPurchaseOrder(dealId: string, payload: CreatePoPayload) {
+    return apiRequest<PurchaseOrderPreview>(
+      `/order-tracking/deals/${dealId}/purchase-orders`,
+      { method: "POST", body: payload }
+    )
+  },
+
+  previewPurchaseOrder(poId: number) {
+    return apiRequest<PurchaseOrderPreview>(
+      `/order-tracking/purchase-orders/${poId}/preview`
+    )
+  },
+
+  generatePurchaseOrder(poId: number) {
+    return apiRequest<GeneratePoResponse>(
+      `/order-tracking/purchase-orders/${poId}/generate`,
+      { method: "POST" }
+    )
+  },
+
+  lookupPurchaseOrder(poNumber: string) {
+    return apiRequest<PurchaseOrderLookup>(
+      `/order-tracking/purchase-orders/lookup/${encodeURIComponent(poNumber)}`
+    )
+  },
+
+  receiveReport(payload: ReceivePayload) {
+    return apiRequest<ReceiveResponse>(`/order-tracking/receiving-reports`, {
+      method: "POST",
+      body: payload,
+    })
   },
 }

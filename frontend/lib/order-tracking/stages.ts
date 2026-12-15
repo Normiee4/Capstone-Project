@@ -3,6 +3,8 @@ import { dateTime } from "@/lib/workspace/format"
 import type {
   AccountingReview,
   DealStatus,
+  PoSourceType,
+  PoStatus,
   StageKey,
   StageStatus,
   StageSummary,
@@ -63,12 +65,30 @@ export const DEAL_STATUS_META: Record<
   cancelled: { tone: "danger", label: "Cancelled" },
 }
 
+export const PO_STATUS_META: Record<PoStatus, { tone: Tone; label: string }> = {
+  draft: { tone: "neutral", label: "Draft" },
+  generated: { tone: "signal", label: "Generated" },
+  partially_received: { tone: "warn", label: "Partially received" },
+  received: { tone: "ok", label: "Received" },
+  superseded: { tone: "neutral", label: "Superseded" },
+  cancelled: { tone: "danger", label: "Cancelled" },
+}
+
+export const PO_SOURCE_LABELS: Record<PoSourceType, string> = {
+  customer_order: "Customer order",
+  reserved: "Reserved",
+  restock: "Restock",
+}
+
 export const EVENT_LABELS: Record<TimelineEventType, string> = {
   "deal.imported": "Deal imported",
   "check.failed": "Check failed",
   "review.validated": "Deal validated",
   "review.approved": "Deal approved",
   "review.returned": "Deal returned",
+  "po.drafted": "PO drafted",
+  "po.generated": "PO generated",
+  "rr.generated": "Receiving report generated",
 }
 
 // Statuses that keep a stage "open" (drives currentStage + aria-current).

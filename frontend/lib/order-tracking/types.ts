@@ -102,6 +102,9 @@ export type TimelineEventType =
   | "review.validated"
   | "review.approved"
   | "review.returned"
+  | "po.drafted"
+  | "po.generated"
+  | "rr.generated"
 
 export interface TimelineEvent {
   event_id: number
@@ -177,4 +180,102 @@ export interface ReturnResponse {
   reason: string
   returned_by: number
   returned_at: string
+}
+
+// 422 body for a failed CoR check (create, generate, lookup, receive).
+export interface CheckFailure {
+  check_name: string
+  reason: string
+}
+
+export type PoStatus =
+  | "draft"
+  | "generated"
+  | "partially_received"
+  | "received"
+  | "superseded"
+  | "cancelled"
+
+export type PoSourceType = "customer_order" | "reserved" | "restock"
+
+export interface PurchaseOrderItem {
+  po_item_id: number
+  deal_item_id: number
+  product_name: string
+  quantity: number
+  unit_cost: string // decimal string, 2dp
+  line_total: string // decimal string, 2dp
+}
+
+// Shape returned by list, create, preview and generate (spec v1.10 / v1.15).
+export interface PurchaseOrderPreview {
+  po_id: number
+  po_number: string
+  deal_id: number
+  deal_number: string
+  source_type: PoSourceType
+  supplier_name: string | null
+  payment_term_id: number | null
+  status: PoStatus
+  items: PurchaseOrderItem[]
+  total: string // decimal string, 2dp
+}
+
+export interface GeneratePoResponse extends PurchaseOrderPreview {
+  stages: { purchasing: StageStatus; inventory: StageStatus }
+}
+
+export interface CreatePoPayload {
+  po_number: string
+  source_type: PoSourceType
+  supplier_name?: string | null
+  payment_term_id?: number | null
+  items: { deal_item_id: number; quantity: number; unit_cost: number }[]
+}
+
+// GET /purchase-orders/lookup/{po_number} — costs are never returned.
+export interface PoLookupItem {
+  po_item_id: number
+  product_name: string
+  quantity_ordered: number
+  quantity_received: number
+  quantity_open: number
+}
+
+export interface PurchaseOrderLookup {
+  po_id: number
+  po_number: string
+  deal_id: number
+  deal_number: string
+  source_type: PoSourceType
+  supplier_name: string | null
+  status: PoStatus
+  items: PoLookupItem[]
+}
+
+export interface ReceivePayload {
+  po_number: string
+  dr_number?: string | null
+  items: { po_item_id: number; quantity: number; serials?: string[] }[]
+}
+
+export interface ReceiveReportItem {
+  rr_item_id: number
+  po_item_id: number
+  product_name: string
+  quantity_received: number
+  serials: string[]
+}
+
+export interface ReceiveResponse {
+  rr_id: number
+  rr_number: string
+  po_id: number
+  po_number: string
+  deal_id: number
+  dr_number: string | null
+  status: "complete" | "partial"
+  items: ReceiveReportItem[]
+  po_status: PoStatus
+  stages: { inventory: StageStatus }
 }
