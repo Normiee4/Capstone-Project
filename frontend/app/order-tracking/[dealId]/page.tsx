@@ -14,7 +14,9 @@ import {
 } from "@/components/ui/workspace-ui"
 import { AccountingPanel } from "@/components/order-tracking/accounting-panel"
 import { DealItemsTable } from "@/components/order-tracking/deal-items-table"
+import { InventoryPanel } from "@/components/order-tracking/inventory-panel"
 import { OrderTimeline } from "@/components/order-tracking/order-timeline"
+import { PurchasingPanel } from "@/components/order-tracking/purchasing-panel"
 import { StageTrack } from "@/components/order-tracking/stage-track"
 
 function backLink(label: string) {
@@ -143,6 +145,22 @@ export default function DealDetailPage() {
         <OrderTimeline
           events={detail.timelineEvents}
           isLoading={detail.timelineLoading}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.2fr_1fr]">
+        <PurchasingPanel
+          dealId={detail.dealId}
+          deal={deal}
+          purchasingStage={detail.purchasingStage}
+          canPurchase={detail.canPurchase}
+          stagePending={detail.stagePending}
+        />
+        <InventoryPanel
+          dealId={detail.dealId}
+          inventoryStage={detail.inventoryStage}
+          canReceive={detail.canReceive}
+          stagePending={detail.stagePending}
         />
       </div>
     </div>
