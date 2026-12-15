@@ -247,7 +247,7 @@ An SI is not required before every release (OT-IV-05). The v1.18 slice still req
 | `delivered_at` | `timestamp` | nullable | Actual delivery date/time recorded for Collection |
 | `status` | `enum('scheduled','delivered','partial')` | default `'scheduled'` | |
 
-v1.19 creates this table in a migration. `deal_id` is unique (one delivery per deal in this slice). `invoice_id` is set to the deal's invoice. `personnel` is a JSON array of names. `status` is `scheduled` until confirmed and then `delivered`; `partial` is deferred.
+v1.19 creates this table in a migration. `deal_id` is unique (one delivery per deal in this slice). `invoice_id` is set to the deal's invoice. `personnel` is a JSON array of names. `status` is `scheduled` until confirmed and then `delivered`; `partial` is deferred. The migration also adds the `COD` payment mode when it is missing, because the seeded modes do not include it yet (Open Item 15).
 
 #### `payments`
 | Column | Type | Constraints / Default | Notes |
@@ -687,11 +687,12 @@ One delivery per deal, for all of its items. Partial delivery (`delivered_items[
 
 *Confirm* - `POST /deliveries/{delivery}/confirm`
 - Request: `cod_collected_amount` (nullable, numeric, at least 0, at most two decimals). Invalid values return Laravel's default `422` and write nothing. `delivered_items[]` is deferred.
-- The deal is COD when the approved review's payment mode is named `COD`.
+- The deal is COD when the approved review's payment mode is named `COD` (the slice's migration adds that mode).
 - Checks, in order, stopping at the first failure: 1. `CodAmount` - for a COD deal, `cod_collected_amount` is present (zero is accepted). For any other payment mode the field is ignored and stored as `null`.
 - A failed check returns `422` and writes `check.failed` on the `delivery` stage.
 - Success, in one transaction with the stage rows locked: sets the delivery `delivered`, sets `delivered_at` to the server time and stores `cod_collected_amount` (COD only), sets Delivery `done` and `completed_at`, sets Collection `in_progress` and `started_at`, and writes `delivery.confirmed` on the `delivery` stage with payload `{ "delivery_id", "delivered_at", "cod_collected_amount" }`.
 - Success is `200` with the schedule response fields as updated plus `"stages": { "delivery", "collection" }`.
+- In responses `schedule_date` is `Y-m-d`, `delivered_at` is `Y-m-d H:i:s` in the application timezone, and `cod_collected_amount` is a two-decimal string (or `null`).
 - Dispatches `TrackingActionCompleted` and `DealStageCompleted` for Delivery after commit.
 
 The `delivery.scheduled` and `delivery.confirmed` events are not added to the timeline endpoint in this slice.
