@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v1.18` (modified: specified the first Invoicing slice; see Revision History)
+- **Version:** `v1.19` (modified: specified the first Delivery slice; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -13,6 +13,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v1.19 | **Modified (2026-12-15).** Specified the first Delivery slice: schedule and confirm, one full delivery per deal, the `deliveries` table, the COD amount check, server-recorded delivery time, activation of Collection, events and acceptance criteria. Partial delivery, release documents (DR and warranty certificate), serial matching and the Delivery dashboard are deferred (Open Items 48 and 49). | 3, 3A, 5, 8, 9 |
 | v1.18 | **Modified (2026-12-14).** Specified the first Invoicing slice: invoice preview and issue, the `sales_invoices` table, one sales invoice per deal, amounts copied from the approved Accounting review, four ordered checks, activation of Delivery, and acceptance criteria. Requiring an invoice before Delivery is a team assumption (Open Item 47). | 3, 3A, 4, 5, 8, 9 |
 | v1.17 | **Modified (2026-12-14).** Specified the minimal Technical slice: `POST /deals/{deal}/inventory/route`, `GET /deals/{deal}/technical`, `POST /deals/{deal}/technical/approve`, the `not_required` stage status with its migration, activation of Invoicing, and acceptance criteria. Route decision, skipped status and approval ending are team assumptions pending iFixz confirmation (Open Item 26). | 3, 3A, 4, 5, 8, 9 |
 | v1.16 | **Modified (2026-12-14).** Specified that `GET /deals/{deal}/timeline` returns `rr.generated` (Inventory receiving) alongside the existing events, in chronological order and with the standard event fields only, and documented the returned event types. No migration, new endpoint, or other response-shape change is included. | 5, 8 |
@@ -147,7 +148,7 @@ On successful import, `lead_crm` is `done`, `accounting` is `in_progress`, and e
 | `event_id` | `bigint` | PK | No updates or deletes; each action's history, including `check.failed`, is written synchronously in the same database transaction as that action |
 | `deal_id` | `foreignId` | nullable FK -> `deals.deal_id` | `null` is valid only for a failed Lead CRM import (`stage = lead_crm`, `event_type = check.failed`) before a deal exists |
 | `stage` | `string(30)` | | |
-| `event_type` | `string(60)` | | e.g. `deal.imported`, `check.failed`, `review.validated`, `review.approved`, `review.returned`, `po.drafted`, `po.generated`, `rr.generated`, `technical.routed`, `technical.completed`, `technical.approved`, `invoice.issued`, `delivery.confirmed`, `payment.recorded`, `bitrix.write_back` (request recorded with the action), `bitrix.inbound_change` |
+| `event_type` | `string(60)` | | e.g. `deal.imported`, `check.failed`, `review.validated`, `review.approved`, `review.returned`, `po.drafted`, `po.generated`, `rr.generated`, `technical.routed`, `technical.completed`, `technical.approved`, `invoice.issued`, `delivery.scheduled`, `delivery.confirmed`, `payment.recorded`, `bitrix.write_back` (request recorded with the action), `bitrix.inbound_change` |
 | `actor_user_id` | `foreignId` | nullable | `null` for system events |
 | `payload` | `json` | nullable | Before/after values, failed check name, reason |
 | `created_at` | `timestamp` | | |
@@ -245,6 +246,8 @@ An SI is not required before every release (OT-IV-05). The v1.18 slice still req
 | `cod_collected_amount` | `decimal(15,2)` | nullable | Required for COD |
 | `delivered_at` | `timestamp` | nullable | Actual delivery date/time recorded for Collection |
 | `status` | `enum('scheduled','delivered','partial')` | default `'scheduled'` | |
+
+v1.19 creates this table in a migration. `deal_id` is unique (one delivery per deal in this slice). `invoice_id` is set to the deal's invoice. `personnel` is a JSON array of names. `status` is `scheduled` until confirmed and then `delivered`; `partial` is deferred. The migration also adds the `COD` payment mode when it is missing, because the seeded modes do not include it yet (Open Item 15).
 
 #### `payments`
 | Column | Type | Constraints / Default | Notes |
@@ -668,6 +671,32 @@ The `invoice.issued` event is not added to the timeline endpoint in this slice.
 
 **Class `Delivery`:** `deliveryId`, `invoiceNumber`, `scheduleDate`, `slot (AM/PM)`, `address`, `status`. **Behaviors:** `schedule()`, `confirm()`, `collectCod()`.
 
+**v1.19 Delivery slice**
+
+One delivery per deal, for all of its items. Partial delivery (`delivered_items[]` and the `partial` status), release documents (DR and warranty certificate), `ItemsAvailable`, `SerialMatch`, walk-in and pick-up handling and the Delivery dashboard are deferred. Of the checks listed above this slice implements only `CodAmount` and one new check, `NotScheduled`. `InvoiceOptional` is not implemented, because of Open Item 47.
+
+*Permission and stage guard (both endpoints)* - `tracking.act` against the deal's Delivery stage, otherwise `403`. The stage must be `in_progress`, otherwise `403`. The one exception: when the deal already has a delivery, scheduling reaches its check and fails `NotScheduled` with `422`. Invoicing activates Delivery only when an invoice is issued, so this guard is what requires an invoice before Delivery (Open Item 47); no separate invoice check is added.
+
+*Schedule* - `POST /deals/{deal}/deliveries`
+- Request: `schedule_date` (required, `Y-m-d`), `slot` (required, `AM` or `PM`), `address` (required string, max 500) and `personnel` (required array of 1 to 10 non-empty strings, each max 100). Invalid values return Laravel's default `422` and write nothing. A rule against past dates is deferred.
+- Checks, in order, stopping at the first failure: 1. `NotScheduled` - the deal has no delivery.
+- A failed check returns `422` and writes `check.failed` on the `delivery` stage, following the Purchasing check-failure response and payload.
+- Success, in one transaction with the stage rows locked: creates the `scheduled` delivery with the deal's `invoice_id`, leaves Delivery `in_progress`, and writes `delivery.scheduled` on the `delivery` stage with payload `{ "delivery_id", "schedule_date", "slot" }`.
+- Success is `201 { "delivery_id", "deal_id", "invoice_id", "schedule_date", "slot", "address", "personnel", "cod_collected_amount": null, "delivered_at": null, "status": "scheduled" }`.
+- Dispatches `TrackingActionCompleted` after commit. `DealStageCompleted` is not dispatched, because the stage is not complete.
+
+*Confirm* - `POST /deliveries/{delivery}/confirm`
+- Request: `cod_collected_amount` (nullable, numeric, at least 0, at most two decimals). Invalid values return Laravel's default `422` and write nothing. `delivered_items[]` is deferred.
+- The deal is COD when the approved review's payment mode is named `COD` (the slice's migration adds that mode).
+- Checks, in order, stopping at the first failure: 1. `CodAmount` - for a COD deal, `cod_collected_amount` is present (zero is accepted). For any other payment mode the field is ignored and stored as `null`.
+- A failed check returns `422` and writes `check.failed` on the `delivery` stage.
+- Success, in one transaction with the stage rows locked: sets the delivery `delivered`, sets `delivered_at` to the server time and stores `cod_collected_amount` (COD only), sets Delivery `done` and `completed_at`, sets Collection `in_progress` and `started_at`, and writes `delivery.confirmed` on the `delivery` stage with payload `{ "delivery_id", "delivered_at", "cod_collected_amount" }`.
+- Success is `200` with the schedule response fields as updated plus `"stages": { "delivery", "collection" }`.
+- In responses `schedule_date` is `Y-m-d`, `delivered_at` is `Y-m-d H:i:s` in the application timezone, and `cod_collected_amount` is a two-decimal string (or `null`).
+- Dispatches `TrackingActionCompleted` and `DealStageCompleted` for Delivery after commit.
+
+The `delivery.scheduled` and `delivery.confirmed` events are not added to the timeline endpoint in this slice.
+
 ### Stage 8 - Collection (class `Payment`)
 
 **What happens**
@@ -767,8 +796,8 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `POST` | `/deals/{deal}/technical/technicians` | Proposed: authorization against the specific deal and Technical stage; assignment permission/eligible role TBD | `user_ids[]` | Proposed: creates per-deal technician assignment rows; `assigned_by` is the actor and `assigned_at` is recorded |
 | `POST` | `/deals/{deal}/invoice/preview` | `can:tracking.act` + stage guard | No body | `200` preview as defined in Stage 6; `422` check failure, nothing written; `403` permission or stage guard |
 | `POST` | `/deals/{deal}/invoice/issue` | `can:tracking.act` + stage guard | `invoice_number`, `si_date` | `201` sales invoice; `422` invalid body or check failure; `403` permission or stage guard |
-| `POST` | `/deals/{deal}/deliveries` | `can:tracking.act` + stage guard | `schedule_date`, `slot`, `address`, `personnel[]` | `201` |
-| `POST` | `/deliveries/{delivery}/confirm` | `can:tracking.act` | `delivered_items[]`, `cod_collected_amount` | `200` |
+| `POST` | `/deals/{deal}/deliveries` | `can:tracking.act` + stage guard | `schedule_date`, `slot`, `address`, `personnel[]` | `201` the scheduled delivery (see the v1.19 Delivery slice) |
+| `POST` | `/deliveries/{delivery}/confirm` | `can:tracking.act` + stage guard | `cod_collected_amount` (COD only); `delivered_items[]` is deferred | `200` the delivered delivery plus the Delivery and Collection stage statuses |
 | `POST` | `/invoices/{invoice}/payments` | `can:tracking.act` + stage guard | `amount`, `method`, `paid_at`, `reference_no`, `has_2307` | `201`, or `422` |
 | `POST` | `/deals/{deal}/complete` | `can:tracking.act` + Collection stage guard | | `200` if the PO tagged to the deal establishes completeness; otherwise `422` |
 | `POST` | `/payments/{payment}/verify` | `can:tracking.act` | | `200` |
@@ -1068,6 +1097,16 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-158 | `invoice_number` or `si_date` is missing or invalid, or the number is already used | Issue is called | Laravel `422`; nothing written |
 | AC-159 | The caller is unauthenticated, lacks Invoicing access, or the stage is not active and no invoice exists | Preview or issue is called | `401`, `403` or `403` respectively; nothing written |
 | AC-160 | A check fails | Preview is called | `422`; no invoice, stage change, history row or event |
+| AC-161 | The deal's Delivery stage is `in_progress` and the deal has an invoice | Schedule is called with a valid `schedule_date`, `slot`, `address` and `personnel` | `201`; one `scheduled` delivery linked to the deal and its invoice; Delivery stays `in_progress`; `delivery.scheduled` written; `TrackingActionCompleted` dispatched after commit |
+| AC-162 | `schedule_date`, `slot`, `address` or `personnel` is missing or invalid | Schedule is called | Laravel's default `422`; no delivery, stage change, history row or event |
+| AC-163 | The deal already has a delivery | Schedule is called again | `422` `NotScheduled`; `check.failed` written; no second delivery |
+| AC-164 | The caller is unauthenticated, lacks Delivery access for the deal, or the Delivery stage is not `in_progress` | Schedule or confirm is called | `401` or `403`; nothing is written. The one exception is a second schedule request on an active Delivery stage (AC-163) |
+| AC-165 | A scheduled delivery on a deal whose payment mode is not COD | Confirm is called with no body | `200`; delivery `delivered` with `delivered_at` set; `cod_collected_amount` is `null`; Delivery `done` with `completed_at`; Collection `in_progress` with `started_at`; `delivery.confirmed` written; both events dispatched after commit |
+| AC-166 | A scheduled delivery on a COD deal | Confirm is called with `cod_collected_amount` (zero is accepted) | `200`; the amount is stored as sent and appears in the `delivery.confirmed` payload |
+| AC-167 | A scheduled delivery on a COD deal | Confirm is called without `cod_collected_amount` | `422` `CodAmount`; `check.failed` written; the delivery stays `scheduled`; no stage change or event (see AC-15) |
+| AC-168 | `cod_collected_amount` is negative, not numeric or has more than two decimals | Confirm is called | Laravel's default `422`; nothing is written |
+| AC-169 | The delivery is already confirmed and Delivery is `done` | Confirm is called again | `403`; nothing changes |
+| AC-170 | A scheduled delivery on a non-COD deal | Confirm is called with `cod_collected_amount` | `200`; the amount is ignored and stored as `null` |
 
 Manual import and read-contract verification for this slice:
 - [ ] Synthetic JSON deals import through `POST /deals` and business-invalid values create `import_failures` with `422` responses.
@@ -1154,4 +1193,6 @@ Not blockers. The full question list for iFixz (split by stage and by employee/h
 | 44 | **Deferred in v1.13:** role-specific serial entry and technician verification | OT-IN-09 through OT-IN-11 remain workflow descriptions, but this receiving slice does not enforce Ace/Inventory Assistant entry or technician verification as CoR checks | iFixz / Lead dev |
 | 45 | **Pending lead-dev confirmation in v1.14:** whether a zero `unit_price` is permanently allowed for free/bundle items | Accept zero only when the complete deal total is above zero; negative and all-zero deals remain invalid | Lead dev / iFixz |
 | 46 | **Deferred in v1.14:** backfill/import of won deals older than `BITRIX24_IMPORT_FROM` | Polling ignores older deals and manual retry still uses the current reader; no historical-backfill workflow is implemented in this slice | Lead dev / iFixz |
-| 47 | iFixz said some deliveries have only a DR and no invoice. Which deals are these, and who decides? | **Team assumption, pending iFixz confirmation:** v1.18 requires an issued invoice before Delivery | iFixz |
+| 47 | iFixz said some deliveries have only a DR and no invoice. Which deals are these, and who decides? | **Team assumption, pending iFixz confirmation:** v1.18 requires an issued invoice before Delivery; v1.19 enforces it because Delivery becomes active only after an invoice is issued | iFixz |
+| 48 | How are the DR and the warranty certificate recorded before delivery or turnover (number, file or checkbox), and who attaches them? | **Team default:** not enforced in v1.19; `ReleaseDocuments` stays deferred | iFixz |
+| 49 | Should the delivery date be the confirmation time or a date the crew enters? | **Team default:** the server time at confirmation | iFixz |
