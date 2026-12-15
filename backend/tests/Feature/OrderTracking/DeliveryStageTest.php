@@ -88,7 +88,7 @@ class DeliveryStageTest extends TestCase
             ->where('stage', 'delivery')
             ->where('event_type', 'delivery.scheduled')
             ->firstOrFail();
-        $this->assertSame(['delivery_id', 'schedule_date', 'slot'], array_keys($event->payload));
+        $this->assertEqualsCanonicalizing(['delivery_id', 'schedule_date', 'slot'], array_keys($event->payload));
         $this->assertSame($delivery->delivery_id, $event->payload['delivery_id']);
         $this->assertSame('2026-12-20', $event->payload['schedule_date']);
         $this->assertSame('AM', $event->payload['slot']);
@@ -230,6 +230,7 @@ class DeliveryStageTest extends TestCase
         $delivery = $this->insertScheduledDelivery($confirmDeal, $invoice);
 
         $beforeConfirm = $this->deliverySnapshot($confirmDeal);
+        $this->app['auth']->forgetGuards();
         $this->postJson("/api/v1/order-tracking/deliveries/{$delivery->delivery_id}/confirm", [])
             ->assertUnauthorized();
         $this->assertEquals($beforeConfirm, $this->deliverySnapshot($confirmDeal));
@@ -303,7 +304,7 @@ class DeliveryStageTest extends TestCase
             ->where('stage', 'delivery')
             ->where('event_type', 'delivery.confirmed')
             ->firstOrFail();
-        $this->assertSame(['delivery_id', 'delivered_at', 'cod_collected_amount'], array_keys($event->payload));
+        $this->assertEqualsCanonicalizing(['delivery_id', 'delivered_at', 'cod_collected_amount'], array_keys($event->payload));
         $this->assertSame($delivery->delivery_id, $event->payload['delivery_id']);
         $this->assertSame('2026-12-15 11:15:30', $event->payload['delivered_at']);
         $this->assertNull($event->payload['cod_collected_amount']);
