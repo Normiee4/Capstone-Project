@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\BackupController;
 use App\Http\Controllers\ModuleController;
 use App\Http\Controllers\ModuleRecordController;
 use App\Http\Controllers\OrderTracking\AccountingApprovalController;
@@ -93,5 +94,13 @@ Route::prefix('v1')->group(function () {
         Route::post('/modules/{module}/records', [ModuleRecordController::class, 'store'])->middleware('can:records.create');
         Route::put('/modules/{module}/records/{record}', [ModuleRecordController::class, 'update'])->middleware('can:records.update,record');
         Route::patch('/modules/{module}/records/{record}/archive', [ModuleRecordController::class, 'archive'])->middleware('can:records.archive,record');
+
+        // Backups
+        Route::prefix('backups')->middleware('can:backups.manage')->group(function () {
+            Route::get('/', [BackupController::class, 'index']);
+            Route::post('/', [BackupController::class, 'store']);
+            Route::put('/settings', [BackupController::class, 'updateSettings']);
+            Route::post('/{backup}/restore', [BackupController::class, 'restore']);
+        });
     });
 });

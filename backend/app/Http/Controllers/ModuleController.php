@@ -128,6 +128,10 @@ class ModuleController extends Controller
 
         $result = $this->recordService->import($module, $rows, 'import');
 
+        if ($request->hasFile('import_file')) {
+            $this->recordService->keepUpload($module, $request->file('import_file'));
+        }
+
         return response()->json([
             'data' => [
                 'imported_count' => $result['imported_count'],

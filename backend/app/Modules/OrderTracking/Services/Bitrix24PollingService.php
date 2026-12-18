@@ -11,7 +11,7 @@ use Throwable;
 
 class Bitrix24PollingService
 {
-    private const LAST_SUCCESSFUL_KEY = 'order-tracking:bitrix24:last-successful-poll-at';
+    public const LAST_SUCCESSFUL_KEY = 'order-tracking:bitrix24:last-successful-poll-at';
 
     public function __construct(
         private readonly DealSource $dealSource,

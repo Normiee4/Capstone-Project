@@ -1,25 +1,19 @@
 "use client"
 
 import * as React from "react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   CalendarClock,
   Check,
   Clock,
   DatabaseBackup,
   HardDrive,
-  Lock,
   Play,
   RotateCcw,
-  ShieldAlert,
 } from "lucide-react"
-import { useWorkspace } from "@/lib/workspace/store"
-import {
-  dateTime,
-  fmtClock,
-  fmtInt,
-  fmtMb,
-  relTime,
-} from "@/lib/workspace/format"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Select } from "@/components/ui/select"
 import {
   Badge,
   Banner,
@@ -29,269 +23,353 @@ import {
   Panel,
   PanelHeader,
   PillButton,
-  StatusChip,
 } from "@/components/ui/workspace-ui"
+import { backupsApi, type Backup, type BackupSettings } from "@/lib/api/backups"
+import { dateTime, fmtInt, relTime } from "@/lib/workspace/format"
+import { useWorkspace } from "@/lib/workspace/store"
+
+const TRIGGER_LABELS: Record<Backup["trigger"], string> = {
+  manual: "Manual",
+  scheduled: "Scheduled",
+  "pre-restore": "Before a restore",
+}
+
+function fmtSize(bytes: number) {
+  return bytes < 1024 * 1024
+    ? `${Math.max(1, Math.round(bytes / 1024))} KB`
+    : `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+function ScheduleForm({ settings }: { settings: BackupSettings | null }) {
+  const queryClient = useQueryClient()
+  const { pushToast } = useWorkspace()
+  const [frequency, setFrequency] = React.useState(
+    settings?.frequency ?? "daily"
+  )
+  const [time, setTime] = React.useState(settings?.time ?? "02:00")
+  const [retention, setRetention] = React.useState(
+    String(settings?.retention_days ?? 30)
+  )
+
+  const save = useMutation({
+    mutationFn: () =>
+      backupsApi.saveSettings({
+        frequency,
+        time,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        retention_days: Number(retention),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["backups"] })
+      pushToast({ tone: "ok", title: "Backup schedule saved" })
+    },
+  })
+
+  return (
+    <form
+      className="space-y-5 p-6"
+      onSubmit={(e) => {
+        e.preventDefault()
+        save.mutate()
+      }}
+    >
+      {save.error ? (
+        <div role="alert">
+          <Banner
+            tone="danger"
+            title="Couldn't save the schedule"
+            description={save.error.message}
+          />
+        </div>
+      ) : null}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="space-y-1.5">
+          <Label htmlFor="backup-frequency">Frequency</Label>
+          <Select
+            id="backup-frequency"
+            value={frequency}
+            onChange={(e) =>
+              setFrequency(e.target.value as BackupSettings["frequency"])
+            }
+          >
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+          </Select>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="backup-time">Run at</Label>
+          <Input
+            id="backup-time"
+            type="time"
+            required
+            value={time}
+            onChange={(e) => setTime(e.target.value)}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="backup-retention">Keep for (days)</Label>
+          <Input
+            id="backup-retention"
+            type="number"
+            min={1}
+            max={365}
+            required
+            value={retention}
+            onChange={(e) => setRetention(e.target.value)}
+          />
+        </div>
+      </div>
+      <PillButton
+        type="submit"
+        variant="secondary"
+        size="sm"
+        disabled={save.isPending}
+      >
+        <Check className="size-3.5" />
+        {save.isPending ? "Saving…" : "Save schedule"}
+      </PillButton>
+    </form>
+  )
+}
+
+function RestoreModal({
+  backup,
+  onClose,
+}: {
+  backup: Backup
+  onClose: () => void
+}) {
+  const queryClient = useQueryClient()
+  const { pushToast } = useWorkspace()
+  const [confirm, setConfirm] = React.useState("")
+
+  const restore = useMutation({
+    mutationFn: () => backupsApi.restore(backup.id, confirm),
+    onSuccess: () => {
+      // Everything cached came from the replaced database.
+      void queryClient.invalidateQueries()
+      window.dispatchEvent(new Event("modules:changed"))
+      pushToast({
+        tone: "ok",
+        title: "Database restored",
+        detail: `Now at ${dateTime(backup.created_at)}`,
+      })
+      onClose()
+    },
+  })
+  const close = () => {
+    if (!restore.isPending) onClose()
+  }
+
+  return (
+    <Modal
+      open
+      onClose={close}
+      title="Restore this backup?"
+      subtitle={`${dateTime(backup.created_at)} · ${fmtInt(backup.records)} records`}
+      footer={
+        <>
+          <PillButton
+            variant="secondary"
+            onClick={close}
+            disabled={restore.isPending}
+          >
+            Cancel
+          </PillButton>
+          <PillButton
+            type="submit"
+            form="restore-form"
+            variant="danger"
+            disabled={confirm !== "RESTORE" || restore.isPending}
+          >
+            {restore.isPending ? "Restoring…" : "Restore database"}
+          </PillButton>
+        </>
+      }
+    >
+      <form
+        id="restore-form"
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (confirm === "RESTORE") restore.mutate()
+        }}
+      >
+        {restore.error ? (
+          <div role="alert">
+            <Banner
+              tone="danger"
+              title="The database was not restored"
+              description={restore.error.message}
+            />
+          </div>
+        ) : null}
+        <Banner
+          tone="danger"
+          title="This replaces all current data"
+          description="Orders, records, users and modules return to how they were at this time. The current data is backed up first, so you can undo this."
+        />
+        <div className="space-y-1.5">
+          <Label htmlFor="restore-confirm">Type RESTORE to confirm</Label>
+          <Input
+            id="restore-confirm"
+            autoComplete="off"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+          />
+        </div>
+      </form>
+    </Modal>
+  )
+}
 
 export default function BackupsPage() {
-  const { state, can, saveBackupConfig, runBackupNow, restoreBackup } =
-    useWorkspace()
+  const queryClient = useQueryClient()
+  const { pushToast } = useWorkspace()
+  const [target, setTarget] = React.useState<Backup | null>(null)
 
-  const canManage = can("manageBackups")
-  const cfg = state.backups.config
-  const items = state.backups.items
-  const latest = items[0]
-  const totalMb = items.reduce((acc, i) => acc + i.sizeMb, 0)
+  const backups = useQuery({ queryKey: ["backups"], queryFn: backupsApi.list })
+  const create = useMutation({
+    mutationFn: backupsApi.create,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["backups"] })
+      pushToast({ tone: "ok", title: "Backup created" })
+    },
+    onError: (error) =>
+      pushToast({
+        tone: "danger",
+        title: "Backup failed",
+        detail: error.message,
+      }),
+  })
 
-  const [draft, setDraft] = React.useState<{
-    schedule?: "daily" | "weekly"
-    time?: string
-    retentionDays?: string
-    destination?: string
-  }>({})
-  const [restoreTarget, setRestoreTarget] = React.useState<string | null>(null)
-
-  const schedule = draft.schedule ?? cfg.schedule
-  const time = draft.time ?? cfg.time
-  const retentionDays = draft.retentionDays ?? String(cfg.retentionDays)
-  const destination = draft.destination ?? cfg.destination
-
-  function handleSaveSchedule(e: React.FormEvent) {
-    e.preventDefault()
-    saveBackupConfig({
-      schedule,
-      time,
-      retentionDays: Math.max(1, Number(retentionDays) || 30),
-      destination: destination.trim() || "Not configured",
-    })
-    setDraft({})
+  if (backups.isPending) {
+    return <p className="text-sm text-muted-foreground">Loading backups…</p>
   }
+
+  if (backups.error) {
+    return (
+      <Banner
+        tone="danger"
+        title="Couldn't load backups"
+        description={backups.error.message}
+        action={
+          <PillButton
+            variant="secondary"
+            size="sm"
+            onClick={() => void backups.refetch()}
+          >
+            Retry
+          </PillButton>
+        }
+      />
+    )
+  }
+
+  const { data: items, settings, disk } = backups.data
+  const latest = items[0]
 
   return (
     <div className="space-y-6">
       <section className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
-          label="Last snapshot"
-          value={latest ? relTime(latest.createdAt) : "—"}
-          note={latest ? latest.id : "No snapshot recorded yet"}
+          label="Last backup"
+          value={latest ? relTime(latest.created_at) : "—"}
+          note={latest ? dateTime(latest.created_at) : "No backups yet"}
           accent
           icon={<Clock />}
         />
         <MetricCard
-          label="Retained snapshots"
+          label="Backups kept"
           value={fmtInt(items.length)}
-          note="Verified central DB points"
+          note="Available to restore"
           icon={<DatabaseBackup />}
         />
         <MetricCard
-          label="Total storage"
-          value={items.length ? fmtMb(totalMb) : "0 MB"}
-          note="Across retained snapshots"
+          label="Total size"
+          value={
+            items.length ? fmtSize(items.reduce((t, i) => t + i.size, 0)) : "—"
+          }
+          note={
+            disk === "s3"
+              ? "Stored in Amazon S3"
+              : "Stored on this server for testing"
+          }
           icon={<HardDrive />}
         />
         <MetricCard
-          label="Retention window"
-          value={fmtInt(cfg.retentionDays)}
-          unit="days"
-          note={`${cfg.schedule} at ${cfg.time}`}
+          label="Schedule"
+          value={
+            settings
+              ? settings.frequency === "daily"
+                ? "Daily"
+                : "Weekly"
+              : "Off"
+          }
+          note={
+            settings
+              ? `${settings.time} (${settings.timezone}), kept ${settings.retention_days} days`
+              : "Save a schedule to turn it on"
+          }
           icon={<CalendarClock />}
         />
       </section>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.15fr_0.85fr]">
-        {/* Schedule Configuration */}
-        <Panel>
-          <PanelHeader
-            title="Backup schedule"
-            subtitle="Applies to every registered module in one central database"
-            actions={
-              canManage ? (
-                <StatusChip label="Editable" tone="ok" />
-              ) : (
-                <Badge variant="neutral">
-                  <Lock className="size-3" /> Admin only
-                </Badge>
-              )
-            }
-          />
-          <form onSubmit={handleSaveSchedule} className="space-y-5 p-6">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-foreground-2">
-                  Frequency
-                </span>
-                <select
-                  disabled={!canManage}
-                  value={schedule}
-                  onChange={(e) =>
-                    setDraft((d) => ({
-                      ...d,
-                      schedule: e.target.value as "daily" | "weekly",
-                    }))
-                  }
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground disabled:opacity-60"
-                >
-                  <option value="daily">Daily</option>
-                  <option value="weekly">Weekly</option>
-                </select>
-              </label>
-
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-foreground-2">
-                  Run at (24h)
-                </span>
-                <input
-                  type="time"
-                  disabled={!canManage}
-                  value={time}
-                  onChange={(e) =>
-                    setDraft((d) => ({ ...d, time: e.target.value }))
-                  }
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground disabled:opacity-60"
-                />
-              </label>
-
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-foreground-2">
-                  Retention (days)
-                </span>
-                <input
-                  type="number"
-                  min={1}
-                  disabled={!canManage}
-                  value={retentionDays}
-                  onChange={(e) =>
-                    setDraft((d) => ({ ...d, retentionDays: e.target.value }))
-                  }
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground disabled:opacity-60"
-                />
-              </label>
-            </div>
-
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-foreground-2">
-                Storage destination
-              </span>
-              <input
-                type="text"
-                disabled={!canManage}
-                value={destination}
-                onChange={(e) =>
-                  setDraft((d) => ({ ...d, destination: e.target.value }))
-                }
-                placeholder="e.g. s3://bucket-name/region"
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 font-mono text-xs text-foreground disabled:opacity-60"
-              />
-            </label>
-
-            {canManage ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-soft pt-4">
-                <PillButton type="submit" variant="secondary" size="sm">
-                  <Check className="size-3.5" /> Save schedule
-                </PillButton>
-                <PillButton
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  onClick={runBackupNow}
-                >
-                  <Play className="size-3.5" /> Run backup now
-                </PillButton>
-              </div>
-            ) : (
-              <p className="border-t border-border-soft pt-3 text-xs text-muted-foreground">
-                Only the Organization admin can edit the schedule or trigger a
-                manual snapshot.
-              </p>
-            )}
-          </form>
-        </Panel>
-
-        {/* Restore Danger Zone */}
-        <Panel danger>
-          <PanelHeader
-            title="Restore a snapshot"
-            subtitle="Destructive — rolls back the central database to a chosen snapshot"
-            actions={<ShieldAlert className="size-4 text-danger-text" />}
-          />
-          <div className="space-y-4 p-6">
-            <Banner
-              tone="danger"
-              title="Restoring replaces current data"
-              description="Every module serves the snapshot contents after a restore. Records, rule edits, and pipeline runs recorded after the snapshot timestamp are excluded."
-            />
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              Select <strong>Restore</strong> on any verified snapshot in the
-              history table below. You will be asked to confirm before any
-              rollback is logged.
-            </p>
-          </div>
-        </Panel>
-      </div>
-
-      {/* Snapshot History */}
       <Panel>
         <PanelHeader
-          title="Snapshot history"
-          subtitle="Verified restore points captured for the central database"
+          title="Backup schedule"
+          subtitle="Covers the whole database, across every department"
+        />
+        <ScheduleForm settings={settings} />
+      </Panel>
+
+      <Panel>
+        <PanelHeader
+          title="Backup history"
+          subtitle="Newest first"
           actions={
-            <StatusChip
-              label={
-                items.length
-                  ? `Retention ${cfg.retentionDays}d`
-                  : "No snapshots"
-              }
-              tone={items.length ? "ok" : "neutral"}
-            />
+            <PillButton
+              size="sm"
+              disabled={create.isPending}
+              onClick={() => create.mutate()}
+            >
+              <Play className="size-3.5" />
+              {create.isPending ? "Backing up…" : "Back up now"}
+            </PillButton>
           }
         />
         {items.length === 0 ? (
-          <div className="p-6">
-            <EmptyState
-              icon={<DatabaseBackup className="size-5" />}
-              title="No snapshots yet"
-              description="Trigger a manual backup to create your first verified snapshot of the central database."
-              action={
-                canManage ? (
-                  <PillButton size="sm" onClick={runBackupNow}>
-                    <Play className="size-3.5" /> Run backup now
-                  </PillButton>
-                ) : undefined
-              }
-            />
-          </div>
+          <EmptyState
+            icon={<DatabaseBackup className="size-5" />}
+            title="No backups yet"
+            description="Select Back up now to create the first one."
+          />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table
+              aria-label="Backup history"
+              className="w-full text-left text-sm"
+            >
               <thead>
-                <tr className="border-b border-border-soft bg-background/40 text-muted-foreground">
-                  <th className="py-3 pr-3 pl-6 font-semibold">Snapshot ID</th>
-                  <th className="px-3 py-3 font-semibold">Created</th>
-                  <th className="px-3 py-3 font-semibold">Trigger</th>
-                  <th className="px-3 py-3 text-right font-semibold">Size</th>
-                  <th className="px-3 py-3 text-right font-semibold">
-                    Duration
-                  </th>
-                  <th className="px-3 py-3 text-right font-semibold">
-                    Records
-                  </th>
-                  <th className="px-3 py-3 font-semibold">Status</th>
-                  <th className="py-3 pr-6 pl-3 text-right font-semibold">
-                    Action
-                  </th>
+                <tr className="border-b border-border-soft text-xs text-muted-foreground">
+                  {["Created", "Type", "Records", "Size", "Action"].map((h) => (
+                    <th
+                      key={h}
+                      scope="col"
+                      className="px-3 py-3 font-medium first:pl-6 last:pr-6"
+                    >
+                      {h}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-soft">
                 {items.map((item) => (
-                  <tr key={item.id} className="hover:bg-background/40">
-                    <td className="py-3.5 pr-3 pl-6 font-mono font-semibold text-foreground">
-                      {item.id}
-                    </td>
-                    <td className="px-3 py-3.5">
-                      <span className="text-foreground-2">
-                        {dateTime(item.createdAt)}
-                      </span>
-                      <span className="block text-[11px] text-muted-foreground">
-                        {relTime(item.createdAt)}
+                  <tr key={item.id}>
+                    <td className="py-3.5 pr-3 pl-6">
+                      {dateTime(item.created_at)}
+                      <span className="block text-xs text-muted-foreground">
+                        {relTime(item.created_at)}
                       </span>
                     </td>
                     <td className="px-3 py-3.5">
@@ -300,35 +378,23 @@ export default function BackupsPage() {
                           item.trigger === "manual" ? "native" : "neutral"
                         }
                       >
-                        {item.trigger === "manual" ? "Manual" : "Scheduled"}
+                        {TRIGGER_LABELS[item.trigger]}
                       </Badge>
                     </td>
-                    <td className="px-3 py-3.5 text-right font-mono tabular-nums">
-                      {fmtMb(item.sizeMb)}
-                    </td>
-                    <td className="px-3 py-3.5 text-right font-mono tabular-nums">
-                      {fmtClock(item.durationSec)}
-                    </td>
-                    <td className="px-3 py-3.5 text-right font-mono tabular-nums">
+                    <td className="px-3 py-3.5 tabular-nums">
                       {fmtInt(item.records)}
                     </td>
-                    <td className="px-3 py-3.5">
-                      <Badge variant="ok">Verified</Badge>
+                    <td className="px-3 py-3.5 tabular-nums">
+                      {fmtSize(item.size)}
                     </td>
-                    <td className="py-3.5 pr-6 pl-3 text-right">
-                      {canManage ? (
-                        <PillButton
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => setRestoreTarget(item.id)}
-                        >
-                          <RotateCcw className="size-3" /> Restore
-                        </PillButton>
-                      ) : (
-                        <Badge variant="neutral">
-                          <Lock className="size-3" /> Admin only
-                        </Badge>
-                      )}
+                    <td className="py-3.5 pr-6 pl-3">
+                      <PillButton
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setTarget(item)}
+                      >
+                        <RotateCcw className="size-3" /> Restore
+                      </PillButton>
                     </td>
                   </tr>
                 ))}
@@ -338,42 +404,9 @@ export default function BackupsPage() {
         )}
       </Panel>
 
-      <Modal
-        open={Boolean(restoreTarget)}
-        onClose={() => setRestoreTarget(null)}
-        title="Confirm database restore"
-        subtitle="This action rolls back the central database state."
-      >
-        <div className="space-y-4">
-          <p className="text-sm text-foreground-2">
-            Are you sure you want to restore snapshot{" "}
-            <span className="font-mono font-semibold text-foreground">
-              {restoreTarget}
-            </span>
-            ? Changes made after this snapshot was captured will not be
-            included.
-          </p>
-          <div className="flex justify-end gap-2">
-            <PillButton
-              variant="ghost"
-              size="sm"
-              onClick={() => setRestoreTarget(null)}
-            >
-              Cancel
-            </PillButton>
-            <PillButton
-              variant="danger"
-              size="sm"
-              onClick={() => {
-                if (restoreTarget) restoreBackup(restoreTarget)
-                setRestoreTarget(null)
-              }}
-            >
-              Confirm restore
-            </PillButton>
-          </div>
-        </div>
-      </Modal>
+      {target ? (
+        <RestoreModal backup={target} onClose={() => setTarget(null)} />
+      ) : null}
     </div>
   )
 }
