@@ -21,10 +21,6 @@ import {
   ShieldCheck,
   LogOut,
   Route,
-  Users,
-  ScrollText,
-  Activity,
-  Building2,
 } from "lucide-react"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { cn } from "@/lib/utils"
@@ -78,30 +74,6 @@ const PRIMARY_NAV: NavItem[] = [
     icon: DatabaseBackup,
     roles: ADMIN_ROLES,
   },
-  {
-    href: "/workspace/users",
-    label: "User management",
-    icon: Users,
-    roles: ADMIN_ROLES,
-  },
-  {
-    href: "/workspace/departments",
-    label: "Departments",
-    icon: Building2,
-    roles: ADMIN_ROLES,
-  },
-  {
-    href: "/workspace/activity",
-    label: "Activity monitoring",
-    icon: Activity,
-    roles: ADMIN_ROLES,
-  },
-  {
-    href: "/workspace/audit",
-    label: "User actions audit",
-    icon: ScrollText,
-    roles: ADMIN_ROLES,
-  },
 ]
 
 // Guards direct URL access to the same tabs the sidebar hides.
@@ -114,11 +86,6 @@ const RESTRICTED_ROUTES: { matches: (pathname: string) => boolean; roles: Set<st
       roles: MANAGEMENT_ROLES,
     },
     { matches: (p) => p.startsWith("/backups"), roles: ADMIN_ROLES },
-    {
-      matches: (p) =>
-        /^\/workspace\/(users|departments|activity|audit)(\/|$)/.test(p),
-      roles: ADMIN_ROLES,
-    },
   ]
 
 function canAccessPath(pathname: string, role: string | null | undefined) {
@@ -155,30 +122,6 @@ function getPageMeta(pathname: string, moduleName?: string) {
     return {
       title: "Module registry",
       subtitle: "Connect native or external systems and toggle active modules",
-    }
-  }
-  if (pathname.startsWith("/workspace/users")) {
-    return {
-      title: "User management",
-      subtitle: "Invite people and manage roles and access",
-    }
-  }
-  if (pathname.startsWith("/workspace/departments")) {
-    return {
-      title: "Departments",
-      subtitle: "Heads, people, and modules in each department",
-    }
-  }
-  if (pathname.startsWith("/workspace/activity")) {
-    return {
-      title: "Activity monitoring",
-      subtitle: "Read-only view of deals moving through each stage",
-    }
-  }
-  if (pathname.startsWith("/workspace/audit")) {
-    return {
-      title: "User actions audit",
-      subtitle: "Sign-ins and changes made across the workspace",
     }
   }
   if (pathname.startsWith("/workspace/integrations")) {
@@ -223,12 +166,7 @@ function getPageMeta(pathname: string, moduleName?: string) {
   }
 }
 
-const AUTH_ROUTES = new Set([
-  "/login",
-  "/forgot-password",
-  "/reset-password",
-  "/accept-invite",
-])
+const AUTH_ROUTES = new Set(["/login", "/forgot-password", "/reset-password"])
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()

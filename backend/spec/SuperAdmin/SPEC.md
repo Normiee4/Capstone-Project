@@ -1,6 +1,6 @@
 # `Super Admin Dashboard` Specification
 
-- **Status:** `Implemented`
+- **Status:** `Implemented` (backend). The pages ship separately from the `feat/super-admin-frontend` branch
 - **Module / Domain:** `IAM` (user management, invitations, audit) with read-only views of departments and business activity
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 

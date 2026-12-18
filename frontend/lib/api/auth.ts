@@ -41,20 +41,6 @@ export const authApi = {
     })
   },
 
-  acceptInvitation(payload: {
-    token: string
-    email: string
-    password: string
-    password_confirmation: string
-  }) {
-    return apiRequest<{ message: string }>("/auth/accept-invitation", {
-      method: "POST",
-      body: payload,
-      skipAuth: true,
-      skipRefresh: true,
-    })
-  },
-
   resetPassword(payload: {
     token: string
     email: string
