@@ -6,7 +6,10 @@ use App\Models\Module;
 use App\Models\ModuleRecord;
 use App\Models\User;
 use App\Modules\IAM\Services\AuditService;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class ModuleRecordService
@@ -68,6 +71,21 @@ class ModuleRecordService
             'imported_count' => count($created),
             'records' => $created,
         ];
+    }
+
+    /** Keep the original import file on the default disk, under imports/{module}. */
+    public function keepUpload(Module $module, UploadedFile $file): void
+    {
+        $name = Str::slug(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME)) ?: 'import';
+        $path = $file->storeAs(
+            "imports/{$module->module_id}",
+            now()->format('Ymd-His').'_'.Str::lower(Str::random(6)).'_'.Str::limit($name, 80, '').'.csv',
+        );
+
+        // The records are already saved, so a storage failure must not fail the import.
+        if ($path === false) {
+            Log::warning('Import file could not be stored.', ['module_id' => $module->module_id]);
+        }
     }
 
     /**

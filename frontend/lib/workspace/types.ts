@@ -192,23 +192,6 @@ export interface StockMovement {
   at: string
 }
 
-export interface BackupSnapshot {
-  id: string
-  createdAt: string
-  trigger: "scheduled" | "manual"
-  sizeMb: number
-  durationSec: number
-  records: number
-  status: "verified" | "pending"
-}
-
-export interface BackupConfig {
-  schedule: "daily" | "weekly"
-  time: string
-  retentionDays: number
-  destination: string
-}
-
 export interface ActivityLogItem {
   at: string
   actor: string
@@ -223,10 +206,6 @@ export interface WorkspaceState {
   runs: PipelineRun[]
   rejected: RejectedRecord[]
   movements: StockMovement[]
-  backups: {
-    config: BackupConfig
-    items: BackupSnapshot[]
-  }
   activity: ActivityLogItem[]
   runSeq: number
 }
