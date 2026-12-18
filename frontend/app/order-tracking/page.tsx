@@ -79,10 +79,8 @@ export default function OrderTrackingListPage() {
   return (
     <Panel>
       <DealFilters
-        stage={list.stage}
         status={list.status}
         search={list.search}
-        onStage={list.onStage}
         onStatus={list.onStatus}
         onSearch={list.onSearch}
       />
@@ -92,6 +90,7 @@ export default function OrderTrackingListPage() {
         page={list.page}
         onPage={list.setPage}
         filtered={list.filtered}
+        onClear={list.onClear}
       />
     </Panel>
   )

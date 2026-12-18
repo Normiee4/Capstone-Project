@@ -1,96 +1,104 @@
 "use client"
 
-import type * as React from "react"
-import { Check, Minus, RotateCcw } from "lucide-react"
 import { cn } from "@/lib/utils"
-import {
-  Panel,
-  PanelHeader,
-  StatusChip,
-  type Tone,
-} from "@/components/ui/workspace-ui"
 import {
   STAGE_LABELS,
   STAGE_ORDER,
   STAGE_STATUS_META,
-  activeStageKey,
+  stageOf,
 } from "@/lib/order-tracking/stages"
 import { dateShort } from "@/lib/workspace/format"
-import type { StageDetail, StageStatus } from "@/lib/order-tracking/types"
+import type { StageDetail, StageKey } from "@/lib/order-tracking/types"
+import { StageNode } from "./stage-node"
 
-const CIRCLE_TONES: Record<Tone, string> = {
-  ok: "bg-success-soft text-success-text",
-  signal: "bg-signal-soft text-signal",
-  warn: "bg-warn-soft text-warn-text",
-  neutral: "bg-muted text-muted-foreground",
-  danger: "bg-danger-soft text-danger-text",
-}
+// Below xl the eight steps wrap into two rows of four, so the connector
+// between steps 4 and 5 is hidden there.
+const ROW_END = { after: "max-xl:bg-transparent" }
+const ROW_START = { before: "max-xl:bg-transparent" }
 
-const STATUS_ICON: Partial<Record<StageStatus, React.ReactNode>> = {
-  done: <Check className="size-3.5" />,
-  returned: <RotateCcw className="size-3.5" />,
-  not_required: <Minus className="size-3.5" />,
-}
-
-export function StageTrack({ stages }: { stages: StageDetail[] }) {
-  const activeKey = activeStageKey(stages)
-  const first = STAGE_LABELS[STAGE_ORDER[0]]
-  const last = STAGE_LABELS[STAGE_ORDER[STAGE_ORDER.length - 1]]
-
+export function StageTrack({
+  stages,
+  current,
+  selected,
+  onSelect,
+}: {
+  stages: StageDetail[]
+  // The step the deal is on, or null once the deal is closed.
+  current: StageKey | null
+  selected: StageKey
+  onSelect: (stage: StageKey) => void
+}) {
   return (
-    <Panel>
-      <PanelHeader title="Progress" subtitle={`${first} → ${last}`} />
-      <ol
-        aria-label="Stage progress"
-        className="flex gap-2 overflow-x-auto px-6 py-5"
-      >
-        {STAGE_ORDER.map((key, index) => {
-          const detail = stages.find((stage) => stage.stage === key)
-          const status: StageStatus = detail?.status ?? "not_started"
-          const meta = STAGE_STATUS_META[status]
-          const icon = STATUS_ICON[status]
-          const stamp = detail?.completed_at ?? detail?.started_at ?? null
+    <ol
+      aria-label="Order steps"
+      className="grid grid-cols-4 gap-y-2 px-2 py-4 sm:px-4 xl:grid-cols-8"
+    >
+      {STAGE_ORDER.map((key, index) => {
+        const detail = stageOf(stages, key)
+        const status = detail?.status ?? "not_started"
+        const isSelected = selected === key
 
-          return (
-            <li
-              key={key}
-              aria-current={activeKey === key ? "step" : undefined}
-              className="relative flex min-w-32 flex-1 flex-col gap-2"
+        return (
+          <li
+            key={key}
+            aria-current={current === key ? "step" : undefined}
+            className="min-w-0"
+          >
+            <button
+              type="button"
+              aria-pressed={isSelected}
+              onClick={() => onSelect(key)}
+              className="group flex w-full cursor-pointer flex-col items-center gap-2 rounded-lg py-2 text-center"
             >
-              <div className="flex items-center gap-2">
+              <StageNode
+                stages={stages}
+                stageKey={key}
+                edgeClassName={
+                  index === 3 ? ROW_END : index === 4 ? ROW_START : undefined
+                }
+              />
+              <span
+                className={cn(
+                  "rounded-md px-1.5 py-1 transition-colors sm:px-2.5",
+                  isSelected ? "bg-signal-soft" : "group-hover:bg-surface-warm"
+                )}
+              >
                 <span
-                  aria-hidden="true"
                   className={cn(
-                    "grid size-7 shrink-0 place-items-center rounded-full text-[11px] font-bold",
-                    CIRCLE_TONES[meta.tone]
+                    "block text-xs font-semibold sm:text-[13px]",
+                    status === "not_started" && !isSelected
+                      ? "text-muted-foreground"
+                      : "text-foreground"
                   )}
                 >
-                  {icon ?? index + 1}
+                  {STAGE_LABELS[key]}
                 </span>
-                {index < STAGE_ORDER.length - 1 ? (
-                  <span aria-hidden="true" className="h-px flex-1 bg-border" />
-                ) : null}
-              </div>
-
-              <p className="text-xs font-medium text-foreground">
-                {STAGE_LABELS[key]}
-              </p>
-              <StatusChip label={meta.label} tone={meta.tone} />
-
-              {stamp ? (
-                <time
-                  dateTime={stamp}
-                  className="font-mono text-[11px] text-muted-foreground"
+                <span
+                  className={cn(
+                    "mt-0.5 block text-[11px]",
+                    status === "returned"
+                      ? "text-warn-text"
+                      : isSelected
+                        ? "text-foreground-2"
+                        : "text-muted-foreground"
+                  )}
                 >
-                  {dateShort(stamp)}
-                </time>
-              ) : (
-                <span aria-hidden="true" className="h-4" />
-              )}
-            </li>
-          )
-        })}
-      </ol>
-    </Panel>
+                  {STAGE_STATUS_META[status].label}
+                  {detail?.completed_at ? (
+                    <time
+                      dateTime={detail.completed_at}
+                      className="max-sm:block"
+                    >
+                      {" "}
+                      {dateShort(detail.completed_at)}
+                    </time>
+                  ) : null}
+                </span>
+              </span>
+            </button>
+          </li>
+        )
+      })}
+    </ol>
   )
 }

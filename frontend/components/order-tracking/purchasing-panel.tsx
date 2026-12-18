@@ -76,8 +76,8 @@ export function PurchasingPanel({
         }
       />
 
-      <div className="flex flex-wrap gap-2 border-b border-border-soft px-6 py-4">
-        {canPurchase ? (
+      {canPurchase ? (
+        <div className="flex flex-wrap gap-2 border-b border-border-soft px-6 py-4">
           <PillButton
             variant="primary"
             size="sm"
@@ -87,8 +87,8 @@ export function PurchasingPanel({
           >
             <Plus className="size-3.5" /> New PO
           </PillButton>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
 
       {pos.isPending ? (
         <div
