@@ -1,6 +1,10 @@
 <?php
 
+use App\Http\Controllers\ActivityController;
+use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\DepartmentController;
+use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\ModuleController;
 use App\Http\Controllers\ModuleRecordController;
 use App\Http\Controllers\OrderTracking\AccountingApprovalController;
@@ -12,6 +16,7 @@ use App\Http\Controllers\OrderTracking\InventoryController;
 use App\Http\Controllers\OrderTracking\InvoiceController;
 use App\Http\Controllers\OrderTracking\TechnicalController;
 use App\Http\Controllers\PasswordResetController;
+use App\Http\Controllers\RoleController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
 
@@ -20,6 +25,7 @@ Route::prefix('v1')->group(function () {
     Route::post('/auth/refresh', [AuthController::class, 'refresh'])->middleware('throttle:login');
     Route::post('/auth/password-reset-request', [PasswordResetController::class, 'request'])->middleware('throttle:login');
     Route::post('/auth/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:login');
+    Route::post('/auth/accept-invitation', [InvitationController::class, 'accept'])->middleware('throttle:login');
 
     Route::middleware(['auth:sanctum', 'user.active'])->group(function () {
         Route::post('/auth/logout', [AuthController::class, 'logout']);
@@ -75,6 +81,15 @@ Route::prefix('v1')->group(function () {
         Route::put('/users/{user}', [UserController::class, 'update'])->middleware('can:users.update,user');
         Route::delete('/users/{user}', [UserController::class, 'destroy'])->middleware('can:users.delete,user');
         Route::post('/users/{user}/password-reset', [UserController::class, 'sendPasswordReset'])->middleware('can:users.reset_password,user');
+
+        Route::post('/users/invitations', [UserController::class, 'invite'])->middleware('can:users.invite');
+        Route::post('/users/{user}/invitation', [UserController::class, 'resendInvite'])->middleware('can:users.invite,user');
+
+        // Super Admin dashboard
+        Route::get('/roles', [RoleController::class, 'index'])->middleware('can:users.invite');
+        Route::get('/departments', [DepartmentController::class, 'index'])->middleware('can:users.view');
+        Route::get('/audit-logs', [AuditLogController::class, 'index'])->middleware('can:audit.view');
+        Route::get('/monitoring/activity', [ActivityController::class, 'index'])->middleware('can:tracking.view');
 
         // Module Registry
         Route::get('/modules', [ModuleController::class, 'index']);

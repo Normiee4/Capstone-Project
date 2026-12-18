@@ -43,7 +43,7 @@ class PasswordResetService
             $user->forceFill(['password' => $password])->save();
             $user->tokens()->delete();
 
-            $this->audit->log('password.reset.completed', $user);
+            $this->audit->log('password.reset.completed', $user, actor: $user);
         });
     }
 }

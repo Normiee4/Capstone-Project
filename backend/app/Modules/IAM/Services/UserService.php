@@ -3,6 +3,7 @@
 namespace App\Modules\IAM\Services;
 
 use App\Models\User;
+use Illuminate\Support\Arr;
 
 class UserService
 {
@@ -26,7 +27,9 @@ class UserService
     public function update(User $user, array $data): User
     {
         $user->update($data);
-        $this->audit->log('user.updated', $user);
+        $this->audit->log('user.updated', $user, [
+            'changes' => Arr::except($user->getChanges(), ['password', 'updated_at']),
+        ] + ($user->wasChanged('password') ? ['password_changed' => true] : []));
         return $user;
     }
 
@@ -34,10 +37,5 @@ class UserService
     {
         $user->delete();
         $this->audit->log('user.deleted', $user);
-    }
-
-    public function invite(string $email, int $roleId, ?int $departmentId): User
-    {
-        throw new \LogicException('IAM-06: invite flow not implemented.');
     }
 }

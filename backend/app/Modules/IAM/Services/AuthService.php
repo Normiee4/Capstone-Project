@@ -50,7 +50,7 @@ class AuthService
 
         $user->forceFill(['last_login_at' => now()])->save();
 
-        $this->audit->log('login.success', $user);
+        $this->audit->log('login.success', $user, actor: $user);
 
         return ['user' => $user] + $this->issueTokens($user);
     }
@@ -81,7 +81,7 @@ class AuthService
 
         $user->loadMissing('role.permissions');
 
-        $this->audit->log('token.refreshed', $user);
+        $this->audit->log('token.refreshed', $user, actor: $user);
 
         return ['user' => $user] + $this->issueTokens($user);
     }
