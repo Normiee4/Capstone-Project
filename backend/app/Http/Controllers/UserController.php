@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\InviteUserRequest;
 use App\Http\Requests\StoreUserRequest;
 use App\Http\Requests\UpdateUserRequest;
 use App\Http\Resources\UserResource;
 use App\Models\Role;
 use App\Models\User;
+use App\Modules\IAM\Services\InvitationService;
 use App\Modules\IAM\Services\PasswordResetService;
 use App\Modules\IAM\Services\UserService;
 use App\Support\Action;
@@ -19,13 +21,18 @@ class UserController extends Controller
     public function __construct(
         private UserService $userService,
         private PasswordResetService $passwordReset,
+        private InvitationService $invitations,
     ) {}
 
 
     // display records with Eager Loading and Pagination
     public function index(Request $request)
     {
-        $actor = $request->user(); 
+        $actor = $request->user();
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:100'],
+            'status' => ['nullable', 'in:invited,active,suspended'],
+        ]);
 
         $query = User::query()->with(['role.permissions', 'department']);
 
@@ -34,6 +41,11 @@ class UserController extends Controller
             $query->where('department_id', $actor->department_id)
                 ->whereHas('role', fn ($q) => $q->where('role_name', 'employee'));
         }
+
+        $query
+            ->when($filters['q'] ?? null, fn ($q, $term) => $q->whereAny(['name', 'email'], 'like', "%{$term}%"))
+            ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
+            ->orderByDesc('id');
 
         return UserResource::collection($query->paginate(15));
     }
@@ -82,6 +94,37 @@ class UserController extends Controller
         $this->passwordReset->sendLink($user);
 
         return response()->json(['message' => 'Password reset link sent.']);
+    }
+
+    public function invite(InviteUserRequest $request): JsonResponse
+    {
+        $data = $request->validated();
+
+        $this->guardProvisioning($request->user(), $data);
+
+        return $this->invitationResponse($this->invitations->invite($data), 201);
+    }
+
+    public function resendInvite(Request $request, User $user): JsonResponse
+    {
+        // The link activates the target's role, so reissuing needs the same right as inviting it.
+        $this->guardProvisioning($request->user(), $user->only(['role_id', 'department_id']));
+
+        abort_unless($user->status === 'invited', 422, 'This user has no pending invitation.');
+
+        return $this->invitationResponse($this->invitations->issue($user));
+    }
+
+    /**
+     * @param  array{user: User, invite_url: string, email_sent: bool}  $result
+     */
+    private function invitationResponse(array $result, int $status = 200): JsonResponse
+    {
+        return response()->json([
+            'data' => new UserResource($result['user']->loadMissing(['role.permissions', 'department'])),
+            'invite_url' => $result['invite_url'],
+            'email_sent' => $result['email_sent'],
+        ], $status);
     }
 
     /**
