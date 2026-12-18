@@ -29,20 +29,14 @@ interface Props {
   stagePending: boolean
 }
 
-const ACTION_STYLE: Record<
-  AccountingActionKind,
-  { variant: "primary" | "outline" | "secondary"; label: ReactNode }
-> = {
-  validate: { variant: "primary", label: "Validate" },
-  approve: { variant: "outline", label: "Approve" },
-  return: {
-    variant: "secondary",
-    label: (
-      <>
-        <RotateCcw className="size-3.5" /> Return
-      </>
-    ),
-  },
+const ACTION_LABEL: Record<AccountingActionKind, ReactNode> = {
+  validate: "Validate",
+  approve: "Approve",
+  return: (
+    <>
+      <RotateCcw className="size-3.5" /> Return
+    </>
+  ),
 }
 
 export function AccountingPanel({
@@ -61,6 +55,18 @@ export function AccountingPanel({
     stagePending,
   })
 
+  // One primary button: Approve once it is available, otherwise Validate.
+  const canApproveNow = actions.some(
+    (action) => action.kind === "approve" && action.show && action.enabled
+  )
+  const primaryKind: AccountingActionKind = canApproveNow
+    ? "approve"
+    : "validate"
+  // Hide the row once Accounting has nothing left to act on.
+  const showActions = actions.some(
+    (action) => action.show && (action.enabled || stagePending)
+  )
+
   return (
     <Panel>
       <PanelHeader
@@ -69,22 +75,24 @@ export function AccountingPanel({
         actions={<StatusChip dot tone={state.tone} label={state.label} />}
       />
 
-      <div className="flex flex-wrap gap-2 border-b border-border-soft px-6 py-4">
-        {actions.map((action) =>
-          action.show ? (
-            <PillButton
-              key={action.kind}
-              variant={ACTION_STYLE[action.kind].variant}
-              size="sm"
-              disabled={!action.enabled}
-              title={action.title}
-              onClick={() => modals.open(action.kind)}
-            >
-              {ACTION_STYLE[action.kind].label}
-            </PillButton>
-          ) : null
-        )}
-      </div>
+      {showActions ? (
+        <div className="flex flex-wrap gap-2 border-b border-border-soft px-6 py-4">
+          {actions.map((action) =>
+            action.show ? (
+              <PillButton
+                key={action.kind}
+                variant={action.kind === primaryKind ? "primary" : "secondary"}
+                size="sm"
+                disabled={!action.enabled}
+                title={action.title}
+                onClick={() => modals.open(action.kind)}
+              >
+                {ACTION_LABEL[action.kind]}
+              </PillButton>
+            ) : null
+          )}
+        </div>
+      ) : null}
 
       {review ? (
         <div className="space-y-4 px-6 py-5">

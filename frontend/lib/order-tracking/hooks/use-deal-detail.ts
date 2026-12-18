@@ -4,11 +4,7 @@ import { useParams } from "next/navigation"
 import { ApiError } from "@/lib/api/client"
 import { useAuth } from "@/lib/auth"
 import { useDeal, useMyStages, useTimeline } from "@/lib/order-tracking/queries"
-import {
-  DEAL_STATUS_META,
-  currentBanner,
-  currentStage,
-} from "@/lib/order-tracking/stages"
+import { DEAL_STATUS_META } from "@/lib/order-tracking/stages"
 import type { StageKey } from "@/lib/order-tracking/types"
 
 export function useDealDetail() {
@@ -53,9 +49,6 @@ export function useDealDetail() {
   const canPurchase = hasAction("tracking.act") && stageAssigned("purchasing")
   const canReceive = hasAction("tracking.act") && stageAssigned("inventory")
 
-  const banner = deal
-    ? currentBanner(currentStage(deal.stages, deal.status))
-    : null
   const overall = deal ? DEAL_STATUS_META[deal.overall_status] : null
 
   return {
@@ -68,7 +61,6 @@ export function useDealDetail() {
     errorView,
     errorMessage,
     retry: () => void dealQuery.refetch(),
-    banner,
     overall,
     accountingStage,
     purchasingStage,

@@ -33,17 +33,6 @@ export const STAGE_LABELS: Record<StageKey, string> = {
   collection: "Collection",
 }
 
-export const STAGE_ABBR: Record<StageKey, string> = {
-  lead_crm: "LC",
-  accounting: "AC",
-  purchasing: "PU",
-  inventory: "IN",
-  technical: "TE",
-  invoice: "IV",
-  delivery: "DL",
-  collection: "CO",
-}
-
 export const STAGE_STATUS_META: Record<
   StageStatus,
   { tone: Tone; label: string }
@@ -91,79 +80,31 @@ export const EVENT_LABELS: Record<TimelineEventType, string> = {
   "rr.generated": "Receiving report generated",
 }
 
-// Statuses that keep a stage "open" (drives currentStage + aria-current).
+// Statuses that keep a stage "open" (drives focusStage).
 const ACTIVE_STATUSES: StageStatus[] = ["in_progress", "partial", "returned"]
 
-export function stageOf(
-  stages: StageSummary[],
+export function stageOf<T extends StageSummary>(
+  stages: T[],
   key: StageKey
-): StageSummary | undefined {
+): T | undefined {
   return stages.find((s) => s.stage === key)
 }
 
-export function activeStageKey(stages: StageSummary[]): StageKey | null {
-  for (const key of STAGE_ORDER) {
-    const found = stageOf(stages, key)
-    if (found && ACTIVE_STATUSES.includes(found.status)) return key
-  }
-  return null
+export function isFinished(status: StageStatus | undefined): boolean {
+  return status === "done" || status === "not_required"
 }
 
-// First stage in STAGE_ORDER with status ∈ {in_progress, partial, returned};
-// else "Completed" if deal.status === "completed", else "Active".
-export function currentStage(
-  stages: StageSummary[],
-  dealStatus: DealStatus
-): { stage: StageKey | null; label: string; status: StageStatus | null } {
-  const stage = activeStageKey(stages)
-  if (stage) {
-    return {
-      stage,
-      label: STAGE_LABELS[stage],
-      status: stageOf(stages, stage)?.status ?? "not_started",
-    }
-  }
-  return {
-    stage: null,
-    label: dealStatus === "completed" ? "Completed" : "Active",
-    status: null,
-  }
-}
-
-// Headline for the deal's current-stage banner on the detail page.
-// Banner.tone is a different union than Tone — it takes "info", not "signal".
-export function currentBanner(current: ReturnType<typeof currentStage>): {
-  tone: "info" | "warn" | "danger" | "ok"
-  title: string
-  description: string
-} {
-  if (current.status === "returned") {
-    return {
-      tone: "warn",
-      title: "Returned",
-      description:
-        "Awaiting re-validation — see Order activity for the reason.",
-    }
-  }
-  if (current.status === "in_progress" || current.status === "partial") {
-    return {
-      tone: "info",
-      title: current.label,
-      description: `${STAGE_STATUS_META[current.status].label} — this stage is being worked on.`,
-    }
-  }
-  if (current.label === "Completed") {
-    return {
-      tone: "ok",
-      title: "Completed",
-      description: "Every stage on this deal is finished.",
-    }
-  }
-  return {
-    tone: "info",
-    title: "Active",
-    description: "No stage is currently in progress.",
-  }
+// The step a deal is on: the first open stage, else the first unfinished one,
+// else the last stage.
+export function focusStage(stages: StageSummary[]): StageKey {
+  const statusOf = (key: StageKey) => stageOf(stages, key)?.status
+  return (
+    STAGE_ORDER.find((key) =>
+      ACTIVE_STATUSES.includes(statusOf(key) ?? "not_started")
+    ) ??
+    STAGE_ORDER.find((key) => !isFinished(statusOf(key))) ??
+    STAGE_ORDER[STAGE_ORDER.length - 1]
+  )
 }
 
 // Panel subtitle + chip for the Accounting review block.
@@ -182,7 +123,7 @@ export function accountingState(
     return {
       label: "Returned",
       tone: "warn",
-      subtitle: "Returned — awaiting re-validation",
+      subtitle: "Returned, awaiting re-validation",
     }
   }
   if (review?.validated_at) {
