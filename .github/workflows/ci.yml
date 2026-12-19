@@ -1,0 +1,192 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PHP_VERSION: "8.5"
+  NODE_VERSION: "24"
+
+jobs:
+  # Pull requests run only the side they touch. Pushes to main run everything.
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.detect.outputs.backend }}
+      frontend: ${{ steps.detect.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: detect
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # HEAD is the PR merged into main, so HEAD^1 is main.
+          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          for side in backend frontend; do
+            if grep -qE "^($side/|\.github/workflows/)" <<< "$files"; then
+              echo "$side=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "$side=false" >> "$GITHUB_OUTPUT"
+            fi
+          done
+
+  # Style checks cover only the files a pull request changes, because older
+  # files do not all pass yet.
+  backend-checks:
+    name: Backend checks
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          coverage: none
+      - run: composer validate --no-check-publish
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      - name: Lint and format (Pint, changed files)
+        if: github.event_name == 'pull_request'
+        run: |
+          git diff --name-only -z --diff-filter=ACMR --relative HEAD^1 HEAD -- '*.php' \
+            | xargs -0 -r vendor/bin/pint --test -v
+
+  backend-tests:
+    name: Backend tests
+    needs: backend-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci
+          MYSQL_DATABASE: testing
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          coverage: none
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      - run: cp .env.example .env && php artisan key:generate
+      - name: Unit tests
+        run: php artisan test --testsuite=Unit
+      - name: Feature tests (SQLite)
+        run: php artisan test --testsuite=Feature
+      # Production runs on MySQL. These variables override phpunit.xml.
+      - name: Feature tests (MySQL)
+        run: php artisan test --testsuite=Feature
+        env:
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: "3306"
+          DB_DATABASE: testing
+          DB_USERNAME: root
+          DB_PASSWORD: ci
+
+  frontend-checks:
+    name: Frontend checks
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Lint (ESLint, changed files)
+        if: github.event_name == 'pull_request'
+        run: |
+          git diff --name-only -z --diff-filter=ACMR --relative HEAD^1 HEAD -- '*.ts' '*.tsx' '*.js' '*.mjs' \
+            | xargs -0 -r npx eslint --no-warn-ignored
+      - name: Format (Prettier, changed files)
+        if: github.event_name == 'pull_request'
+        run: |
+          git diff --name-only -z --diff-filter=ACMR --relative HEAD^1 HEAD -- '*.ts' '*.tsx' ':!.agents' \
+            | xargs -0 -r npx prettier --check
+      - name: Typecheck
+        run: npm run typecheck
+
+  frontend-tests:
+    name: Frontend tests and build
+    needs: frontend-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      # Does nothing until package.json has a "test" script.
+      - name: Component tests
+        run: npm test --if-present
+      - name: Production build
+        run: npm run build
+
+  # The only check to require on main. Jobs skipped because their side did not
+  # change are fine, failed or cancelled ones are not.
+  ci-passed:
+    name: ci-passed
+    if: always()
+    needs: [changes, backend-checks, backend-tests, frontend-checks, frontend-tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail if any job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+      - run: echo "All required jobs passed."
