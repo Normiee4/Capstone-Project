@@ -21,8 +21,6 @@
         <env name="APP_ENV" value="testing"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
-        <!-- Blank, so tests never call the real Bitrix24 account in .env. -->
-        <env name="BITRIX24_WEBHOOK_URL" value=""/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>
         <!-- Tests drop every table, so they use their own database. Host, user and password come from .env. -->

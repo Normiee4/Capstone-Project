@@ -21,6 +21,7 @@ class ModuleResource extends JsonResource
             'status' => $this->status,
             'connection_status' => $this->connection_status,
             'connection_config' => $this->maskedConnectionConfig(),
+            'creates_deals' => (bool) $this->creates_deals,
             'fields' => $this->whenLoaded('fields', fn () => $this->fields->map(fn ($f) => [
                 'field_id' => $f->field_id,
                 'field_name' => $f->field_name,

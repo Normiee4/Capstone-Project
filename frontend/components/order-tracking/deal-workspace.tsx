@@ -23,6 +23,7 @@ import {
 import type { DealDetail, StageKey } from "@/lib/order-tracking/types"
 import { dateFull } from "@/lib/workspace/format"
 import { AccountingPanel } from "./accounting-panel"
+import { ClientDetails } from "./client-details"
 import { DealItemsTable } from "./deal-items-table"
 import { InventoryPanel } from "./inventory-panel"
 import { InvoicePanel } from "./invoice-panel"
@@ -74,7 +75,7 @@ export function DealWorkspace({
       <Panel>
         <PanelHeader
           title={deal.deal_number}
-          subtitle={`Client ${deal.bitrix_client_ref}, imported ${dateFull(deal.imported_at ?? undefined)}${deal.bitrix_deal_id ? `, Bitrix deal ${deal.bitrix_deal_id}` : ""}`}
+          subtitle={`${deal.client.name ?? `Client ${deal.bitrix_client_ref}`}, imported ${dateFull(deal.imported_at ?? undefined)}${deal.bitrix_deal_id ? `, Bitrix deal ${deal.bitrix_deal_id}` : ""}`}
           actions={<StatusChip dot tone={overall.tone} label={overall.label} />}
         />
         <StageTrack
@@ -164,6 +165,7 @@ export function DealWorkspace({
               stagePending={detail.stagePending}
             />
           </div>
+          {selected === "lead_crm" ? <ClientDetails deal={deal} /> : null}
           {selected === "lead_crm" || selected === "accounting" ? (
             <DealItemsTable items={deal.items} />
           ) : null}

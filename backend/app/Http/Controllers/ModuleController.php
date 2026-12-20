@@ -19,6 +19,8 @@ use Illuminate\Http\Request;
 
 class ModuleController extends Controller
 {
+    use AuthorizesDealRecords;
+
     public function __construct(
         private ModuleRegistryService $registry,
         private PipelineValidationService $pipeline,
@@ -84,6 +86,13 @@ class ModuleController extends Controller
         return new ModuleResource($updated);
     }
 
+    public function syncRuns(Module $module): JsonResponse
+    {
+        return response()->json([
+            'data' => $module->syncRuns()->latest('sync_run_id')->limit(10)->get()->makeHidden('module_id'),
+        ]);
+    }
+
     public function destroy(Module $module): JsonResponse
     {
         $this->registry->delete($module);
@@ -121,6 +130,7 @@ class ModuleController extends Controller
             403,
             'You are not authorized to import records into this module.',
         );
+        $this->authorizeDealRecords($actor, $module);
 
         $rows = $request->hasFile('import_file')
             ? $this->pipeline->parseCsv($request->file('import_file'))

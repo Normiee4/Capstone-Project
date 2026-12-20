@@ -29,9 +29,10 @@
    - `description` (nullable text)
    - `type`: `native` (created inside Zentra) | `external` (connected via API or Webhook, with `connection_config` & `connection_status`)
    - `status`: `active` | `inactive` (default `active`)
+   - `creates_deals`: the module's records become Order Tracking deals (default `false`)
    - `fields` schema definitions:
      - `field_name` (string, unique per module)
-     - `field_type`: `int` | `amount` | `text` | `date` | `status`
+     - `field_type`: `int` | `amount` | `text` | `date` | `status` | `items`
      - `is_required` (boolean, default `false`)
      - `enum_options` (JSON array of allowed values; required when `field_type === 'status'`)
 7. **Pipeline Rules Validation (`super_admin`):** Define validation rules per module (`required`, `min`, `max`, `regex`, `in`) and run/validate incoming records through the pipeline.
@@ -52,7 +53,8 @@
 | `type` | `enum('native', 'external')` | default `'native'` | |
 | `status` | `enum('active', 'inactive')` | default `'active'` | |
 | `connection_status` | `enum('connected', 'disconnected', 'pending', 'n/a')` | default `'n/a'` | Integration Hub status (`n/a` for `native`) |
-| `connection_config` | `json` | nullable | Mode (`api`\|`webhook`), endpoint URL, etc. URLs can hold a secret token, so the API returns them as `https://host/********` for every role. Sending that value back keeps the saved URL |
+| `connection_config` | `text`, encrypted JSON | nullable | Mode (`api`\|`webhook`), endpoint URL, etc. URLs can hold a secret token, so the API returns them as `https://host/********` for every role. Sending that value back keeps the saved URL. If `APP_KEY` changes, the config can no longer be read and shows as empty until it is entered again |
+| `creates_deals` | `boolean` | default `false` | Records become Order Tracking deals |
 | `created_by` | `foreignId` | nullable, FK -> `users.id`, null on delete | |
 | `timestamps` | | | |
 
@@ -62,7 +64,7 @@
 | `field_id` | `bigint` | PK, auto-increment | |
 | `module_id` | `foreignId` | FK -> `modules.module_id`, cascade on delete | |
 | `field_name` | `string(100)` | unique with `module_id` | |
-| `field_type` | `enum('int', 'amount', 'text', 'date', 'status')` | required | |
+| `field_type` | `enum('int', 'amount', 'text', 'date', 'status', 'items')` | required | `items` is a list of product lines |
 | `is_required` | `boolean` | default `false` | |
 | `enum_options` | `json` | nullable | Allowed values when `field_type === 'status'` |
 | `sort_order` | `unsignedInteger` | default `0` | |
@@ -88,10 +90,23 @@
 | `department_id` | `foreignId` | FK -> `departments.department_id`, cascade on delete | Mirrors owning module's department |
 | `assigned_to` | `foreignId` | nullable, FK -> `users.id`, null on delete | Owner/assignee for `employee` `own` scope |
 | `aggregate_key` | `string(150)` | nullable, index | Value of the module's aggregate record (e.g. `PO-1001`) |
+| `external_id` | `string(50)` | nullable, unique with `module_id` | Bitrix24 deal ID, for synced records and for records of a module with `creates_deals` |
 | `status` | `enum('open', 'in_progress', 'completed', 'approved', 'archived')` | default `'open'` | Workflow status for KPIs |
 | `payload` | `json` | required | Dynamic fields matching `module_fields` |
 | `source` | `enum('manual', 'import', 'api', 'webhook')` | default `'manual'` | Origin of record |
 | `timestamps` | | | |
+
+### `module_sync_runs`
+One row per sync of a module. Rows older than 30 days are removed, except the last successful one.
+
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `sync_run_id` | `bigint` | PK, auto-increment | |
+| `module_id` | `foreignId` | FK -> `modules.module_id`, cascade on delete | |
+| `status` | `enum('success', 'partial', 'failed')` | required | `partial`: the module rejected at least one new deal |
+| `found_count`, `added_count`, `updated_count`, `rejected_count` | `unsignedInteger` | default `0` | `found_count` counts won deals that had no record yet |
+| `message` | `string(255)` | nullable | Reason for `partial` or `failed`. Never holds the URL |
+| `started_at`, `finished_at` | `timestamp` | | The next sync starts from the `started_at` of the last `success` |
 
 ---
 
@@ -116,6 +131,7 @@
 | `GET` | `/api/v1/modules/{module}` | Authenticated + dept check | Show module with `fields`, `pipeline_rules`, and `department` |
 | `PUT` | `/api/v1/modules/{module}` | `can:modules.manage` | Update module metadata, connection config, and/or replace `fields` schema |
 | `PATCH` | `/api/v1/modules/{module}/status` | `can:modules.manage` | Activate or deactivate module (`status`: `active` \| `inactive`) |
+| `GET` | `/api/v1/modules/{module}/sync-runs` | `can:modules.manage` | The last 10 syncs, newest first |
 | `DELETE` | `/api/v1/modules/{module}` | `can:modules.manage` | Delete module |
 
 ### Pipeline Validation & Data Import
@@ -132,19 +148,30 @@ The Laravel importer cleans values by field type before validating. A value it c
 - **`int`, `amount`:** remove thousands commas, and `₱`, `PHP` or `P` from amounts.
 - **`date`:** saved as `YYYY-MM-DD`. Slash dates are read day first; `12/25/2026` is rejected.
 - **`status`:** fix casing, spacing, one wrong letter or swapped letters, only when exactly one option matches.
+- **`items`:** a list of `{ product_name, quantity, unit_price }`. Text such as `2 x Router @ 150.25; 1 x Cable @ 10`, with `;` or a new line between items, is turned into that list. Text that does not fit is rejected, not guessed.
 - **Duplicates:** rows identical after cleaning are removed within one file. Existing records are not compared, so importing a file twice saves it twice.
 - Registering a module with data is stricter: one bad row stops its import.
 
-#### Automatic sync
-`modules:sync --due` runs every minute and syncs each `active`, `connected`, `external` module on its `connection_config.sync_interval` (`15m`, `1h`; anything unreadable means 15 minutes). `php artisan modules:sync` syncs all of them at once.
+#### Modules that create Order Tracking deals
+A module with `creates_deals = true` supplies deals to Order Tracking (`backend/spec/OrderTracking/SPEC.md`, OT-LC-13 to OT-LC-23).
 
-- Only modules whose `endpoint` starts with `BITRIX24_WEBHOOK_URL` are synced. Their deals come from Order Tracking's Bitrix24 poll, so `BITRIX24_IMPORT_FROM` applies.
+- Saving the module adds any missing field it needs: `id` (required), `title`, `stage`, `client_id`, `items` (type `items`), `client_name`, `client_contact`, `client_phone`, `client_email`, `client_address` and `sales_agent`. An existing `items` field of another type becomes type `items`. Names are matched without case, spaces or symbols.
+- `id` is the Bitrix24 deal ID, at most 50 characters. `title` is the deal number and becomes the `aggregate_key`.
+- Importing a row whose `id` is already in the module updates that record. A repeated `id` in one file, or the `id` of an archived record, is rejected with a reason.
+- Creating, updating or importing records there also needs `tracking.import.retry`, because it creates deals.
+
+#### Automatic sync
+`modules:sync --due` runs every minute and syncs each `active`, `connected`, `external` module on its `connection_config.sync_interval` (`5m`, `1h`; anything unreadable means 15 minutes). `php artisan modules:sync` syncs all of them at once.
+
+- Only modules whose `endpoint` is a Bitrix24 inbound webhook (`https://<portal>/rest/<user id>/<token>`) are synced.
+- Won deals are found with `crm.stagehistory.list`, from `BITRIX24_IMPORT_FROM` on the first sync and then from the last successful sync minus `BITRIX24_OVERLAP_MINUTES`. Without `BITRIX24_IMPORT_FROM` the sync fails with that message.
 - Only fields defined on the module are filled, matched by name:
-  - From Order Tracking: `id`, `title`, `price` (sum of the item lines), `quantity`, `items`.
+  - Deal: `id`, `title`, `stage` (always `Deal won`), `client_id` (company, otherwise contact), `items`, `price` (sum of the item lines), `quantity`. An `items` field of type `text` gets the items as text.
   - Client: `client_name`, `client_contact`, `client_phone`, `client_email`, `client_address`.
   - `sales_agent`: the deal's responsible person. The webhook needs the `user_brief` permission; without it this field is left unchanged and a warning is logged.
   - Any other deal field by its Bitrix24 label, such as `supplier_name`, `supplier_po_number` or `payment_terms`. Files, users and links to other CRM records are not copied.
-- Each deal is added once, with `source = 'api'` and the deal number as `aggregate_key`. Later syncs update the fields above from Bitrix24, so manual edits to them are replaced. Workflow status, other fields, archived records and imported records are not changed.
+- Each deal is added once, with `source = 'api'`, its Bitrix24 ID as `external_id` and the deal number as `aggregate_key`. Later syncs update the fields above from Bitrix24, so manual edits to them are replaced. Item lines are read again only when the deal changed in Bitrix24. Workflow status, other fields, archived records and imported records are not changed.
+- If any Bitrix24 read fails, the run is `failed` and the next sync starts from the same point. The same happens for `partial`, so a rejected deal is tried again after the module is fixed.
 - The scheduler must be running: `php artisan schedule:work` locally, or a cron entry for `schedule:run` on a server.
 
 ### Module Records Management
@@ -173,6 +200,10 @@ The Laravel importer cleans values by field type before validating. A value it c
 - [x] `dept_head` and `employee` cannot create, update, toggle status, delete modules, or edit pipeline rules (`403`), and can only view modules in their own department.
 - [x] Pipeline validation rules (`required`, `min`, `max`, `regex`, `in`) and field types (`int`, `amount`, `text`, `date`, `status`) reject invalid records with structured row/field errors and accept valid ones.
 - [x] CSV file import and JSON bulk import migrate records into `module_records` with `source = 'import'`.
+- [x] `items` fields accept product lists and readable text, and reject anything else.
+- [x] `creates_deals` adds the needed fields, updates records by deal ID, and refuses users without `tracking.import.retry` (`403`).
+- [x] The Bitrix24 sync finds won deals, keeps its start point after a failure, and records each run.
+- [x] `connection_config` is encrypted in the database, and existing configs and deal records survive the migration and its rollback.
 - [x] Module records respect `super_admin` (`all`), `dept_head` (`department`), and `employee` (`own`) scopes.
 - [x] `/api/v1/modules/overview` returns role-appropriate KPIs for `super_admin`, `dept_head`, and `employee`.
 - [x] Run `php artisan test` with zero failures.

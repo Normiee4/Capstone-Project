@@ -9,6 +9,7 @@ import type {
   ModulePipelineRule,
   ModuleRecord,
   ModuleStatus,
+  ModuleSyncRun,
   ModuleType,
   PaginatedResponse,
   PipelineValidationResult,
@@ -24,6 +25,7 @@ export interface CreateModulePayload {
   status?: ModuleStatus
   connection_status?: ConnectionStatus
   connection_config?: ConnectionConfig | null
+  creates_deals?: boolean
   fields?: ModuleField[]
 }
 
@@ -36,6 +38,7 @@ export interface UpdateModulePayload {
   type?: ModuleType
   connection_status?: ConnectionStatus
   connection_config?: ConnectionConfig | null
+  creates_deals?: boolean
   fields?: ModuleField[]
 }
 
@@ -91,6 +94,13 @@ export const modulesApi = {
       }
     )
     return "data" in res ? res.data : res
+  },
+
+  async syncRuns(moduleId: number | string) {
+    const res = await apiRequest<{ data: ModuleSyncRun[] }>(
+      `/modules/${moduleId}/sync-runs`
+    )
+    return res.data
   },
 
   remove(moduleId: number | string) {

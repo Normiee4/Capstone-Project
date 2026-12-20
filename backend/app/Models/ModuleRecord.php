@@ -23,6 +23,7 @@ class ModuleRecord extends Model
         'department_id',
         'assigned_to',
         'aggregate_key',
+        'external_id',
         'status',
         'payload',
         'source',

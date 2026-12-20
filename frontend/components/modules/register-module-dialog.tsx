@@ -60,6 +60,7 @@ export function RegisterModuleDialog({
   const [connectionStatus, setConnectionStatus] =
     React.useState<ConnectionStatus>("pending")
   const [endpoint, setEndpoint] = React.useState("")
+  const [createsDeals, setCreatesDeals] = React.useState(false)
   const [protocol, setProtocol] = React.useState("REST")
   const [syncInterval, setSyncInterval] = React.useState("15m")
   const [fields, setFields] = React.useState<DraftField[]>([
@@ -141,6 +142,7 @@ export function RegisterModuleDialog({
                 sync_interval: syncInterval.trim() || undefined,
               }
             : null,
+        creates_deals: createsDeals,
         fields: preparedFields,
       })
 
@@ -160,6 +162,7 @@ export function RegisterModuleDialog({
       setAggregateRecord("")
       setDescription("")
       setEndpoint("")
+      setCreatesDeals(false)
     } catch (err) {
       const message =
         err instanceof ApiError ? err.message : "Failed to register module."
@@ -283,6 +286,24 @@ export function RegisterModuleDialog({
           />
         </div>
 
+        <label className="flex items-start gap-2.5 text-sm">
+          <input
+            type="checkbox"
+            checked={createsDeals}
+            onChange={(e) => setCreatesDeals(e.target.checked)}
+            className="mt-0.5 size-4 rounded border-input"
+          />
+          <span>
+            <span className="font-medium">
+              Create Order Tracking deals from these records
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              A record with the stage Deal won becomes a deal. Saving adds the
+              fields a deal needs.
+            </span>
+          </span>
+        </label>
+
         {type === "external" ? (
           <div className="space-y-3 rounded-md border border-border bg-muted/30 p-4">
             <div className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
@@ -379,6 +400,7 @@ export function RegisterModuleDialog({
                   <option value="amount">amount</option>
                   <option value="date">date</option>
                   <option value="status">status</option>
+                  <option value="items">items</option>
                 </Select>
                 <label className="flex items-center gap-1.5 px-2 text-xs text-muted-foreground">
                   <input

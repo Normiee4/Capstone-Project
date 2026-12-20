@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Casts\EncryptedConfig;
 use Database\Factories\ModuleFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -31,6 +32,7 @@ class Module extends Model
         'status',
         'connection_status',
         'connection_config',
+        'creates_deals',
         'created_by',
     ];
 
@@ -38,7 +40,8 @@ class Module extends Model
     {
         return [
             'department_id' => 'integer',
-            'connection_config' => 'array',
+            'connection_config' => EncryptedConfig::class,
+            'creates_deals' => 'boolean',
             'created_by' => 'integer',
         ];
     }
@@ -78,6 +81,34 @@ class Module extends Model
         return rtrim($url, '/') === $address ? $url : $address.'/'.self::HIDDEN;
     }
 
+    /**
+     * Field names are matched without case, spaces or symbols.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    public static function valueOf(array $payload, string $key): mixed
+    {
+        foreach ($payload as $name => $value) {
+            if (ModuleField::key((string) $name) === $key) {
+                return $value;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The Bitrix24 deal id in a record, or null when this module does not supply deals.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    public function dealId(array $payload): ?string
+    {
+        $id = $this->creates_deals ? self::valueOf($payload, 'id') : null;
+
+        return is_scalar($id) && trim((string) $id) !== '' ? trim((string) $id) : null;
+    }
+
     public function department(): BelongsTo
     {
         return $this->belongsTo(Department::class, 'department_id', 'department_id');
@@ -98,6 +129,11 @@ class Module extends Model
     public function pipelineRules(): HasMany
     {
         return $this->hasMany(ModulePipelineRule::class, 'module_id', 'module_id');
+    }
+
+    public function syncRuns(): HasMany
+    {
+        return $this->hasMany(ModuleSyncRun::class, 'module_id', 'module_id');
     }
 
     public function records(): HasMany

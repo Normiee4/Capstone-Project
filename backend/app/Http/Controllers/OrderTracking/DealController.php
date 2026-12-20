@@ -7,6 +7,7 @@ use App\Models\OrderTracking\Deal;
 use App\Models\OrderTracking\StageAssignment;
 use App\Models\User;
 use App\Modules\OrderTracking\Services\DealImportService;
+use App\Modules\OrderTracking\Services\ProductSuggestionService;
 use App\Support\Action;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -26,7 +27,10 @@ class DealController extends Controller
         'collection',
     ];
 
-    public function __construct(private readonly DealImportService $dealImportService) {}
+    public function __construct(
+        private readonly DealImportService $dealImportService,
+        private readonly ProductSuggestionService $suggestions,
+    ) {}
 
     public function store(Request $request): JsonResponse
     {
@@ -108,7 +112,9 @@ class DealController extends Controller
             $query->where('status', $validated['status']);
         }
         if (isset($validated['q'])) {
-            $query->where('deal_number', 'like', '%'.$validated['q'].'%');
+            $query->where(fn (Builder $search) => $search
+                ->where('deal_number', 'like', '%'.$validated['q'].'%')
+                ->orWhere('client_name', 'like', '%'.$validated['q'].'%'));
         }
 
         $sort = $validated['sort'] ?? '-imported_at';
@@ -128,6 +134,7 @@ class DealController extends Controller
         $data = collect($paginator->items())->map(fn (Deal $deal): array => [
             'id' => $deal->deal_id,
             'deal_number' => $deal->deal_number,
+            'client_name' => $deal->client_name,
             'bitrix_deal_id' => $deal->bitrix_deal_id,
             'status' => $deal->status,
             'imported_at' => $deal->imported_at?->toISOString(),
@@ -244,12 +251,21 @@ class DealController extends Controller
     private function detailResponse(Deal $deal): array
     {
         $deal->loadMissing(['items', 'stages', 'review', 'salesInvoice']);
+        $suggestions = $this->suggestions->forItems($deal->items);
 
         return [
             'id' => $deal->deal_id,
             'deal_number' => $deal->deal_number,
             'bitrix_deal_id' => $deal->bitrix_deal_id,
             'bitrix_client_ref' => $deal->bitrix_client_ref,
+            'client' => [
+                'name' => $deal->client_name,
+                'contact' => $deal->client_contact,
+                'phone' => $deal->client_phone,
+                'email' => $deal->client_email,
+                'address' => $deal->client_address,
+            ],
+            'sales_agent' => $deal->sales_agent,
             'status' => $deal->status,
             'overall_status' => in_array($deal->status, ['completed', 'cancelled'], true)
                 ? $deal->status
@@ -261,6 +277,7 @@ class DealController extends Controller
                 'product_name' => $item->product_name,
                 'quantity' => $item->quantity,
                 'unit_price' => (string) $item->unit_price,
+                'suggested_product' => $suggestions[$item->deal_item_id] ?? null,
             ])->values()->all(),
             'stages' => $this->stageDetail($deal),
             'accounting_review' => $deal->review?->summary(),

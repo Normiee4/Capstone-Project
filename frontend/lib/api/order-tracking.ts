@@ -12,6 +12,7 @@ import type {
   HoldResponse,
   InvoicePreview,
   InvoiceSelections,
+  ImportFailureList,
   IssueInvoicePayload,
   IssueInvoiceResponse,
   LookupItem,
@@ -53,6 +54,19 @@ export const orderTrackingApi = {
     if (params?.per_page) query.set("per_page", String(params.per_page))
     const suffix = query.toString() ? `?${query.toString()}` : ""
     return apiRequest<DealListResponse>(`/order-tracking/deals${suffix}`)
+  },
+
+  importFailures() {
+    return apiRequest<ImportFailureList>(
+      "/order-tracking/import-failures?status=needs_fixing"
+    )
+  },
+
+  retryImport(failureId: number) {
+    return apiRequest<unknown>(
+      `/order-tracking/import-failures/${failureId}/retry`,
+      { method: "POST" }
+    )
   },
 
   async get(dealId: string) {

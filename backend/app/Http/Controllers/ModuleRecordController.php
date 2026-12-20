@@ -14,6 +14,8 @@ use Illuminate\Http\Request;
 
 class ModuleRecordController extends Controller
 {
+    use AuthorizesDealRecords;
+
     public function __construct(private ModuleRecordService $recordService) {}
 
     public function index(Request $request, Module $module)
@@ -36,6 +38,7 @@ class ModuleRecordController extends Controller
         /** @var User $actor */
         $actor = $request->user();
         $this->authorizeDepartmentAccess($actor, $module);
+        $this->authorizeDealRecords($actor, $module);
 
         $record = $this->recordService->create($module, $request->validated(), $actor);
 
@@ -47,6 +50,7 @@ class ModuleRecordController extends Controller
     public function update(UpdateModuleRecordRequest $request, Module $module, ModuleRecord $record): ModuleRecordResource
     {
         abort_if((int) $record->module_id !== (int) $module->module_id, 404);
+        $this->authorizeDealRecords($request->user(), $module);
 
         $updated = $this->recordService->update($module, $record, $request->validated());
 

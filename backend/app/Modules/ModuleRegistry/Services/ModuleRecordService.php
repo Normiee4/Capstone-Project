@@ -46,12 +46,30 @@ class ModuleRecordService
         $rows = $validation['valid_rows'];
 
         $firstField = $module->fields()->first()?->field_name;
-        $created = DB::transaction(function () use ($module, $rows, $source, $assignedTo, $firstField): array {
+        $known = $module->creates_deals && $source !== 'api'
+            ? $module->records()->whereIn('external_id', array_filter(array_map(
+                fn (array $row) => $module->dealId($this->payloadOf($row)),
+                $rows,
+            )))->get()->keyBy('external_id')
+            : collect();
+        $created = DB::transaction(function () use ($module, $rows, $source, $assignedTo, $firstField, $known): array {
             $inserted = [];
 
             foreach ($rows as $row) {
-                $payload = isset($row['payload']) && is_array($row['payload']) ? $row['payload'] : $row;
+                $payload = $this->payloadOf($row);
+                // Only the sync may name the external id. Other rows take it from their deal id field.
+                $externalId = $source === 'api' ? ($row['external_id'] ?? null) : $module->dealId($payload);
+                $record = $known->get($externalId ?? '');
+                if ($record !== null) {
+                    $payload = array_replace($record->payload, $payload);
+                    $record->update(['payload' => $payload, 'aggregate_key' => $this->dealTitle($module, $payload)]);
+                    $inserted[] = $record;
+
+                    continue;
+                }
+
                 $aggregateKey = $row['aggregate_key']
+                    ?? $this->dealTitle($module, $payload)
                     ?? ($firstField !== null && isset($payload[$firstField]) ? (string) $payload[$firstField] : null);
                 $workflowStatus = isset($row['status']) && in_array($row['status'], ['open', 'in_progress', 'completed', 'approved', 'archived'], true)
                     ? $row['status']
@@ -62,6 +80,7 @@ class ModuleRecordService
                     'department_id' => $module->department_id,
                     'assigned_to' => $row['assigned_to'] ?? $assignedTo,
                     'aggregate_key' => $aggregateKey,
+                    'external_id' => $externalId,
                     'status' => $workflowStatus,
                     'payload' => $payload,
                     'source' => $source,
@@ -125,7 +144,10 @@ class ModuleRecordService
         }
 
         foreach ($rows as $row) {
-            fputcsv($handle, $row, escape: '');
+            fputcsv($handle, array_map(
+                static fn (mixed $value) => is_array($value) ? ItemList::text($value) : $value,
+                $row,
+            ), escape: '');
         }
 
         rewind($handle);
@@ -154,7 +176,8 @@ class ModuleRecordService
             'module_id' => $module->module_id,
             'department_id' => $module->department_id,
             'assigned_to' => $data['assigned_to'] ?? $actor->id,
-            'aggregate_key' => $data['aggregate_key'] ?? null,
+            'aggregate_key' => $data['aggregate_key'] ?? $this->dealTitle($module, $payload),
+            'external_id' => $this->newDealId($module, $payload),
             'status' => $data['status'] ?? 'open',
             'payload' => $payload,
             'source' => $data['source'] ?? 'manual',
@@ -175,6 +198,11 @@ class ModuleRecordService
             if ($errors !== []) {
                 throw ValidationException::withMessages(['payload' => $errors]);
             }
+            if ($module->creates_deals && $record->external_id === null) {
+                $record->external_id = $this->newDealId($module, $data['payload']);
+            } elseif ($module->creates_deals && $module->dealId($data['payload']) !== $record->external_id) {
+                throw ValidationException::withMessages(['payload' => ['The deal id of a record cannot change.']]);
+            }
         }
 
         $record->update(array_filter([
@@ -187,6 +215,37 @@ class ModuleRecordService
         $this->audit->log('record.updated', $record);
 
         return $record->fresh();
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private function payloadOf(array $row): array
+    {
+        return isset($row['payload']) && is_array($row['payload']) ? $row['payload'] : $row;
+    }
+
+    /** @param  array<string, mixed>  $payload */
+    private function dealTitle(Module $module, array $payload): ?string
+    {
+        $title = $module->creates_deals ? Module::valueOf($payload, 'title') : null;
+
+        return is_scalar($title) ? mb_substr((string) $title, 0, 150) : null;
+    }
+
+    /** @param  array<string, mixed>  $payload */
+    private function newDealId(Module $module, array $payload): ?string
+    {
+        $dealId = $module->dealId($payload);
+
+        if ($dealId !== null && $module->records()->where('external_id', $dealId)->exists()) {
+            throw ValidationException::withMessages([
+                'payload' => ["Deal id {$dealId} already has a record in this module."],
+            ]);
+        }
+
+        return $dealId;
     }
 
     public function archive(ModuleRecord $record): ModuleRecord

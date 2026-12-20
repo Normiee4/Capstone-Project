@@ -3,7 +3,6 @@
 namespace App\Modules\Backup\Services;
 
 use App\Modules\IAM\Services\AuditService;
-use App\Modules\OrderTracking\Services\Bitrix24PollingService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\File;
 use Illuminate\Support\Facades\Cache;
@@ -12,7 +11,6 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
-use Throwable;
 
 /**
  * Whole-database backups as gzipped JSON lines: a header, one line per row, a footer.
@@ -65,8 +63,6 @@ class BackupService
                 @unlink($file);
             }
 
-            // Otherwise the next poll skips deals imported after this backup was taken.
-            Cache::forget(Bitrix24PollingService::LAST_SUCCESSFUL_KEY);
             $this->audit->log('backup.restored', null, ['backup' => $id, 'safety_backup' => $safety['id']]);
 
             return $safety;

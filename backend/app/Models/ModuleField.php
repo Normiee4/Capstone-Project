@@ -6,6 +6,7 @@ use Database\Factories\ModuleFieldFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Str;
 
 class ModuleField extends Model
 {
@@ -35,6 +36,12 @@ class ModuleField extends Model
             'enum_options' => 'array',
             'sort_order' => 'integer',
         ];
+    }
+
+    /** "Supplier PO Number" and "supplier_po_number" are the same field. */
+    public static function key(string $name): string
+    {
+        return trim(preg_replace('/[^a-z0-9]+/', '_', Str::lower($name)), '_');
     }
 
     public function module(): BelongsTo

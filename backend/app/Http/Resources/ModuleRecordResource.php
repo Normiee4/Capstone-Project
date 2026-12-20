@@ -15,6 +15,7 @@ class ModuleRecordResource extends JsonResource
             'department_id' => $this->department_id,
             'assigned_to' => $this->assigned_to,
             'aggregate_key' => $this->aggregate_key,
+            'external_id' => $this->external_id,
             'status' => $this->status,
             'payload' => $this->payload,
             'source' => $this->source,

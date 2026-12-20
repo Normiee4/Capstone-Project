@@ -3,9 +3,8 @@
 namespace App\Providers;
 
 use App\Models\User;
-use App\Modules\OrderTracking\Services\Bitrix24DealSource;
 use App\Modules\OrderTracking\Services\DealSource;
-use App\Modules\OrderTracking\Services\DisconnectedDealSource;
+use App\Modules\OrderTracking\Services\RegistryDealSource;
 use App\Support\Action;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
@@ -21,13 +20,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        $this->app->bind(DealSource::class, function ($app): DealSource {
-            $webhookUrl = trim((string) config('services.bitrix24.webhook_url'));
-
-            return $webhookUrl !== ''
-                ? $app->make(Bitrix24DealSource::class)
-                : $app->make(DisconnectedDealSource::class);
-        });
+        $this->app->bind(DealSource::class, RegistryDealSource::class);
     }
 
     /**
@@ -43,13 +36,13 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($request->input('email').'|'.$request->ip());
         });
 
-       foreach (Action::all() as $action) {
+        foreach (Action::all() as $action) {
             Gate::define($action, function (User $user, ?Model $target = null) use ($action) {
-                
+
                 // Pass the action name and the optional target model to your RBAC system
                 return $user->hasAction($action, $target);
-                
+
             });
-        }   
+        }
     }
 }

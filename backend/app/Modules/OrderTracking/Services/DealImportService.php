@@ -34,8 +34,31 @@ class DealImportService
         'collection',
     ];
 
-    public function __construct(private readonly DealSource $dealSource)
+    /** Copied to the deal once, with the length each column can hold. */
+    private const CLIENT_DETAILS = [
+        'client_name' => 255,
+        'client_contact' => 255,
+        'client_phone' => 255,
+        'client_email' => 255,
+        'client_address' => 500,
+        'sales_agent' => 255,
+    ];
+
+    public function __construct(private readonly DealSource $dealSource) {}
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, string|null>
+     */
+    public static function clientDetails(array $payload): array
     {
+        $details = [];
+        foreach (self::CLIENT_DETAILS as $key => $length) {
+            $value = $payload[$key] ?? null;
+            $details[$key] = is_string($value) ? mb_substr($value, 0, $length) : null;
+        }
+
+        return $details;
     }
 
     /**
@@ -46,14 +69,14 @@ class DealImportService
         $canonicalPayload = $this->canonicalPayload($payload);
         $bitrixDealId = $canonicalPayload['bitrix_deal_id'] ?? null;
 
-        if (!is_string($bitrixDealId) || trim($bitrixDealId) === '') {
+        if (! is_string($bitrixDealId) || trim($bitrixDealId) === '') {
             throw new InvalidArgumentException('bitrix_deal_id is required and must be a non-empty string.');
         }
 
         try {
             return DB::transaction(fn () => $this->attemptImport($canonicalPayload));
         } catch (QueryException $exception) {
-            if (!$this->isDealUniqueConstraint($exception)) {
+            if (! $this->isDealUniqueConstraint($exception)) {
                 throw $exception;
             }
 
@@ -103,7 +126,7 @@ class DealImportService
                 return $deal;
             });
         } catch (QueryException $exception) {
-            if (!$this->isDealUniqueConstraint($exception)) {
+            if (! $this->isDealUniqueConstraint($exception)) {
                 throw $exception;
             }
 
@@ -143,6 +166,7 @@ class DealImportService
             'stage_name',
             'client_exists',
             'items',
+            ...array_keys(self::CLIENT_DETAILS),
         ];
         $canonicalPayload = array_intersect_key($payload, array_flip($canonicalKeys));
 
@@ -179,9 +203,12 @@ class DealImportService
      */
     private function firstFailure(array $payload): ?CheckFailure
     {
-        $requiredFailure = (new ChainRunner([new RequiredFields()]))->run($payload);
+        $requiredFailure = (new ChainRunner([new RequiredFields]))->run($payload);
         if ($requiredFailure !== null) {
             return $requiredFailure;
+        }
+        if (mb_strlen((string) $payload['deal_number']) > 100 || mb_strlen((string) $payload['bitrix_client_ref']) > 100) {
+            return new CheckFailure('RequiredFields', 'The deal number and client reference can have at most 100 characters.');
         }
 
         $bitrixDealId = $payload['bitrix_deal_id'] ?? null;
@@ -191,22 +218,22 @@ class DealImportService
         }
 
         $remainingChecks = new ChainRunner([
-            new DuplicateDeal(),
-            new DealStageCheck(),
-            new ClientRecord(),
-            new ItemLines(),
+            new DuplicateDeal,
+            new DealStageCheck,
+            new ClientRecord,
+            new ItemLines,
         ]);
         $checkFailure = $remainingChecks->run($payload);
 
         if ($checkFailure !== null
-            && !($checkFailure->checkName === 'ItemLines'
+            && ! ($checkFailure->checkName === 'ItemLines'
                 && $checkFailure->reason === ItemLines::PRODUCT_NAME_REASON)) {
             return $checkFailure;
         }
 
         foreach ($payload['items'] as $item) {
-            if (!is_array($item)
-                || !is_string($item['product_name'] ?? null)
+            if (! is_array($item)
+                || ! is_string($item['product_name'] ?? null)
                 || trim($item['product_name']) === '') {
                 return new CheckFailure(
                     'ItemLines',
@@ -215,8 +242,8 @@ class DealImportService
             }
 
             $quantity = $item['quantity'] ?? null;
-            if (!is_numeric($quantity)
-                || !is_finite((float) $quantity)
+            if (! is_numeric($quantity)
+                || ! is_finite((float) $quantity)
                 || floor((float) $quantity) !== (float) $quantity) {
                 return new CheckFailure(
                     'ItemLines',
@@ -240,6 +267,7 @@ class DealImportService
             'bitrix_client_ref' => (string) $payload['bitrix_client_ref'],
             'status' => 'active',
             'imported_at' => $now,
+            ...self::clientDetails($payload),
         ]);
 
         foreach ($payload['items'] as $item) {
@@ -322,8 +350,11 @@ class DealImportService
         ?ImportFailure $existingFailure = null,
     ): ImportFailure {
         $bitrixDealId = $payload['bitrix_deal_id'] ?? null;
-        if (!is_string($bitrixDealId) || $bitrixDealId === '') {
+        if (! is_string($bitrixDealId) || $bitrixDealId === '') {
             throw new RuntimeException('A Bitrix24 deal id is required to persist an import failure.');
+        }
+        if (isset($payload['deal_number'])) {
+            $payload['deal_number'] = mb_substr((string) $payload['deal_number'], 0, 100);
         }
 
         $failure = $existingFailure ?? ImportFailure::query()
