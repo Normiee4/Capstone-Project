@@ -15,8 +15,11 @@ class UserResource extends JsonResource
             'email' => $this->email,
             'status' => $this->status,
             'role' => $this->role?->role_name,
+            'role_id' => $this->role_id,
+            'department_id' => $this->department_id,
             'department' => $this->department?->department_name,
             'actions' => $this->role?->permissions->pluck('action')->values()->all() ?? [],
+            'invited_at' => $this->invited_at?->toIso8601String(),
             'last_login_at' => $this->last_login_at?->toIso8601String(),
         ];
     }
