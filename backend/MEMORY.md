@@ -75,6 +75,7 @@ Legend: `[DONE]` `[DOING]` `[TODO]` `[BACKLOG]` `[BLOCKED]`
 - **DOC-02 — Remaining docs drift.** Module tables still reference `module_id` FKs that don't exist yet.
 - **PERM-01 — Per-module data permissions.** Deferred; current action names encode the module area.
 - **MOD-01 — Module Registry v1.** No `Module`/`Adapter` models, migrations, or routes.
+- **MAIL-01 — Production email.** Local testing uses Mailpit. Before real invites: buy a domain, serve the frontend over HTTPS, verify the domain in Amazon SES and request production access, then switch `MAIL_MAILER`, `MAIL_FROM_ADDRESS` and `FRONTEND_URL`.
 
 ---
 
