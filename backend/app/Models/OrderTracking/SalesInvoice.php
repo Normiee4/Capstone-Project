@@ -8,7 +8,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class SalesInvoice extends Model
 {
     protected $primaryKey = 'invoice_id';
+
     protected $keyType = 'int';
+
     public $incrementing = true;
 
     protected $fillable = [
@@ -16,7 +18,11 @@ class SalesInvoice extends Model
         'invoice_number',
         'deal_id',
         'si_date',
+        'payment_mode_id',
+        'payment_term_id',
         'vat_type_id',
+        'sale_category',
+        'is_government',
         'withholding_2307_rate_id',
         'gross',
         'vat_amount',
@@ -32,7 +38,10 @@ class SalesInvoice extends Model
         return [
             'deal_id' => 'integer',
             'si_date' => 'date:Y-m-d',
+            'payment_mode_id' => 'integer',
+            'payment_term_id' => 'integer',
             'vat_type_id' => 'integer',
+            'is_government' => 'boolean',
             'withholding_2307_rate_id' => 'integer',
             'gross' => 'decimal:2',
             'vat_amount' => 'decimal:2',
@@ -46,6 +55,16 @@ class SalesInvoice extends Model
     public function deal(): BelongsTo
     {
         return $this->belongsTo(Deal::class, 'deal_id', 'deal_id');
+    }
+
+    public function paymentMode(): BelongsTo
+    {
+        return $this->belongsTo(PaymentMode::class, 'payment_mode_id', 'id');
+    }
+
+    public function paymentTerm(): BelongsTo
+    {
+        return $this->belongsTo(PaymentTerm::class, 'payment_term_id', 'id');
     }
 
     public function vatType(): BelongsTo

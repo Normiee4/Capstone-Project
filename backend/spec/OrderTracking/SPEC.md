@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v2.1` (modified: clarified restock approval and catalog limits; see Revision History)
+- **Version:** `v3.0` (modified, breaking: Accounting checks and holds; taxes, client terms and payment mode move to Invoicing; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -13,6 +13,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v3.0 | **Modified (2026-12-20). Breaking.** Accounting rework. Accounting only checks the client's unpaid deals and decides whether a deal goes through or is held; Invoicing now owns payment mode, client terms, VAT type, withholding and all invoice amounts. **Breaking changes:** (1) `accounting/validate` takes only an optional `remarks`, and the review response has no tax or amount fields; (2) `deal_reviews` loses its tax and amount columns and gains `remarks`, `service_only` and the hold fields; (3) `invoice/preview` and `invoice/issue` require the tax selections, and `sales_invoices` stores them; (4) Delivery reads COD from the invoice. Also added: `accounting/hold`, `accounting/release`, `accounting/unpaid-deals`, the service-only route from Accounting to Invoicing, and the flat 6% government withholding for services. AC-06, AC-14, AC-43, AC-151, AC-152 and AC-157 are restated for the move. Resolves Open Items 6 (team default) and 33. | 1, 3, 3A, 4, 5, 6, 7, 8, 9 |
 | v2.1 | **Modified (2026-12-20).** Clarified v2.0 before building it: a restock PO is approved by the manager who creates it (team default, Open Item 60), the stock visibility notice is sent when restocked items are received and not when the PO is created, and amounts too large to store are refused. | 3A, 4, 5, 9 |
 | v2.0 | **Modified (2026-12-20). Breaking.** Catalog, suppliers and Purchasing rework. Added `brands`, `categories`, `products` and `suppliers`, server-generated item and supplier codes, the catalog endpoints, restock PO fields, editable supplier terms and EWT per PO, the PREPAID supplier term, and stock allocation as a concept separate from PO types. **Breaking changes:** (1) `source_type` is only `customer_order` or `restock`; `reserved` is removed; (2) `supplier_id` replaces the free-text `supplier_name` on purchase orders and is required for both PO types; (3) PO items reference a product (`product_id`), and `product_name`, `quantity` and `line_total` become `description`, `quantity_ordered` and `total`; (4) creating a customer-order PO requires `salesperson_name` and `deal_remark`; (5) the PO preview shape changes. `ItemQuantity` and `DuplicatePo` are unchanged. Open Item 19 is resolved; Open Items 50-59 are added. | 1, 2, 3, 3A, 4, 5, 6, 7, 8, 9 |
 | v1.19 | **Modified (2026-12-15).** Specified the first Delivery slice: schedule and confirm, one full delivery per deal, the `deliveries` table, the COD amount check, server-recorded delivery time, activation of Collection, events and acceptance criteria. Partial delivery, release documents (DR and warranty certificate), serial matching and the Delivery dashboard are deferred (Open Items 48 and 49). | 3, 3A, 5, 8, 9 |
@@ -65,13 +66,14 @@
 
 ### Confirmed by iFixz (answers received Dec 2026)
 
-- **Payment terms come in two lists:** supplier terms (used on POs) and client terms (used on deals and Accounting). Exact values are in Section 3 (lookup tables).
+- **Payment terms come in two lists:** supplier terms (used on POs) and client terms (used on the sales invoice). Exact values are in Section 3 (lookup tables).
 - **One PO is for one supplier.** The same item bought from two suppliers means two POs. A deal has one PO per supplier.
 - **A deal can have several POs.** Example: Deal #52837 carries four supplier PO numbers (`PO00022108`, `PO00022109`, `PO00022177`, `PO00022237`) in one Bitrix24 "Supplier PO Number" field, next to "PO Created Date" and "Supplier Name".
 - **A generated (approved) PO cannot be changed.** To change it, Purchasing issues a new PO (a "re-PO") that replaces it.
 - **Unit cost is what iFixz paid the supplier.** Sales gives the selling price, with the margin already included, and **the selling price is what goes on the invoice**.
 - **Cards are explicitly typed:** each card is a Lead, Deal or JO.
 - **JO cards use the same stage process as deals:** JO follows Lead CRM -> Accounting -> Purchasing -> Inventory -> Technical when required -> Invoicing -> Delivery -> Collection.
+- **Accounting is a check, not tax work (v3.0).** Don Don looks at whether the client still has unpaid deals, looks at GP when the deal is a TPC deal, and decides whether the deal goes through or is held. Supplier terms belong to Purchasing; taxes, client terms and payment mode belong to Invoicing; payments belong to Collection.
 - **Don Don both validates and approves in Accounting.** Sir Kai only views and edits in operations and does not approve.
 - **Cancellation is available to managers at any stage.** Allocated stock that is not yet invoiced is released; an existing PO is cancelled when the stock has not been received.
 - **Accepted payment modes are:** cash, GCash, card, installment, COD and PDC.
@@ -80,7 +82,7 @@
 - **Serial entry is performed by Ace or the Inventory Assistant;** the technician checks the item, serial and specifications.
 - **SI is not required before every release.** DR and warranty certificate are required before delivery or turnover.
 - **Collection records payment amounts and terms, and the cashier currently responsible is RB.**
-- Accounting sample-invoice rules: VAT-inclusive VAT is gross total / 1.12 * 0.12, and net of VAT is gross total minus VAT. Zero-rated VAT is 0. For VAT-inclusive withholding, products use 1% of net of VAT and services use 2%; zero-rated withholding is 1% of gross. For VAT-inclusive government products, withholding is 6% of net of VAT (1% + 5%). Amount due is gross total minus withholding; VAT is not subtracted again. Amounts are expressed to two decimal places. Open Items record the remaining assumptions and unresolved combinations.
+- Sample-invoice rules (used by Invoicing since v3.0): VAT-inclusive VAT is gross total / 1.12 * 0.12, and net of VAT is gross total minus VAT. Zero-rated VAT is 0. For VAT-inclusive withholding, products use 1% of net of VAT and services use 2%; zero-rated withholding is 1% of gross. For VAT-inclusive government sales, withholding is a flat 6% of net of VAT (1% + 5%), whether products or services. Amount due is gross total minus withholding; VAT is not subtracted again. Amounts are expressed to two decimal places. Open Items record the remaining assumptions and unresolved combinations.
 
 ---
 
@@ -89,13 +91,13 @@
 1. As a **Sales employee**, I want to see the progress of the deals I won while Operations processes them so that I can answer clients without asking Operations.
 2. As a **stage employee** (Accounting, Purchasing, Inventory, Technical, Invoicing, Delivery or Collection), I want to work on deals in my assigned stage and only view deals in other stages so that responsibility stays clear.
 3. As a **stage employee**, I want the system to run my stage's CoR checks and stop at the first failure with a clear reason so that wrong data never moves to the next stage.
-4. As an **Accounting employee**, I want deal details validated and totals computed automatically (cost plus VAT, 2307 withholding, government withholding) so that I stop computing them by hand.
-5. As an **approver**, I want a validate-then-approve step in Accounting so that no deal goes to Purchasing unapproved.
+4. As an **Accounting employee**, I want to see the client's unpaid deals next to the deal I am checking so that I can decide whether it goes through or is held.
+5. As an **approver**, I want a validate-then-approve step in Accounting, and a way to hold a deal with a reason and release it later, so that no deal moves on unapproved.
 6. As a **Purchasing employee**, I want to turn a deal's items into one PO per supplier, using catalog products and supplier records, so that each PO shows which deal it belongs to and I do not retype supplier and item details.
 7. As an **Inventory employee**, I want to enter a PO number and have the receiving report autofilled, receive items partially, and record serial numbers so that stock and history stay accurate per deal and PO.
 8. As a **Technical employee**, I want technicians to assemble required units, view item and completed-unit information with its serial, and verify Bitrix24 sales PO information against the system's purchasing PO so that the completed product and orders are checked before Invoicing.
 9. As a **Technical employee**, I want the time a deal spends in Technical recorded so that stage duration can be monitored.
-10. As an **Invoicing employee**, I want a sales invoice generated from the deal's approved profile with gross, VAT and net computed so that invoices match what Accounting approved.
+10. As an **Invoicing employee**, I want to choose the payment mode, client terms and tax treatment and have gross, VAT, withholding and amount due computed for me so that I stop computing them by hand.
 11. As a **Delivery employee / crew**, I want to schedule an AM or PM slot, see items, payment type and address, and confirm delivery (including COD collection) so that deliveries are tracked per deal.
 12. As a **Collection employee**, I want to record multiple payments per deal and see paid, unpaid, due date and 2307 status so that a deal is closed only when fully paid.
 13. As a **department head**, I want to see tracking for all stages and approve the whole process so that I can supervise Operations.
@@ -138,7 +140,7 @@ One row per deal and stage. This is the per-stage status.
 | `deal_stage_id` | `bigint` | PK | |
 | `deal_id` | `foreignId` | FK -> `deals.deal_id`, cascade | |
 | `stage` | `enum('lead_crm','accounting','purchasing','inventory','technical','invoice','delivery','collection')` | unique with `deal_id` | `invoice` is the internal key displayed as "Invoicing" |
-| `status` | `enum('not_started','in_progress','partial','done','returned','not_required')` | default `'not_started'` | `partial` = some items/amounts processed; `not_required` marks a skipped Technical stage and bypasses it in stage progression (team assumption, Open Item 26) |
+| `status` | `enum('not_started','in_progress','partial','done','returned','not_required')` | default `'not_started'` | `partial` = some items/amounts processed; `not_required` marks a skipped stage and bypasses it in stage progression: Technical when it is not needed (team assumption, Open Item 26), and Purchasing, Inventory and Technical on a service-only deal (v3.0) |
 | `started_at`, `completed_at` | `timestamp` | nullable | |
 
 Technical duration is derived from the Technical `deal_stages.started_at` and `completed_at` timestamps (`completed_at - started_at`), where `started_at` is set when the stage becomes `in_progress` and `completed_at` when it becomes `done`. No duration column is added.
@@ -151,7 +153,7 @@ On successful import, `lead_crm` is `done`, `accounting` is `in_progress`, and e
 | `event_id` | `bigint` | PK | No updates or deletes; each action's history, including `check.failed`, is written synchronously in the same database transaction as that action |
 | `deal_id` | `foreignId` | nullable FK -> `deals.deal_id` | `null` is valid only for a failed Lead CRM import (`stage = lead_crm`, `event_type = check.failed`) before a deal exists |
 | `stage` | `string(30)` | | |
-| `event_type` | `string(60)` | | e.g. `deal.imported`, `check.failed`, `review.validated`, `review.approved`, `review.returned`, `po.drafted`, `po.terms_updated`, `po.generated`, `rr.generated`, `technical.routed`, `technical.completed`, `technical.approved`, `invoice.issued`, `delivery.scheduled`, `delivery.confirmed`, `payment.recorded`, `bitrix.write_back` (request recorded with the action), `bitrix.inbound_change` |
+| `event_type` | `string(60)` | | e.g. `deal.imported`, `check.failed`, `review.validated`, `review.approved`, `review.returned`, `review.held`, `review.released`, `po.drafted`, `po.terms_updated`, `po.generated`, `rr.generated`, `technical.routed`, `technical.completed`, `technical.approved`, `invoice.issued`, `delivery.scheduled`, `delivery.confirmed`, `payment.recorded`, `bitrix.write_back` (request recorded with the action), `bitrix.inbound_change` |
 | `actor_user_id` | `foreignId` | nullable | `null` for system events |
 | `payload` | `json` | nullable | Before/after values, failed check name, reason |
 | `created_at` | `timestamp` | | |
@@ -173,16 +175,16 @@ On successful import, `lead_crm` is `done`, `accounting` is `in_progress`, and e
 | --- | --- | --- | --- |
 | `deal_review_id` | `bigint` | PK | |
 | `deal_id` | `foreignId` | unique, FK -> `deals.deal_id` | One review row per deal; this is the table's only unique constraint besides the primary key. |
-| `payment_mode_id` | `foreignId` | FK -> `payment_modes` | |
-| `payment_term_id` | `foreignId` | nullable, FK -> `payment_terms` | Client term selected for the review; fit is not enforced yet (Open Item 35) |
-| `vat_type_id` | `foreignId` | FK -> `vat_types` | inclusive / zero-rated / exempt |
-| `sale_category` | `enum('products','services')` | | Persisted Accounting input used by the withholding calculation |
-| `is_government` | `boolean` | default `false` | Triggers extra VAT withholding |
-| `withholding_2307_rate_id` | `foreignId` | nullable, FK -> `withholding_rates` | Proposed: server-derived rate; stays `null` until the lookup mapping is confirmed because `withholding_rates` currently contains only `none` (Open Items 30 and 36). No rate ID is accepted from the request. |
-| `subtotal`, `vat_amount`, `withholding_amount`, `total` | `decimal(15,2)` | computed by system | `subtotal` is gross; `total` is amount due (gross less withholding, without subtracting VAT again) |
+| `remarks` | `text` | nullable | What Don Don noted, for example payment status and GP on a TPC deal (OT-AC-04) |
+| `service_only` | `boolean` | default `false` | Set on approval; `true` sends the deal straight to Invoicing |
 | `validated_by`, `approved_by` | `foreignId` | nullable, FK -> `users.id` | Separate fields; Don Don validates and approves |
 | `validated_at`, `approved_at` | `timestamp` | nullable | |
+| `hold_reason` | `text` | nullable | |
+| `held_by` | `foreignId` | nullable, FK -> `users.id` | |
+| `held_at` | `timestamp` | nullable | The deal is on hold while this is set. Releasing clears all three hold fields; `stage_events` keeps the history |
 | `return_reason` | `text` | nullable | |
+
+v3.0 removes `payment_mode_id`, `payment_term_id`, `vat_type_id`, `sale_category`, `is_government`, `withholding_2307_rate_id`, `subtotal`, `vat_amount`, `withholding_amount` and `total` from this table. The migration first copies the selections to the deal's sales invoice when one exists. When none exists, it writes them as one line of text in `remarks`, so that the Invoicing employee can still see what Accounting chose.
 
 All `deal_reviews` foreign keys reference the tables shown above. Their `ON DELETE` behavior is unspecified; no cascade, restrict, or null-on-delete behavior is assumed (Open Item 34). There are no other unique constraints on `deal_reviews`.
 
@@ -297,9 +299,13 @@ Several POs per deal are allowed (confirmed by iFixz), one per supplier.
 | `invoice_number` | `string(100)` | unique, required | Entered by the employee |
 | `deal_id` | `foreignId` | unique, FK -> `deals.deal_id` | One sales invoice per deal |
 | `si_date` | `date` | required | Entered by the employee; due-date start date for credit terms |
-| `vat_type_id` | `foreignId` | FK -> `vat_types.id` | Copied from the approved review |
-| `withholding_2307_rate_id` | `foreignId` | nullable, FK -> `withholding_rates.id` | Copied from the approved review (Open Item 30) |
-| `gross`, `vat_amount`, `net`, `withholding_amount`, `total`, `gross_profit` | `decimal(15,2)` | | See the v1.18 Invoicing slice |
+| `payment_mode_id` | `foreignId` | nullable, FK -> `payment_modes.id` | v3.0. Required on new invoices; `null` only on an old row that had no review |
+| `payment_term_id` | `foreignId` | nullable, FK -> `payment_terms.id` | v3.0. Client term |
+| `vat_type_id` | `foreignId` | FK -> `vat_types.id` | Chosen in Invoicing (v3.0) |
+| `sale_category` | `enum('products','services')` | nullable | v3.0. Required on new invoices |
+| `is_government` | `boolean` | default `false` | v3.0 |
+| `withholding_2307_rate_id` | `foreignId` | nullable, FK -> `withholding_rates.id` | `null` until the rate mapping is confirmed (Open Item 30) |
+| `gross`, `vat_amount`, `net`, `withholding_amount`, `total`, `gross_profit` | `decimal(15,2)` | | Computed by the server; see Stage 6 |
 | `status` | `enum('draft','issued')` | default `'draft'` | v1.18 only creates `issued` rows |
 
 An SI is not required before every release (OT-IV-05). The v1.18 slice still requires one before Delivery (Open Item 47).
@@ -343,7 +349,7 @@ Derived per deal (not stored as columns on `payments`): `paid_amount`, `unpaid_a
 
 **Seed `payment_terms` (confirmed by iFixz):**
 
-| Supplier terms (`type = supplier`, used on POs) | Client terms (`type = client`, used on deals) |
+| Supplier terms (`type = supplier`, used on POs) | Client terms (`type = client`, used on sales invoices) |
 | --- | --- |
 | COD | CASH/COD |
 | 7 DAYS PDC | 7 DAYS TERMS |
@@ -354,7 +360,7 @@ Derived per deal (not stored as columns on `payments`): `paid_amount`, `unpaid_a
 | 50% - 30DAYS | |
 | PREPAID (v2.0) | |
 
-(PDC = post-dated check.) Seed `payment_modes` as cash, GCash, card, installment, COD and PDC. Use VAT types inclusive, zero-rated and exempt, and keep withholding rules/rates pending. Client terms use 7, 15, 30, 45 and 60 days for installment/PDC; COD is collected on arrival. Cash and GCash are straight payment; card is also straight payment. The Accounting calculation below currently states fixed rules as assumptions and not as confirmed withholding requirements.
+(PDC = post-dated check.) Seed `payment_modes` as cash, GCash, card, installment, COD and PDC. Use VAT types inclusive, zero-rated and exempt, and keep withholding rules/rates pending. Client terms use 7, 15, 30, 45 and 60 days for installment/PDC; COD is collected on arrival. Cash and GCash are straight payment; card is also straight payment. The Invoicing calculation (Stage 6) uses the fixed rules confirmed from iFixz sample invoices.
 
 #### `stage_assignments`
 | Column | Type | Constraints / Default | Notes |
@@ -439,60 +445,62 @@ For employee testing while Bitrix24 is disconnected, `POST /api/v1/order-trackin
 
 ### Stage 2 - Accounting (class `DealReview`)
 
+Accounting looks and decides. It does not compute taxes or choose terms (v3.0); those belong to Invoicing (Stage 6).
+
 **What happens**
 - OT-AC-01: Validate deal details.
-- OT-AC-02: Check the client's unpaid deals using Zentra data only until the Bitrix24 field is confirmed (Open Item 6). Return any unpaid-balance warning from `validate`; it is non-blocking and is not persisted. The approver decides.
-- OT-AC-03: Auto-compute cost plus tax from the deal's selling prices.
-- OT-AC-04: Record payment status or terms for the company's unpaid items and GP when the client has a TPC. Store these details in remarks or comments as the record.
-- OT-AC-04a: Assign withholding, payment terms and payment mode.
-- OT-AC-05: **Validation is not verbal.** Don Don validates in Accounting and records payment status or terms plus GP if applicable. Don Don also approves; Sir Kai does not approve in operations and only views and edits.
+- OT-AC-02: Check the client's unpaid deals, using Zentra data only. The warning is non-blocking and is not persisted. The approver decides.
+- OT-AC-03: (Moved to Stage 6 in v3.0: computing amounts and taxes.)
+- OT-AC-04: Record payment status or terms for the company's unpaid items, and GP when the client has a TPC, in `remarks`. Importing GP from a CSV file is deferred (Open Item 62).
+- OT-AC-04a: (Moved to Stage 6 in v3.0: assigning withholding, payment terms and payment mode.)
+- OT-AC-05: **Validation is not verbal.** Don Don validates in Accounting and also approves. Sir Kai does not approve in operations and only views and edits.
 - OT-AC-05a: Validation and approval are separate recorded steps (`validated_by`, `approved_by`), but both belong to Don Don.
 - OT-AC-05b: **Team assumption, pending iFixz confirmation:** Don Don's validation and approval are performed and recorded in the system. Validation records the validating user and time; approval records the approving user and time.
 - OT-AC-06: "Request PO" means **moving the deal to Purchasing**. It is triggered by approval (no separate manual process).
 - OT-AC-07: Items can be added to a deal after approval (client orders more). Editing and adjustment require Don Don's approval when it moves to Purchasing or when a PO already exists.
 - OT-AC-07a: A returned deal is never invalidated. Someone with the right credentials edits or adjusts it and it usually returns to Don Don, depending on the concern.
 - OT-AC-07b: **Team assumption, pending iFixz confirmation:** staff edits can happen in every stage. In every stage, Don Don approves staff edits, all adjustments when moving to Purchasing, and any adjustment once a PO exists.
+- OT-AC-08: Don Don can put a deal **on hold** with a reason and release it later (v3.0).
+- OT-AC-09: A deal that has only services may go straight from Accounting to Invoicing (v3.0). A deal that mixes products and services may not.
 
 **CoR (stops at first blocking failure)**
-The eight checks and their order are:
-1. `DealDetails` - client, items and prices complete. **Included in this branch.**
-2. `UnpaidBalance` - previous unpaid deals: **warning only**. **Included in this branch.**
-3. `PaymentMode` - mode is selected. **Included in this branch.**
-4. `PaymentTerms` - terms fit the mode. **Not enforced yet:** no compatibility rules are inferred; return the non-blocking warning `payment-term check not enforced yet` (Open Item 35).
-5. `VatType` - inclusive, zero-rated or exempt. **Included in this branch.**
-6. `Withholding2307` - checks VAT type and `sale_category`; receives `is_government`, items and gross total as inputs to the profile calculation. For VAT-inclusive non-government sales, computes 1% of net of VAT for products or 2% for services. For zero-rated non-government sales, computes 1% of gross, regardless of category. VAT-exempt withholding is unresolved (Open Item 31). The server derives the rate; the request does not supply a rate ID. The stored rate ID remains null until the lookup mapping is confirmed (Open Items 30 and 36).
-7. `Government` - checks `is_government`, VAT type and `sale_category`; receives net of VAT and the `Withholding2307` result. For VAT-inclusive government products only, computes total withholding as 6% of net of VAT (1% + 5%). For non-government sales, it leaves the `Withholding2307` result unchanged. Government with zero-rated VAT is unresolved (Open Item 32), and government services are unresolved (Open Item 33).
-8. `TotalComputation` - recomputes gross total from the item quantities and unit prices, then recomputes VAT, net of VAT, withholding and amount due from the items and VAT/withholding profile. It compares recomputed `subtotal` (gross total), `vat_amount`, `withholding_amount` and `total` (amount due) with the amounts in the canonical payload. Amount due is gross total minus withholding; VAT is not subtracted again. Rounding is half-up to two decimals as an assumption pending iFixz confirmation (Open Item 28). The calculation rules for unresolved VAT/withholding combinations are not defined.
+1. `DealDetails` - client, items and prices complete.
+2. `UnpaidBalance` - previous unpaid deals: **warning only**.
 
-The canonical Accounting handler payload uses only the key names below; handlers enforce requiredness, and aliases are not part of this contract. This is the service-to-handler payload, not the HTTP request.
+The handler payload is built by the service. `DealDetails` reads `bitrix_client_ref` (non-empty string) and `items[]`, each with exactly `product_name` (non-empty string), `quantity` (positive integer) and `unit_price` (decimal string). `UnpaidBalance` reads `unpaid_balance_result` (boolean).
 
-| Key | Type | Required | Meaning |
-| --- | --- | --- | --- |
-| `bitrix_client_ref` | non-empty string | Yes | Client reference used by `DealDetails`. |
-| `items` | list of objects | Yes | Deal items used by `DealDetails`. Each item has exactly the keys below. |
-| `items[].product_name` | non-empty string | Yes | Item description. |
-| `items[].quantity` | positive integer | Yes | Item quantity. |
-| `items[].unit_price` | non-negative `decimal(15,2)` value, represented as a decimal string | Yes | Selling price for the item. A zero is allowed only for a free/bundle item when the complete deal total is above zero and remains pending lead-dev confirmation. |
-| `sale_category` | string enum: `products` or `services` | Yes | Category used by `Withholding2307`; requiredness is an assumption pending iFixz confirmation (Open Item 29). |
-| `is_government` | boolean | Yes | Government profile flag used by `Government`; requiredness is an assumption pending iFixz confirmation (Open Item 29). |
-| `unpaid_balance_result` | boolean | Yes | Result supplied to `UnpaidBalance`: whether previous unpaid deals were found. `true` produces a warning; `false` produces no warning. The service builds it from Zentra data only (Open Item 6). |
-| `payment_mode_id` | positive integer or `null` | Yes | Selected payment-mode lookup ID checked by `PaymentMode`; `null` or a missing key fails the check. |
-| `payment_term_id` | positive integer or `null` | Deferred | Selected client payment-term lookup ID passed to `PaymentTerms`; compatibility and requiredness remain deferred. |
-| `vat_type_id` | positive integer or `null` | Yes | Selected VAT-type lookup ID checked by `VatType`; `null` or a missing key fails the check. The ID must identify `inclusive`, `zero-rated` or `exempt`. |
-| `subtotal` | non-negative `decimal(15,2)` value, represented as a decimal string | Yes | Supplied gross total compared by `TotalComputation`. |
-| `vat_amount` | non-negative `decimal(15,2)` value, represented as a decimal string | Yes | Supplied VAT amount compared by `TotalComputation`. |
-| `withholding_amount` | non-negative `decimal(15,2)` value, represented as a decimal string | Yes | Supplied withholding compared by `TotalComputation`. |
-| `total` | non-negative `decimal(15,2)` value, represented as a decimal string | Yes | Supplied amount due compared by `TotalComputation`. |
+*Unpaid deals* - `GET /deals/{deal}/accounting/unpaid-deals`
+- **Team default (Open Item 6):** another deal of the same client (`bitrix_client_ref`) is unpaid when it has an issued sales invoice, its status is not `completed` or `cancelled`, and its Collection stage is not `done`. Payments are recorded only from the Collection slice on, so until then every invoiced deal counts as unpaid.
+- Requires `tracking.act` against the deal's Accounting stage, because it shows other deals' amounts. It has no stage-status guard and writes nothing.
+- Success is `200 { "data": [{ "deal_id", "deal_number", "invoice_number", "si_date", "total" }] }`, oldest `si_date` first. `total` is the invoice's amount due as a two-decimal string. No unpaid deals gives an empty list.
 
-The `validate` HTTP request carries only five Accounting selections: `payment_mode_id`, `payment_term_id`, `vat_type_id`, `sale_category`, and `is_government`. The service builds the canonical payload from the deal's `bitrix_client_ref` and `items`, those selections, amounts calculated server-side with `AccountingTotalsCalculator`, and `unpaid_balance_result` from Zentra data only (Open Item 6). Clients can never supply amounts. `TotalComputation` re-verifies those server-calculated amounts; the merged handlers and their canonical payload contract are unchanged.
+*Validate* - `POST /deals/{deal}/accounting/validate`
+- Request: `remarks` (nullable string, max 1000). Invalid values return Laravel's default `422` and write nothing. Other fields are ignored.
+- `unpaid_balance_result` is `true` when the list above is not empty. `validate` then returns the warning `{ "code": "UnpaidBalance", "message": "The client has previous unpaid deals." }`. Warnings are not persisted and are not recorded as `check.failed`.
+- A blocking failure stops the chain as specified in Section 7 and does not create or change a `deal_reviews` row. On success one review row is created or overwritten for the deal, including `remarks`, and `validated_by` / `validated_at` are set. Validating again before approval overwrites the review.
+- Once approved, or while the deal is on hold, `validate` returns `409` and changes nothing.
 
-The Accounting chain returns warnings separately from blocking failures. The unpaid-balance warning and the payment-term warning are non-blocking, are returned by `validate`, are not persisted, and are not recorded as `check.failed`. A blocking failure stops the chain as specified in Section 7 and does not create or update a `deal_reviews` row or persist any review fields. On successful validation, one review row is created or overwritten for the deal and `validated_by` / `validated_at` are set; re-validating before approval overwrites the review. Once approved, `validate` returns `409` and does not change the review. Passing validation does not merge validation and approval.
+*Approve* - `POST /deals/{deal}/accounting/approve`
+- Request: `service_only` (optional boolean, default `false`). An invalid value returns Laravel's default `422`.
+- Never validated, or returned and not validated again: `422`. Already approved or on hold: `409`. Neither changes anything.
+- Normally Accounting becomes `done` and Purchasing `in_progress`.
+- With `service_only: true`, Accounting becomes `done`; Purchasing, Inventory and Technical become `not_required` with null timestamps; and Invoicing becomes `in_progress` with `started_at`. The approver is responsible for confirming that the deal has no products, because deal items do not say whether they are products or services (Open Item 61).
 
-An Accounting approver may return an `in_progress` Accounting stage to be corrected. `POST /deals/{deal}/accounting/return` requires `tracking.stage.approve` against the deal's Accounting stage. The request body requires `reason` as a string with a maximum length of 1000 characters; missing or invalid reason values return `422`. The stage must be `in_progress`; an `approved` deal or an already `returned` stage returns `409` and makes no change. On success, one transaction sets Accounting to `returned`, updates an existing `deal_reviews` row by setting `return_reason` and clearing `validated_by` and `validated_at`, writes `stage_events` `review.returned` with payload `{ "reason", "deal_review_id" }` (`deal_review_id` is nullable), and leaves every Purchasing stage and field unchanged. The payload's `deal_review_id` is the existing review row ID, or `null` when no review row exists; the endpoint never creates a `deal_reviews` row. The stage event actor and timestamp identify `returned_by` and `returned_at` in the `200` response.
+*Hold and release* - `POST /deals/{deal}/accounting/hold` and `POST /deals/{deal}/accounting/release`
+- Both require `tracking.stage.approve` against the deal's Accounting stage.
+- Hold takes `reason` (required string, max 1000; otherwise `422`). The Accounting stage must be `in_progress` and the deal not approved or already on hold; otherwise `409`. Validation is not needed first.
+- Hold creates the review row when there is none, sets `hold_reason`, `held_by` and `held_at`, keeps any validation, and writes `review.held` with payload `{ "reason", "deal_review_id" }`. The Accounting stage stays `in_progress`.
+- Release takes no body, returns `409` when the deal is not on hold, clears the three hold fields and writes `review.released` with payload `{ "deal_review_id" }`. A validation made before the hold is still valid after the release.
+- Success for both is `200 { "review" }` with the review shape in Section 5. `TrackingActionCompleted` is dispatched after commit.
+- While a deal is on hold, `validate`, `approve` and `return` return `409`.
+
+*Return* - `POST /deals/{deal}/accounting/return`
+
+An Accounting approver may return an `in_progress` Accounting stage to be corrected. `POST /deals/{deal}/accounting/return` requires `tracking.stage.approve` against the deal's Accounting stage. The request body requires `reason` as a string with a maximum length of 1000 characters; missing or invalid reason values return `422`. The stage must be `in_progress`; an `approved` deal, a deal on hold or an already `returned` stage returns `409` and makes no change. On success, one transaction sets Accounting to `returned`, updates an existing `deal_reviews` row by setting `return_reason` and clearing `validated_by` and `validated_at`, writes `stage_events` `review.returned` with payload `{ "reason", "deal_review_id" }` (`deal_review_id` is nullable), and leaves every Purchasing stage and field unchanged. The payload's `deal_review_id` is the existing review row ID, or `null` when no review row exists; the endpoint never creates a `deal_reviews` row. The stage event actor and timestamp identify `returned_by` and `returned_at` in the `200` response.
 
 `validate` is allowed on a returned Accounting stage as an exception to the stage guard. A successful validation sets the Accounting stage back to `in_progress`, creates or overwrites the review and sets `validated_by` / `validated_at`, and clears `return_reason`. A blocking validation failure leaves the stage `returned` and makes no review change. `approve` after a return but before successful re-validation returns `422` because the return has cleared validation; missing, invalid or not-yet-revalidated approval is never a stage-status `403`.
 
-**Class `DealReview`:** `dealId`, `terms`, `paymentMode`, `taxProfile`, `total`, `validatedBy`, `approvedBy`. **Behaviors:** `computeTotals()`, `validate()`, `approve()`, `returnDeal()`, `requestPo()`.
+**Class `DealReview`:** `dealId`, `remarks`, `serviceOnly`, `holdReason`, `validatedBy`, `approvedBy`. **Behaviors:** `validate()`, `approve()`, `hold()`, `release()`, `returnDeal()`, `requestPo()`.
 
 ### Stage 3 - Purchasing (class `PurchaseOrder`)
 
@@ -506,7 +514,7 @@ An Accounting approver may return an `in_progress` Accounting stage to be correc
 - OT-PU-07: A deal may have **several POs**, one per supplier. Confirmed by iFixz (Deal #52837 has four). One PO holds items of one supplier only; the same item from two suppliers means two POs.
 - OT-PU-08: A **generated PO is locked.** To change it, the employee creates a **re-PO**: a new PO copying the old one's items with `replaces_po_id` set. When the re-PO is generated, the old PO becomes `superseded`.
 - OT-PU-09: `unit_cost` on a PO item is the supplier buying price. It is never the price shown to the client.
-- OT-PU-10: A PO carries **supplier terms** (see the seeded supplier list); the deal carries **client terms**.
+- OT-PU-10: A PO carries **supplier terms** (see the seeded supplier list); the sales invoice carries **client terms** (v3.0).
 - OT-PU-11: The `PO #` in the Bitrix24 card is the company's PO to its supplier.
 - OT-PU-12: Restocking without a deal is allowed only with manager approval and an Open Stock tag. All employees may use open stock.
 - OT-PU-13: Employees must be notified when stock exists so they use it before ordering, unless the stock is allocated to another deal.
@@ -723,9 +731,9 @@ A migration adds `not_required` to `deal_stages.status` on MySQL and SQLite and 
 ### Stage 6 - Invoicing (internal key `invoice`; class `SalesInvoice`)
 
 **What happens**
-- OT-IV-01: Validate payment type and terms.
-- OT-IV-02: Apply the VAT type (inclusive, zero-rated, government) and withholding from the approved profile.
-- OT-IV-03: Compute gross, VAT and net.
+- OT-IV-01: Choose the payment mode and client terms, and validate them (v3.0: chosen here, not in Accounting).
+- OT-IV-02: Choose the VAT type (inclusive, zero-rated, exempt), the sale category and whether the client is government, and apply VAT and withholding from them (v3.0).
+- OT-IV-03: Compute gross, VAT, net, withholding and amount due. The client never supplies amounts.
 - OT-IV-04: Generate the sales invoice (SI) from the deal.
 - OT-IV-05: **Partial:** an SI is not required before every release; a delivery or turnover may proceed with a DR and warranty certificate.
 - OT-IV-06: The employee assigned to the Invoicing stage invoices. (iFixz's current invoicer is JD; no separate role.)
@@ -734,12 +742,14 @@ A migration adds `not_required` to `deal_stages.status` on MySQL and SQLite and 
 
 **CoR (stops at first failure)**
 1. `DealApproved` - approval still valid.
-2. `ItemsReceived` - covered by an RR or by allocated stock.
+2. `ItemsReceived` - covered by an RR or by allocated stock, or the deal is service-only.
 3. `NotInvoiced` - no double invoicing.
-4. `PaymentTerms` - confirmed.
-5. `VatType` - same as the approved profile.
-6. `Withholding` - same as the approved profile.
-7. `TotalComputation` - gross, VAT, net add up.
+4. `PaymentMode` - a payment mode is selected.
+5. `PaymentTerms` - the selected client term is valid.
+6. `VatType` - inclusive, zero-rated or exempt.
+7. `Withholding2307` - the VAT type and sale category have a known withholding rule.
+8. `Government` - the government rule is known for the VAT type.
+9. `TotalComputation` - gross, VAT, withholding and amount due add up.
 
 **Class `SalesInvoice`:** `invoiceNumber`, `dealId`, `items`, `vatType`, `withholding`, `total`, `grossProfit`. **Behaviors:** `computeTax()`, `computeProfit()`, `preview()`, `issue()`.
 
@@ -747,30 +757,46 @@ A migration adds `not_required` to `deal_stages.status` on MySQL and SQLite and 
 
 One sales invoice per deal, for all of its items. Partial invoicing (AC-12), DR-only delivery, invoice cancellation and editing, and printed documents are deferred.
 
-*Amounts* (two-decimal strings in responses; the client never supplies them)
-- `gross` is the approved review's `subtotal`; `vat_amount`, `withholding_amount` and `total` (amount due) are copied from the same review.
-- `net` is `gross` minus `vat_amount`.
+*Selections* (v3.0; both endpoints take them)
+
+| Key | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `payment_mode_id` | positive integer | Yes | Payment mode, checked by `PaymentMode` |
+| `payment_term_id` | positive integer or `null` | No | Client term, checked by `PaymentTerms`. When given it must be an active term of type `client`. Whether it fits the payment mode is not enforced (Open Item 35) |
+| `vat_type_id` | positive integer | Yes | Must identify `inclusive`, `zero-rated` or `exempt`; checked by `VatType` |
+| `sale_category` | `products` or `services` | Yes | Used by `Withholding2307`. One category per invoice; a deal that mixes both uses the category Invoicing picks (Open Item 63) |
+| `is_government` | boolean | Yes | Used by `Government` |
+
+A missing or wrong selection is a check failure (`422` with `check_name` and `reason`), not a Laravel validation error.
+
+*Amounts* (two-decimal strings in responses; computed by the server from the deal's current items, half-up rounding per amount)
+- `gross` is the sum of quantity times unit price of the deal items.
+- VAT-inclusive: `vat_amount` = gross / 1.12 * 0.12. Zero-rated: `0.00`. `net` = gross minus VAT.
+- `withholding_amount`: VAT-inclusive products 1% of net, services 2% of net; zero-rated 1% of gross for both. **VAT-inclusive government sales are a flat 6% of net (1% + 5%), for products and services.**
+- `total` (amount due) = gross minus withholding. VAT is not subtracted again.
+- VAT-exempt sales have no confirmed withholding rule and stop at `Withholding2307` (Open Item 31). Zero-rated government sales stop at `Government` (Open Item 32).
+- `withholding_2307_rate_id` stays `null` until the rate mapping is confirmed (Open Item 30).
+- Samples from iFixz invoices: 236,960.00 gives VAT 25,388.57, withholding 2,115.71 and due 234,844.29; zero-rated 399,722.00 gives withholding 3,997.22 and due 395,724.78; government 488,970.00 gives withholding 26,194.82 and due 462,775.18.
 - `gross_profit` is `gross` minus the sum of `quantity_ordered * unit_cost` over the items of the deal's POs, excluding `draft`, `superseded` and `cancelled` POs. It may be negative. This formula is the team default (Open Item 11).
 
 *Checks, in order, stopping at the first failure*
 1. `DealApproved` - the deal has a review with `approved_at`.
-2. `ItemsReceived` - the Inventory stage is `done`.
+2. `ItemsReceived` - the Inventory stage is `done`, or `not_required` on a service-only deal.
 3. `NotInvoiced` - the deal has no sales invoice.
-4. `TotalComputation` - the review amounts still match the amounts recomputed from the deal items and the approved VAT and withholding profile.
-
-`PaymentTerms`, `VatType` and `Withholding` are not separate checks in this slice, because the profile is copied from the approved review.
+4. `PaymentMode`, `PaymentTerms`, `VatType`, `Withholding2307` and `Government` check the selections above, in that order.
+5. `TotalComputation` - the computed amounts match the amounts recomputed from the deal items and the selections.
 
 *Permission and stage guard (both endpoints)* - `tracking.act` against the deal's Invoicing stage, otherwise `403`. The stage must be `in_progress` or `partial`, otherwise `403`. The one exception: when the deal already has an invoice, the call reaches the checks and fails `NotInvoiced` with `422`.
 
 *Preview* - `POST /deals/{deal}/invoice/preview`
-- No body.
-- Success is `200 { "deal_id", "deal_number", "vat_type_id", "withholding_2307_rate_id", "gross", "vat_amount", "net", "withholding_amount", "total", "gross_profit", "items": [{ "deal_item_id", "product_name", "quantity", "unit_price", "line_total" }] }`.
+- Request: the selections above.
+- Success is `200 { "deal_id", "deal_number", "payment_mode_id", "payment_term_id", "vat_type_id", "sale_category", "is_government", "withholding_2307_rate_id", "gross", "vat_amount", "net", "withholding_amount", "total", "gross_profit", "items": [{ "deal_item_id", "product_name", "quantity", "unit_price", "line_total" }] }`.
 - A failed check returns `422`. Preview writes nothing, including `check.failed`, and dispatches no event.
 
 *Issue* - `POST /deals/{deal}/invoice/issue`
-- Request: `invoice_number` (required string, max 100, unique) and `si_date` (required, `Y-m-d`). Invalid values return Laravel's default `422` and write nothing.
+- Request: the selections above, `invoice_number` (required string, max 100, unique) and `si_date` (required, `Y-m-d`). Invalid `invoice_number` or `si_date` values return Laravel's default `422` and write nothing.
 - A failed check returns `422` and writes `check.failed` on the `invoice` stage, following the Purchasing check-failure response and payload.
-- Success, in one transaction with the stage rows locked: creates the `issued` invoice, sets Invoicing `done` and `completed_at`, sets Delivery `in_progress` and `started_at`, and writes `invoice.issued` on the `invoice` stage with payload `{ "invoice_id", "invoice_number", "si_date", "total" }`.
+- Success, in one transaction with the stage rows locked: creates the `issued` invoice with its selections and amounts, sets Invoicing `done` and `completed_at`, sets Delivery `in_progress` and `started_at`, and writes `invoice.issued` on the `invoice` stage with payload `{ "invoice_id", "invoice_number", "si_date", "total" }`.
 - Success is `201` with the preview fields plus `invoice_id`, `invoice_number`, `si_date`, `status` and `"stages": { "invoice", "delivery" }`.
 - Dispatches `TrackingActionCompleted` and `DealStageCompleted` for Invoicing after commit.
 
@@ -782,7 +808,7 @@ The `invoice.issued` event is not added to the timeline endpoint in this slice.
 - OT-DL-01: Validate the schedule: **AM or PM** slot (set by AM or PM, per the diagram).
 - OT-DL-02: The delivery crew sees items, payment type and address.
 - OT-DL-03: Confirm the delivery status of items (partial deliveries allowed, using the DR).
-- OT-DL-04: **COD:** confirm the payment was collected. For other payment modes, follow what Accounting set.
+- OT-DL-04: **COD:** confirm the payment was collected. For other payment modes, follow what Invoicing set.
 - OT-DL-05: Walk-in and pick-up go through Delivery only if the client wants it; this is rare.
 - OT-DL-06: Delivery dashboard.
 - OT-DL-07: Before delivery or turnover, a DR and warranty certificate are required. An SI is not required before every release.
@@ -817,7 +843,7 @@ One delivery per deal, for all of its items. Partial delivery (`delivered_items[
 
 *Confirm* - `POST /deliveries/{delivery}/confirm`
 - Request: `cod_collected_amount` (nullable, numeric, at least 0, at most two decimals). Invalid values return Laravel's default `422` and write nothing. `delivered_items[]` is deferred.
-- The deal is COD when the approved review's payment mode is named `COD` (the slice's migration adds that mode).
+- The deal is COD when the payment mode on its sales invoice (v3.0) is named `COD` (the slice's migration adds that mode).
 - Checks, in order, stopping at the first failure: 1. `CodAmount` - for a COD deal, `cod_collected_amount` is present (zero is accepted). For any other payment mode the field is ignored and stored as `null`.
 - A failed check returns `422` and writes `check.failed` on the `delivery` stage.
 - Success, in one transaction with the stage rows locked: sets the delivery `delivered`, sets `delivered_at` to the server time and stores `cod_collected_amount` (COD only), sets Delivery `done` and `completed_at`, sets Collection `in_progress` and `started_at`, and writes `delivery.confirmed` on the `delivery` stage with payload `{ "delivery_id", "delivered_at", "cod_collected_amount" }`.
@@ -884,8 +910,9 @@ Super Admin, Department Head and Department Employee (the three platform roles).
 
 ### Guardrails
 - **Stage guard:** an action on stage S is allowed only if the user has `tracking.act` for S (a row in `stage_assignments`, or a head/admin role) **and** the deal's stage S is `in_progress` or `partial`. A `not_required` stage cannot be acted on. Otherwise `403`. The one exception is `inventory/route`, which acts on Inventory after it is `done` (Stage 5).
-- **Accounting return guard:** `return` requires `tracking.stage.approve` against the Accounting stage and is allowed only when Accounting is `in_progress`. Lack of permission returns `403`; an otherwise authorized call on `done`/`approved` or `returned` returns `409`, not `403`, and makes no change. `validate` is explicitly allowed on `returned`; successful re-validation makes it `in_progress`. `approve` on `returned` before re-validation returns `422`, not `403`; the general validate/approve stage-status guard remains open under Open Item 39.
-- **Prior-stage guard:** a stage can start only when the previous required stage is `done` (or `partial` where the diagram allows partial flow, e.g. Inventory -> Invoicing by DR). For the Technical branch, Invoicing follows Technical; when Technical is skipped, Invoicing follows Inventory directly. Otherwise `422` with the failing check.
+- **Accounting return guard:** `return` requires `tracking.stage.approve` against the Accounting stage and is allowed only when Accounting is `in_progress`. Lack of permission returns `403`; an otherwise authorized call on `done`/`approved`, `returned` or a deal on hold returns `409`, not `403`, and makes no change. `validate` is explicitly allowed on `returned`; successful re-validation makes it `in_progress`. `approve` on `returned` before re-validation returns `422`, not `403`; the general validate/approve stage-status guard remains open under Open Item 39.
+- **Accounting hold guard (v3.0):** `hold` and `release` require `tracking.stage.approve` against the deal's Accounting stage; lack of permission returns `403`. A wrong state returns `409`, as for `return`. While a deal is on hold, `validate`, `approve` and `return` return `409`.
+- **Prior-stage guard:** a stage can start only when the previous required stage is `done` (or `partial` where the diagram allows partial flow, e.g. Inventory -> Invoicing by DR). For the Technical branch, Invoicing follows Technical; when Technical is skipped, Invoicing follows Inventory directly. On a service-only deal, Invoicing follows Accounting directly (v3.0). Otherwise `422` with the failing check.
 - **Read-only guard:** a user can view other stages' deals but never act on them.
 - **Technician assignment guard:** proposed per-deal technician assignments do not grant access; technicians still need `stage_assignments` for Technical stage access. Who may assign technicians remains open.
 - **Sales guard:** Sales employees (employees with no stage assignment) see only their own won deals and never pass an action check.
@@ -910,9 +937,12 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `GET` | `/deals/{deal}/timeline` | `can:tracking.view,deal` | | `200` `stage_events` in order (history) |
 | `GET` | `/deals/{deal}/purchase-orders` | `can:tracking.view,deal` | | `200` `{"data":[...]}`; every PO for the deal in every status, ordered by `po_id` ascending; each entry uses exactly the existing PO preview shape; `{"data":[]}` for a deal with no POs; `401` unauthenticated, `403` unauthorized, `404` unknown deal |
 | `POST` | `/deals/{deal}/cancel` | `can:tracking.stage.approve,dealStage` + manager role | No body or required reason | `200` deal cancelled; release allocated stock not yet invoiced and cancel the PO if stock has not been received; `403` for non-managers |
-| `POST` | `/deals/{deal}/accounting/validate` | `can:tracking.act` + stage guard; `returned` is explicitly allowed | Accounting selections listed in Stage 2; no alias keys | `200` validated review and non-persisted warnings; `422` blocking check failure; `409` if already approved |
-| `POST` | `/deals/{deal}/accounting/approve` | `can:tracking.stage.approve` + stage guard | No body | `200` approved review and stage statuses; `422` if never validated or if not revalidated after return; `409` if already approved |
-| `POST` | `/deals/{deal}/accounting/return` | `auth:sanctum` + `can:tracking.stage.approve,dealStage` | JSON `{ "reason": "required string, max 1000" }` | `200` `{ "deal_id", "stage": "accounting", "status": "returned", "reason", "returned_by", "returned_at" }`; `422` missing/invalid reason; `409` if Accounting is not `in_progress`; `403` missing permission; `401` unauthenticated |
+| `GET` | `/deals/{deal}/accounting/unpaid-deals` | `can:tracking.act` against the Accounting stage | | `200` the client's other unpaid deals (Stage 2); nothing written |
+| `POST` | `/deals/{deal}/accounting/validate` | `can:tracking.act` + stage guard; `returned` is explicitly allowed | nullable `remarks` (max 1000) | `200` validated review and non-persisted warnings; `422` blocking check failure; `409` if already approved or on hold |
+| `POST` | `/deals/{deal}/accounting/approve` | `can:tracking.stage.approve` + stage guard | optional `service_only` (boolean) | `200` approved review and stage statuses; `422` if never validated or if not revalidated after return; `409` if already approved or on hold |
+| `POST` | `/deals/{deal}/accounting/hold` | `can:tracking.stage.approve` against the Accounting stage | `reason` (required string, max 1000) | `200` `{ "review" }`; `422` invalid reason; `409` if not `in_progress`, approved or already on hold |
+| `POST` | `/deals/{deal}/accounting/release` | `can:tracking.stage.approve` against the Accounting stage | No body | `200` `{ "review" }`; `409` if not on hold |
+| `POST` | `/deals/{deal}/accounting/return` | `auth:sanctum` + `can:tracking.stage.approve,dealStage` | JSON `{ "reason": "required string, max 1000" }` | `200` `{ "deal_id", "stage": "accounting", "status": "returned", "reason", "returned_by", "returned_at" }`; `422` missing/invalid reason; `409` if Accounting is not `in_progress` or the deal is on hold; `403` missing permission; `401` unauthenticated |
 | `POST` | `/deals/{deal}/purchase-orders` | `can:tracking.act` + stage guard | `po_number` (required, unique, max 100), `source_type`, `supplier_id`, `salesperson_name`, `deal_remark`, optional `payment_term_id`, `ewt`, `request_date`, `delivery_days`, `ship_to`, `items[]` `{deal_item_id, product_id, quantity_ordered, unit_cost}` | `201` draft PO preview; `422` `DealApproved`/`HasItems`/`ItemQuantity`/`SourceType`/`Supplier`/`ItemPrice`/`DuplicatePo` check failure; structural errors use Laravel's default `422`; `403` permission or Purchasing stage guard |
 | `PATCH` | `/purchase-orders/{po}` | `can:tracking.act` + stage guard (customer order); restock guard (restock) | `payment_term_id` and/or `ewt` | `200` PO preview shape; `422` `PoLocked` if the PO is not `draft`; structural `422`; `403` permission or stage guard |
 | `POST` | `/purchase-orders/{po}/items` | `can:tracking.act` | `product_id`, `quantity_ordered`, `unit_cost` | **Deferred (not in the v1.10 slice).** Existing contract: `200`, or `422` (`PoLocked`) if the PO is already `generated`; add-item and item-edit `PoLocked` behavior remain deferred. |
@@ -933,8 +963,8 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `POST` | `/deals/{deal}/technical/verify` | `can:tracking.act` + Technical stage guard | | Proposed only; do not implement the `SalesPoMatch` check until compared fields and whether mismatch blocks are confirmed |
 | `POST` | `/deals/{deal}/technical/approve` | `can:tracking.stage.approve` + Technical stage guard | No body | `200` Technical `done`, Invoicing `in_progress`; `409` already `done`; `403` permission or stage guard |
 | `POST` | `/deals/{deal}/technical/technicians` | Proposed: authorization against the specific deal and Technical stage; assignment permission/eligible role TBD | `user_ids[]` | Proposed: creates per-deal technician assignment rows; `assigned_by` is the actor and `assigned_at` is recorded |
-| `POST` | `/deals/{deal}/invoice/preview` | `can:tracking.act` + stage guard | No body | `200` preview as defined in Stage 6; `422` check failure, nothing written; `403` permission or stage guard |
-| `POST` | `/deals/{deal}/invoice/issue` | `can:tracking.act` + stage guard | `invoice_number`, `si_date` | `201` sales invoice; `422` invalid body or check failure; `403` permission or stage guard |
+| `POST` | `/deals/{deal}/invoice/preview` | `can:tracking.act` + stage guard | The tax and payment selections in Stage 6 | `200` preview as defined in Stage 6; `422` check failure, nothing written; `403` permission or stage guard |
+| `POST` | `/deals/{deal}/invoice/issue` | `can:tracking.act` + stage guard | The same selections, `invoice_number`, `si_date` | `201` sales invoice; `422` invalid body or check failure; `403` permission or stage guard |
 | `POST` | `/deals/{deal}/deliveries` | `can:tracking.act` + stage guard | `schedule_date`, `slot`, `address`, `personnel[]` | `201` the scheduled delivery (see the v1.19 Delivery slice) |
 | `POST` | `/deliveries/{delivery}/confirm` | `can:tracking.act` + stage guard | `cod_collected_amount` (COD only); `delivered_items[]` is deferred | `200` the delivered delivery plus the Delivery and Collection stage statuses |
 | `POST` | `/invoices/{invoice}/payments` | `can:tracking.act` + stage guard | `amount`, `method`, `paid_at`, `reference_no`, `has_2307` | `201`, or `422` |
@@ -952,24 +982,26 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 **Authorization note:** route middleware without a bound model (for example `can:tracking.act`) returns `true` for any granted scope. Every deal/stage endpoint must resolve the deal and its relevant `DealStage`, then call `$user->hasAction($action, $dealStage)` before acting; where the operation is deal-wide, also check the deal target. This applies to PO, RR, Technical, invoice, delivery and payment routes. `tracking.stage.approve` is mandatory for approval actions. List endpoints filter their query by the same rules (see `Auth/SPEC.md`, Section 4A).
 
 **Accounting API response contract**
-- `validate` returns `200` with `{ "review": { "deal_review_id", "deal_id", "payment_mode_id", "payment_term_id", "vat_type_id", "sale_category", "is_government", "withholding_2307_rate_id", "subtotal", "vat_amount", "withholding_amount", "total", "validated_by", "validated_at", "approved_by", "approved_at" }, "warnings": [{ "code", "message" }] }`. Before approval, `approved_by` and `approved_at` are `null`. `subtotal`, VAT, withholding and amount due are server-calculated; `total` means amount due. `withholding_2307_rate_id` remains `null` until the `withholding_rates` mapping is confirmed (Open Item 30). `warnings` contains any unpaid-balance warning and a warning with message `payment-term check not enforced yet`. Warning contents are response-only and not stored on `deal_reviews`.
-- `approve` returns `200` with `{ "deal_review_id", "deal_id", "approved_by", "approved_at", "stages": { "accounting": "done", "purchasing": "in_progress" } }`.
-- `review.approved` is an Accounting `stage_events` entry. Its payload is `{ "deal_review_id", "validated_by", "approved_by", "approved_at" }`; the event's `actor_user_id` is the approving user.
+- The review shape is `{ "deal_review_id", "deal_id", "remarks", "service_only", "validated_by", "validated_at", "approved_by", "approved_at", "hold_reason", "held_by", "held_at" }`. It is the same in `validate`, `hold`, `release` and the `accounting_review` of the deal and timeline endpoints.
+- `validate` returns `200` with `{ "review", "warnings": [{ "code", "message" }] }`. `warnings` is empty or holds the unpaid-balance warning. Warnings are response-only and are not stored.
+- `approve` returns `200` with `{ "deal_review_id", "deal_id", "approved_by", "approved_at", "stages": { "accounting": "done", "purchasing": "in_progress" } }`. For a service-only approval, `stages` is `{ "accounting": "done", "purchasing": "not_required", "inventory": "not_required", "technical": "not_required", "invoice": "in_progress" }`.
+- `review.approved` is an Accounting `stage_events` entry. Its payload is `{ "deal_review_id", "validated_by", "approved_by", "approved_at", "service_only" }`; the event's `actor_user_id` is the approving user.
 - `return` returns `200` with `{ "deal_id", "stage", "status", "reason", "returned_by", "returned_at" }`. `stage` is always `accounting` and `status` is always `returned`. `returned_by` is the authenticated user ID and `returned_at` is the transaction timestamp. Missing or invalid `reason` returns `422`; an authorized call for a non-`in_progress` Accounting stage returns `409` with no changes. The route requires `tracking.stage.approve` checked against the resolved Accounting stage.
-- `GET /deals/{deal}/timeline` includes `review.returned` among the ordered Accounting history. `review.returned` payload is `{ "reason", "deal_review_id" }`; `deal_review_id` is nullable. Only `review.returned` is specified to carry a `reason` field.
+- `GET /deals/{deal}/timeline` includes `review.returned` among the ordered Accounting history. `review.returned` payload is `{ "reason", "deal_review_id" }`; `deal_review_id` is nullable. Only `review.returned` and `review.held` carry a `reason` field.
 
 Manual and read contracts for this slice:
 
 - `POST /deals` accepts the canonical Lead CRM JSON payload and calls `DealImportService::import()`; success is `201`, import-chain failures are `422`, and structural validation uses Laravel's default `422` shape. The request limits are `bitrix_deal_id` at 50 characters, `deal_number` at 100 characters, `bitrix_client_ref` at 100 characters, `items[].product_name` at 255 characters, `items[].quantity` at the unsigned-integer maximum `4294967295`, and `items[].unit_price` at `9999999999999.99` with at most 2 decimal places. Rejected structural values create no deal, import failure, or stage event.
 - `GET /deals` uses the existing deal-stage and role visibility rules, with `stage`, `status`, `q`, `page`, `per_page`, and `sort` query parameters.
-- `GET /deals/{deal}` returns the deal, items, ordered stage statuses, and Accounting review summary.
-- `GET /deals/{deal}/timeline` returns deal-bound stage events in order (by creation time, then `event_id`). The returned event types are `deal.imported`, `check.failed`, `review.validated`, `review.approved`, `review.returned`, `po.drafted`, `po.terms_updated`, `po.generated`, and `rr.generated`; other event types are not returned until their slices are specified, and later-stage tables that do not exist yet do not add invented timeline events. Each returned event has exactly `event_id`, `type`, `stage`, `user_id`, and `occurred_at`; only `review.returned` adds `reason` and `deal_review_id`.
+- `GET /deals/{deal}` returns the deal, items, ordered stage statuses, and Accounting review summary. Since v3.0 it also returns `sales_invoice`: `null`, or `{ "invoice_id", "invoice_number", "si_date", "status", "payment_mode_id", "payment_term_id", "vat_type_id", "sale_category", "is_government", "gross", "vat_amount", "net", "withholding_amount", "total" }`. Gross profit is left out, because Sales employees can open this endpoint for their own deals.
+- `GET /deals/{deal}/timeline` returns deal-bound stage events in order (by creation time, then `event_id`). The returned event types are `deal.imported`, `check.failed`, `review.validated`, `review.approved`, `review.returned`, `review.held`, `review.released`, `po.drafted`, `po.terms_updated`, `po.generated`, and `rr.generated`; other event types are not returned until their slices are specified, and later-stage tables that do not exist yet do not add invented timeline events. Each returned event has exactly `event_id`, `type`, `stage`, `user_id`, and `occurred_at`; only `review.returned` and `review.held` add `reason` and `deal_review_id`.
 - `GET /lookups/{type}` and `GET /my-stages` return active lookup rows and the authenticated user's deduplicated stage assignments respectively.
 
 ### Laravel event contract
 - Write the action's `stage_events` row synchronously in the same database transaction as the action; this includes `check.failed`. Rows remain append-only.
 - A successful Accounting validation persists or overwrites the deal's single `deal_reviews` row, sets `validated_by` and `validated_at`, and writes `review.validated` in the same transaction. A failed validation writes no review data; its blocking `check.failed` history follows the CoR rule.
-- Accounting approval writes `approved_by`, `approved_at`, Accounting `done`, Purchasing `in_progress`, and `review.approved` in one database transaction. A repeat approval or validation after approval makes no change and returns `409`.
+- Accounting approval writes `approved_by`, `approved_at`, `service_only`, Accounting `done`, the next stage `in_progress` (Purchasing, or Invoicing with the skipped stages `not_required`), and `review.approved` in one database transaction.
+- Accounting hold and release write the hold fields and `review.held` or `review.released` in one database transaction. A repeat approval or validation after approval makes no change and returns `409`.
 - Successful Purchasing create writes the draft PO and `po.drafted` in one transaction. Successful Purchasing generate sets the PO and stage statuses and writes `po.generated` in one transaction; `check.failed` is written for a create/generate blocking check in the same transaction.
 - Accounting return writes Accounting `returned`, updates only an existing `deal_reviews` row's `return_reason` and clears `validated_by` / `validated_at`, and writes `review.returned` with `{ "reason", "deal_review_id" }` in one transaction. It does not create a review row and does not change Purchasing. An otherwise authorized repeat return or return after approval is `409` with no change. Successful re-validation sets Accounting back to `in_progress` and clears `return_reason`; a blocking failure leaves it `returned`.
 - A failed import with no deal writes `stage_events.deal_id = null` only for `stage = lead_crm` and `event_type = check.failed`; the payload identifies the Bitrix24 deal and failure.
@@ -1018,7 +1050,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
   2. Write failing feature/unit tests matching the spec (use the requirement IDs `OT-*` and the CoR check names).
   3. Implement the code until all tests pass.
 - **Sanitize before comparing.** Any Bitrix24 value used for matching or filtering (stage names such as "Deal won", payment terms, remarks) must first have invisible characters removed (zero-width characters `U+200B`-`U+200D`, `U+2060`, `U+FEFF`, non-breaking spaces), whitespace collapsed and trimmed, and be compared case-insensitively.
-- **CoR rule:** checks run synchronously in the listed order. The first blocking failure stops the chain, returns the check name and reason, and writes a `check.failed` row synchronously in the same database transaction. Warning-only results are returned separately from failures, do not stop the chain, and are not written as `check.failed`. For Accounting, the unpaid-balance and payment-term warnings are warning-only. A failed Accounting validation writes no review data; passing validation persists the review. A successful validation, with payment-term fit explicitly not enforced yet, is the precondition for `approve`. CoR determines whether an action is allowed; events announce actions that have already happened.
+- **CoR rule:** checks run synchronously in the listed order. The first blocking failure stops the chain, returns the check name and reason, and writes a `check.failed` row synchronously in the same database transaction. Warning-only results are returned separately from failures, do not stop the chain, and are not written as `check.failed`. For Accounting, the unpaid-balance check is warning-only. A failed Accounting validation writes no review data; passing validation persists the review. A successful validation is the precondition for `approve`. CoR determines whether an action is allowed; events announce actions that have already happened.
 - **Purchasing create/generate rule:** create requires `tracking.act` against the resolved deal's Purchasing stage and is allowed only when the Purchasing stage is `in_progress` or `partial`; missing permission or an unauthorized target returns `403`, and create after Purchasing is `done` also returns `403`. Create runs `DealApproved` before the create CoR. Create must then pass `HasItems`, `ItemQuantity`, `SourceType`, `Supplier`, `ItemPrice`, and `DuplicatePo` in that order. `DealLink` is satisfied by the route and the item-link check. A failed check returns `{ "check_name", "reason" }`, writes `check.failed` for the Purchasing stage synchronously, and creates no PO. Laravel structural validation failures use the framework's default `422` response. A successful create is `201` with status `draft` and writes `po.drafted`; stage statuses remain unchanged.
 - **Draft PO rule:** draft POs are not active POs. A draft PO does not block item creation or generation coverage. It does not satisfy receiving or active-PO duplicate/coverage checks. Terms and EWT can be edited on a draft (v2.0); PO item editing is deferred.
 - **Active PO rule:** active PO status is `generated`, `partially_received`, or `received`. Purchasing `DuplicatePo` and coverage checks treat every active PO like a generated PO for item ownership and deal-item coverage. Draft, superseded, and cancelled POs do not claim items.
@@ -1033,7 +1065,9 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 - **Supplier rule (v2.0):** one PO is for one supplier, and a deal has one PO per supplier. Terms and EWT are copied from the supplier when the PO is created and belong to the PO after that.
 - **Accounting return rule:** the Accounting stage must be `in_progress` for return. Return has no CoR chain and no stage guard `403` for a non-`in_progress` status: an authorized request returns `409` instead. Missing or invalid `reason` returns `422`. The stage update, existing-review update or unchanged no-review state, and append-only `review.returned` event commit as one transaction. Dispatch `TrackingActionCompleted` only after commit. Purchasing is unchanged.
 - **Returned-stage validate/approve rule:** validate is allowed on a `returned` stage and does not use a successful-return state as approval. A successful validate transaction sets the stage to `in_progress`, persists or overwrites the review, sets validation fields, and clears `return_reason`; a blocking failure leaves it `returned` and makes no review change. Approve on `returned` before successful re-validation returns `422`, not `403`. This exception is explicit and does not resolve the general validate/approve stage-status guard deferred by Open Item 39.
-- **Accounting amounts:** compute item gross total from deal-item quantity times unit price. For VAT-inclusive sales, VAT = gross total / 1.12 * 0.12 and net of VAT = gross total - VAT. For zero-rated sales, VAT = 0 and net of VAT = gross total. For VAT-inclusive non-government sales, 2307 withholding is 1% of net of VAT for products or 2% for services; for zero-rated non-government sales it is 1% of gross. For VAT-inclusive government products only, total withholding is 6% of net of VAT. Amount due (`total`) = gross total - withholding, without subtracting VAT again. Round computed amounts half-up to two decimals as an assumption pending iFixz confirmation; see Section 9. The server derives the 2307 rate from `sale_category`, the government flag and the VAT type; the request does not accept a rate ID. `withholding_2307_rate_id` remains null until the `withholding_rates` mapping is confirmed; the lookup currently contains only `none` (Open Items 30 and 36). Do not calculate unresolved VAT-exempt withholding, government zero-rated withholding or government-services withholding.
+- **Accounting hold rule (v3.0):** hold keeps the Accounting stage `in_progress` and marks the review with a reason, the user and the time. Only release clears it. A deal on hold cannot be validated, approved or returned.
+- **Service-only rule (v3.0):** approving with `service_only: true` marks Purchasing, Inventory and Technical `not_required` and starts Invoicing. Mixed deals go through every stage.
+- **Invoice amounts (moved from Accounting in v3.0):** compute item gross total from deal-item quantity times unit price. For VAT-inclusive sales, VAT = gross total / 1.12 * 0.12 and net of VAT = gross total - VAT. For zero-rated sales, VAT = 0 and net of VAT = gross total. For VAT-inclusive non-government sales, 2307 withholding is 1% of net of VAT for products or 2% for services; for zero-rated non-government sales it is 1% of gross. For VAT-inclusive government sales, total withholding is a flat 6% of net of VAT, for products and services. Amount due (`total`) = gross total - withholding, without subtracting VAT again. Round each amount half-up to two decimals; iFixz sample invoices agree (Open Item 28). The server derives the 2307 rate from `sale_category`, the government flag and the VAT type; the request does not accept a rate ID. `withholding_2307_rate_id` remains null until the `withholding_rates` mapping is confirmed; the lookup currently contains only `none` (Open Items 30 and 36). Do not calculate unresolved VAT-exempt withholding or government zero-rated withholding.
 - **Import payload:** `DealImportService` allowlists only the canonical keys listed in Stage 1, so import API behavior does not change. `RequiredFields`, `DealStage` and `ItemLines` read canonical keys only. For direct callers, the `ItemLines` handler checks missing/blank `items[].product_name` after its existing quantity and price checks, using check name `ItemLines` and reason `Each item must have a valid product name, quantity, and unit price.` `DealImportService` retains its own per-item `product_name` check to preserve import error precedence and results. The service's whole-number quantity check and its ordering remain unchanged. A unit price of zero passes `ItemLines` only when the complete deal total is above zero; an all-zero or negative deal is rejected. The free/bundle exception remains in Open Item 45 for lead-dev confirmation.
 - **Bitrix24 inbound reader:** `BITRIX24_WEBHOOK_URL` supplies the inbound CRM API base and must exist only in `.env`; source code and logs must not contain or print it. Polling runs every 5 minutes and uses `crm.stagehistory.list` with `entityTypeId=2`, `filter[STAGE_ID]=WON`, and `filter[>=CREATED_TIME]=<sanitized lower bound>`. It sends no page-size parameter and follows top-level `next` values using `start=<next>` until `next` is absent. The history item is `{ID, TYPE_ID, OWNER_ID, CREATED_TIME, CATEGORY_ID, STAGE_ID}`; `OWNER_ID` is the deal ID and `ID` is only the history-record ID. `BITRIX24_IMPORT_FROM` is an ISO-8601 timestamp with a timezone offset (for example `2026-12-14T09:00:00+08:00`) and is required to include an offset. Bitrix24 timestamps such as `+03:00` and iFixz timestamps such as `+08:00` are parsed and compared as instants, not as wall-clock strings. Persist the last-successful polling time. On the first run, start at `BITRIX24_IMPORT_FROM`; on later runs, use the persisted last-successful time minus a 5-minute overlap. A poll is successful only after every history page and every discovered not-yet-imported deal and product-row read succeed; then persist the last-successful time and advance normally. If any history page or deal/product read fails, do not advance the last-successful time, and do not silently skip a won deal. The reader calls `crm.deal.get` and `crm.deal.productrows.get` for each not-yet-imported deal. Mapping uses `COMPANY_ID` before `CONTACT_ID`, and `client_exists` is derived from whether the selected reference is set. Read failures are failure records only when a deal enters the normal Lead CRM import chain; no failure is created for a silently skipped existing `bitrix_deal_id`. Import-failure notifications are deferred.
 - **Retry source:** `DealSource` supplies the current payload for a `bitrix_deal_id` through the same Bitrix24 reader used for polling (`crm.deal.get` and `crm.deal.productrows.get`). The default implementation reports `503` while Bitrix24 is disconnected and leaves the failure unchanged. HTTP calls and fake test responses must use made-up data; no real webhook URL or public-repository secret is used in tests or source.
@@ -1060,17 +1094,17 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 - [ ] Validation & error handling: each stage's CoR stops at the first failing check and returns its name.
 - [ ] Authorization / role-scope boundaries verified (`401` / `403`); deal and stage endpoints check the specific target, and unauthorized users are refused.
 - [ ] Accounting `validate` persists the review and sets `validated_by` / `validated_at` only after all blocking checks pass. A blocking failure writes no review data; re-validation before approval overwrites the review; validation after approval returns `409`.
-- [ ] Accounting validation returns unpaid-balance and payment-term warnings separately; both are non-blocking and not persisted. Payment-term fit is not enforced.
-- [ ] Accounting `approve` has no request body; it returns `422` if never validated and `409` on repeat approval. One transaction writes Accounting `done`, Purchasing `in_progress`, `approved_by`, `approved_at`, and `review.approved`.
+- [ ] Accounting validation returns the unpaid-balance warning separately; it is non-blocking and not persisted. Invoicing checks the client term; its fit with the payment mode is not enforced.
+- [ ] Accounting `approve` takes only an optional `service_only`; it returns `422` if never validated and `409` on repeat approval. One transaction writes Accounting `done`, Purchasing `in_progress` (or the service-only route), `approved_by`, `approved_at`, and `review.approved`.
 - [ ] Accounting `return` requires `tracking.stage.approve` against the deal's Accounting stage, validates `reason` as required string max 1000, and permits it only from `in_progress`. Non-`in_progress` authorized calls return `409` with no changes; missing permission returns `403`.
 - [ ] A successful Accounting return is one transaction that sets the stage `returned`, updates only an existing review's `return_reason`/validation fields, writes `review.returned` with nullable `deal_review_id`, leaves Purchasing unchanged, and dispatches `TrackingActionCompleted` after commit.
 - [ ] `validate` is allowed on a returned Accounting stage. Success sets it `in_progress` and clears `return_reason`; blocking failure leaves it `returned` and makes no review change. `approve` on a returned stage before re-validation returns `422`, not `403`.
-- [ ] `GET /deals/{deal}/timeline` includes `review.returned`, and only that event type carries a `reason` field.
+- [ ] `GET /deals/{deal}/timeline` includes `review.returned`, `review.held` and `review.released`; only the first two carry a `reason` field.
 - [ ] Approval actions require `tracking.stage.approve`; Don Don validates and approves Accounting. Sir Kai only views and edits and does not approve. `validated_by` and `approved_by` remain separate fields.
 - [ ] History is append-only and every stage action, including a failed CoR check, writes its `stage_events` row synchronously in the same database transaction.
 - [ ] Laravel events are dispatched after commit; listeners handle Bitrix24 write-back and applicable notifications only. Listener failures do not undo committed actions/history and failed Bitrix24 write-back is retried.
 - [ ] Technical duration is derived from the existing stage timestamps, from `in_progress` until `done`; only the target duration is open and no duration field is added.
-- [ ] The `validate` HTTP request carries only `payment_mode_id`, `payment_term_id`, `vat_type_id`, `sale_category`, and `is_government`. The service builds the canonical handler payload from deal details, those selections, `AccountingTotalsCalculator` amounts, and the unpaid-balance result from Zentra data only; clients cannot supply amounts and `TotalComputation` re-verifies the calculated amounts. `subtotal` is gross and `total` is amount due (gross less withholding, not gross less VAT and withholding).
+- [ ] The `validate` HTTP request carries only `remarks`. The `invoice/preview` and `invoice/issue` requests carry the tax and payment selections; the service computes the amounts with `AccountingTotalsCalculator`, clients cannot supply amounts, and `TotalComputation` re-verifies them. `total` is amount due (gross less withholding, not gross less VAT and withholding).
 
 **Given / When / Then**
 
@@ -1088,16 +1122,16 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-47 | An item has a valid `product_name` and quantity but no `unit_price`; only `selling_price` or `price` is supplied | `ItemLines` runs | It rejects the alias-only price with check name `ItemLines` |
 | AC-48 | An item has otherwise-valid quantity and price fields, but `product_name` is missing or blank | `ItemLines` runs after its existing quantity and price checks | It rejects with check name `ItemLines` and reason `Each item must have a valid product name, quantity, and unit price.` |
 | AC-49 | The alias-only and missing/blank `product_name` inputs above are sent through deal import | `DealImportService` allowlists canonical keys and performs its existing whole-number quantity check | Import results remain unchanged: aliases are not accepted, and missing/blank product names fail as `ItemLines` with the same reason |
-| AC-05 | Zentra data indicates the deal has an unpaid balance | Accounting validation runs | The unpaid-balance warning is returned separately, does not block validation, is not persisted, and does not create `check.failed`; which Zentra field supplies the result remains open (Open Item 6) |
-| AC-06 | The validate request has the five Accounting selections; deal details and items are available, and Zentra supplies the unpaid-balance result | The service builds the canonical payload with `AccountingTotalsCalculator` amounts, and unchanged handlers run `Withholding2307`, `Government` and `TotalComputation` in order | Clients supply no amounts; `TotalComputation` re-verifies the server-calculated amounts. VAT-inclusive products at 112.00 produce VAT 12.00, net 100.00, withholding 1.00 and amount due (`total`) 111.00; services at 112.00 produce withholding 2.00 and due 110.00; zero-rated non-government gross 1,000.00 produces VAT 0, withholding 10.00 and due 990.00; VAT-inclusive government products gross 112.00 produce withholding 6.00 and due 106.00 |
+| AC-05 | Zentra data indicates the deal has an unpaid balance | Accounting validation runs | The unpaid-balance warning is returned separately, does not block validation, is not persisted, and does not create `check.failed` (see AC-191 for what counts as unpaid) |
+| AC-06 | (v3.0: in Invoicing) The preview request has the payment and tax selections | Preview is called | Clients supply no amounts; the server computes them. VAT-inclusive products at 112.00 produce VAT 12.00, net 100.00, withholding 1.00 and amount due 111.00; services produce withholding 2.00 and amount due 110.00; zero-rated 1,000.00 produces VAT 0.00, withholding 10.00 and amount due 990.00; VAT-inclusive government 112.00 produces withholding 6.00 and amount due 106.00, for products and for services |
 | AC-07 | Validation done, not approved | Purchasing tries to create a PO | `422`, chain stops at `DealApproved` |
-| AC-08 | A deal has a successfully validated review | Approve is called | In one transaction, Accounting becomes `done`, Purchasing becomes `in_progress`, `approved_by` / `approved_at` are set, and `review.approved` is recorded with payload `{deal_review_id, validated_by, approved_by, approved_at}`; response contains the approved review identifiers and stage statuses |
+| AC-08 | A deal has a successfully validated review | Approve is called | In one transaction, Accounting becomes `done`, Purchasing becomes `in_progress`, `approved_by` / `approved_at` are set, and `review.approved` is recorded with payload `{deal_review_id, validated_by, approved_by, approved_at, service_only}`; response contains the approved review identifiers and stage statuses |
 | AC-09 | A deal with items from two suppliers | Two POs are created | Both POs are linked to the deal; a deal item cannot be repeated on a generated PO, and an existing draft PO does not block it |
 | AC-10 | A PO with 10 units | An RR receives 4 units | RR is `partial`, Inventory `partial`, PO `partially_received`; receiving more than the open 6 stops at `Quantity` |
 | AC-11 | A serialized item | Same serial recorded twice | Second stops at `SerialUnique` |
 | AC-12 | Inventory partially received | Invoicing employee issues an invoice | Allowed only for items covered by an RR or by allocated stock (`ItemsReceived`) |
 | AC-13 | An invoice already issued for the deal's items | Issue is called again | Stops at `NotInvoiced` |
-| AC-14 | Invoice VAT type differs from the approved profile | Issue is called | Stops at `VatType` |
+| AC-14 | (v3.0) The invoice request has a missing or unsupported VAT type | Issue is called | Stops at `VatType` |
 | AC-15 | COD delivery | Confirm without a collected amount | Stops at `CodAmount` |
 | AC-16 | An invoice with balance 1,000 | Payment of 1,200 is recorded | Stops at `AmountLimit` |
 | AC-17 | Several payments on a deal | The last one clears the balance | Collection `done` and deal `completed` (`closeDeal()`) |
@@ -1122,11 +1156,11 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-36 | A stage assignment is made for `technical` | The assignment is saved | The assigned employee can act on Technical and not on unassigned stages, subject to deal/stage authorization |
 | AC-37 | A caller is authorized against a specific deal and its Technical stage and assigns multiple technicians | The proposed technician-assignment endpoint is called | Each technician is recorded against the deal with `assigned_by` and `assigned_at`; per-unit allocation is not inferred, and stage access still requires `stage_assignments` |
 | AC-38 | One or more blocking Accounting checks fail | `validate` is called | No `deal_reviews` row or review field is created or changed; the failed check is returned and recorded as `check.failed` |
-| AC-39 | A review has validated but is not approved | `validate` is called again with valid selections | The existing single review row is overwritten with the new selections and computed values, and `validated_by` / `validated_at` reflect the latest validation |
+| AC-39 | A review has validated but is not approved | `validate` is called again | The existing single review row is overwritten with the new `remarks`, and `validated_by` / `validated_at` reflect the latest validation |
 | AC-40 | A deal has been approved | `validate` is called | Response is `409`; the approved review is unchanged |
 | AC-41 | An Accounting review has never been validated | `approve` is called with no body | Response is `422`; no stage, review approval fields or `review.approved` event is written |
 | AC-42 | An Accounting review has already been approved | `approve` is called again with no body | Response is `409`; no fields, stages or history are changed |
-| AC-43 | A payment term is absent or does not fit the selected payment mode | Accounting validation runs | The payment-term check is not enforced; response includes `payment-term check not enforced yet` as a non-blocking, non-persisted warning |
+| AC-43 | (v3.0: in Invoicing) The client term is absent, or does not fit the payment mode | Preview or issue is called | The call is not stopped by the term; an ID that is not an active client term stops at `PaymentTerms` |
 | AC-44 | Don Don validates and approves a deal | Each Accounting action is called separately | Both actions are recorded with `validated_by` and `approved_by`; Sir Kai cannot approve |
 | AC-50 | An authenticated user lacks `tracking.stage.approve` for Accounting on a deal | Calls the Accounting return endpoint | `403`; no stage, review or history change |
 | AC-51 | The caller is unauthenticated | Calls the Accounting return endpoint | `401`; no stage, review or history change |
@@ -1140,7 +1174,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-59 | Accounting is returned | `validate` is called successfully | Accounting becomes `in_progress`, the review is created or overwritten, validation fields are set, `return_reason` is cleared, and validation succeeds |
 | AC-60 | Accounting is returned | `validate` has a blocking failure | Accounting remains `returned`; no review row or review field is created or changed |
 | AC-61 | Accounting is returned after validation data was cleared | `approve` is called before re-validation | `422`; no stage or approval fields change and no `review.approved` event is written |
-| AC-62 | The timeline for a returned and revalidated deal is requested | `GET /deals/{deal}/timeline` runs | `review.returned` is included in order with payload containing `reason` and nullable `deal_review_id`; no other event type is specified to carry `reason` |
+| AC-62 | The timeline for a returned and revalidated deal is requested | `GET /deals/{deal}/timeline` runs | `review.returned` is included in order with payload containing `reason` and nullable `deal_review_id`; of the other event types only `review.held` carries `reason` (v3.0) |
 | AC-63 | An authorized Accounting return succeeds with `reason` containing 1000 characters | The request is returned | `200`; reason is preserved and the 1000-character maximum is accepted |
 | AC-64 | A user is authorized for Accounting on another deal but not the target deal | Calls the target's Accounting return | `403`; no target changes |
 | AC-65 | An unauthorized user has `tracking.act` but lacks `tracking.stage.approve` | Calls return or approve | Return/approve is refused with `403` for permission; on a returned stage, approve with permission but without re-validation is `422` |
@@ -1159,7 +1193,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-78 | A manager cancels a card at any stage | Cancel is called | The deal/card is cancelled; an un-invoiced stock allocation is released; a PO is cancelled only if it exists and stock has not been received |
 | AC-79 | A JO card is imported | It follows the deal process | It moves through Accounting, Purchasing, optional Technical, Invoicing, Delivery and Collection; Purchasing processes it after Accounting |
 | AC-80 | A Lead, Deal or JO card is viewed | Card details are shown | The card clearly identifies its type and Purchasing status/remarks are visible |
-| AC-81 | Don Don validates and approves Accounting | Validation and approval are submitted | Validation records payment status/terms and GP where applicable in remarks/comments; approval is recorded separately |
+| AC-81 | Don Don validates and approves Accounting | Validation and approval are submitted | Validation records payment status and GP where applicable in `remarks`; approval is recorded separately |
 | AC-82 | A returned deal is corrected | A credentialed user edits or adjusts it | The deal is not invalidated and the correction is appended as history; it normally returns to Don Don |
 | AC-83 | Stock is restocked without a deal | A manager approves a restock | The restock PO is tagged Open Stock and employees are notified when stock is available |
 | AC-84 | Available stock is allocated to another deal | An employee checks before ordering | It is not used for a new order; the employee sees the allocation status |
@@ -1218,7 +1252,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-137 | The deal purchase-order list endpoint is requested | Authentication or deal-view authorization is checked | Unauthenticated requests return `401`; authenticated requests without `tracking.view` against the deal return `403`; an unknown deal route resolves to `404` |
 | AC-138 | The deal purchase-order list endpoint is requested successfully | The read completes | No PO or deal stage/status changes, no `stage_events` row is written, and no Laravel event is dispatched |
 | AC-139 | A receipt has succeeded on a deal | `GET /deals/{deal}/timeline` is called by a user with deal-view authorization | The timeline includes the `rr.generated` event with `stage` `inventory`, the receiving user's `user_id`, and `occurred_at`; it carries no `reason` or `deal_review_id` field |
-| AC-140 | A deal has Purchasing and Inventory events, including `po.drafted`, `po.generated`, and `rr.generated` | The timeline is requested | The events are returned in chronological order (creation time, then `event_id`), and only `review.returned` carries a `reason` field |
+| AC-140 | A deal has Purchasing and Inventory events, including `po.drafted`, `po.generated`, and `rr.generated` | The timeline is requested | The events are returned in chronological order (creation time, then `event_id`), and only `review.returned` and `review.held` carry a `reason` field |
 | AC-141 | Inventory is `done` and the deal is not routed | `inventory/route` is called with `technical_required: true` | `200`; Technical is `in_progress` with `started_at`; Invoicing stays `not_started`; one `technical.routed` event is written |
 | AC-142 | Inventory is `done` and the deal is not routed | `inventory/route` is called with `technical_required: false` | `200`; Technical is `not_required` with null timestamps; Invoicing is `in_progress` with `started_at`; one `technical.routed` event is written |
 | AC-143 | Inventory is not `done` | `inventory/route` is called | `422`; no stage or history change |
@@ -1230,12 +1264,12 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-149 | A deal with items is viewed before, during and after Technical | `GET /deals/{deal}/technical` is called by a user with deal-view authorization | `200` with the Stage 5 shape; `duration_seconds` is null until Technical is `done`; nothing changes |
 | AC-150 | The `not_required` migration runs on a database with existing deal stages | Migrations complete on MySQL and SQLite | `not_required` can be stored and existing rows are unchanged |
 | AC-151 | An approved deal has Inventory `done` and Invoicing `in_progress` | Preview is called by an Invoicing employee | `200` with the Stage 6 shape; no invoice row, stage change, history row or event |
-| AC-152 | The approved review is VAT-inclusive and generated POs exist | Preview is called | `gross`, `vat_amount`, `withholding_amount` and `total` equal the review; `net` is `gross` minus VAT; `gross_profit` is `gross` minus PO cost, excluding draft, superseded and cancelled POs |
+| AC-152 | The selections are VAT-inclusive and generated POs exist | Preview is called | `gross`, `vat_amount`, `withholding_amount` and `total` are computed from the deal items and the selections; `net` is `gross` minus VAT; `gross_profit` is `gross` minus PO cost, excluding draft, superseded and cancelled POs |
 | AC-153 | All checks pass | Issue is called with a new `invoice_number` and a valid `si_date` | `201`; one `issued` row; Invoicing `done`; Delivery `in_progress`; `invoice.issued` written; both Laravel events dispatched |
 | AC-154 | The review is missing or not approved | Issue is called | `422` `DealApproved`; `check.failed` written; no invoice or stage change |
 | AC-155 | Inventory is not `done` | Issue is called | `422` `ItemsReceived`; `check.failed` written; no invoice or stage change |
 | AC-156 | The deal already has an invoice | Issue is called again | `422` `NotInvoiced`; no second row or stage change |
-| AC-157 | A deal item quantity or price changed after approval | Issue is called | `422` `TotalComputation`; `check.failed` written; no invoice or stage change |
+| AC-157 | (v3.0: restated) A deal item quantity or price changed after approval | Preview or issue is called | The amounts are computed from the current items; approval holds no amounts to compare with |
 | AC-158 | `invoice_number` or `si_date` is missing or invalid, or the number is already used | Issue is called | Laravel `422`; nothing written |
 | AC-159 | The caller is unauthenticated, lacks Invoicing access, or the stage is not active and no invoice exists | Preview or issue is called | `401`, `403` or `403` respectively; nothing written |
 | AC-160 | A check fails | Preview is called | `422`; no invoice, stage change, history row or event |
@@ -1269,6 +1303,25 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 | AC-188 | A restock request without `supplier_id`, `items[]`, `product_id`, `quantity_ordered` or `unit_cost` | Restock create is called | `422`; no PO is created |
 | AC-189 | A PO item with `quantity_ordered` 3 and `unit_cost` 1,250.50 | The PO is created | The item `total` is `3751.50` and `quantity_received` is `0`; a `total` in the request is not used |
 | AC-190 | Migrations run on a database that has v1.19 POs, PO items and RRs | The v2.0 migrations finish on MySQL and SQLite | No PO, PO item or RR is lost; `quantity_received` matches the existing RR items; no PO has `source_type` `reserved` |
+| AC-191 | The client has another deal with an issued invoice and Collection not `done` | `unpaid-deals` and then `validate` are called | The other deal is listed with `deal_number`, `invoice_number`, `si_date` and `total`; `validate` is `200` with the `UnpaidBalance` warning and writes no `check.failed` |
+| AC-192 | The client's other deals have no invoice, are `completed` or `cancelled`, have Collection `done`, or belong to another client | `unpaid-deals` and then `validate` are called | The list is empty and there is no warning; the deal itself is never listed |
+| AC-193 | A caller is unauthenticated, or lacks `tracking.act` for the deal's Accounting stage | `unpaid-deals` is called | `401` or `403` |
+| AC-194 | Accounting is `in_progress`, with or without a review | Hold is called with a reason | `200` with the review; the hold fields are set, any validation is kept, the stage stays `in_progress`, one `review.held` is written and `TrackingActionCompleted` is dispatched after commit |
+| AC-195 | A deal is on hold | `validate`, `approve`, `return` or `hold` is called | `409`; nothing changes |
+| AC-196 | A validated deal is on hold | Release is called, then `approve` | Release is `200`, clears the hold fields and writes one `review.released`; approval then succeeds without validating again |
+| AC-197 | A deal is not on hold | Release is called | `409`; nothing changes |
+| AC-198 | Accounting is `returned` or `done`, or the reason is missing, not a string or over 1000 characters | Hold is called | `409` for the stage, `422` for the reason; nothing changes |
+| AC-199 | A caller is unauthenticated, or lacks `tracking.stage.approve` for the deal's Accounting stage | Hold or release is called | `401` or `403`; nothing changes |
+| AC-200 | A validated deal that has only services | Approve is called with `service_only: true` | `200`; Purchasing, Inventory and Technical are `not_required` with null timestamps, Invoicing is `in_progress` with `started_at`, and the review has `service_only` `true` |
+| AC-201 | A service-only deal approved straight to Invoicing | Preview and issue are called | `ItemsReceived` passes, the invoice is issued and Delivery starts |
+| AC-202 | A validated deal | Approve is called with no body, or with `service_only: false` | Purchasing is `in_progress`; Inventory, Technical and Invoicing do not change |
+| AC-203 | A validated deal | Approve is called with a `service_only` that is not a boolean | `422`; nothing changes |
+| AC-204 | Any one selection is missing or wrong | Issue is called | `422` with `PaymentMode`, `PaymentTerms`, `VatType` or `Withholding2307`; `check.failed` is written on `invoice`; no invoice is created |
+| AC-205 | The VAT type is `exempt`, or the sale is zero-rated government | Preview is called | `422` `Withholding2307` or `422` `Government` |
+| AC-206 | An invoice is issued with valid selections | The deal is read | `sales_invoices` stores the selections and amounts; `GET /deals/{deal}` returns `sales_invoice` without `gross_profit` |
+| AC-207 | The iFixz sample gross amounts in Stage 6 | The totals are calculated | VAT, withholding and amount due match the samples to the centavo |
+| AC-208 | The v3.0 migration runs on a database with invoiced and not yet invoiced reviews | It finishes on MySQL and SQLite | No review or invoice is lost; the invoice has the review's selections; a review without an invoice keeps them as text in `remarks` |
+| AC-209 | Delivery is scheduled for a deal whose invoice payment mode is `COD` | Confirm is called without `cod_collected_amount` | `422` `CodAmount`; the mode is read from the invoice |
 
 Manual import and read-contract verification for this slice:
 - [ ] Synthetic JSON deals import through `POST /deals` and business-invalid values create `import_failures` with `422` responses.
@@ -1316,7 +1369,7 @@ Not blockers. The full question list for iFixz (split by stage and by employee/h
 | 3 | **Resolved:** separate logins and validation/approval authority | Don Don validates and approves; Sir Kai does not approve in operations and only views and edits; keep separate recorded fields | iFixz |
 | 4 | How Zentra knows the Sales employee who won the deal (Bitrix24 assigned person matched to a Zentra user) | Match by `sales_owner_user_id` set at import; unmatched = no Sales visibility | Lead dev |
 | 5 | Malformed or missing deal title (not `Deal # n`) and duplicate titles. See also [Open Item 27](#open-item-27) for JO# repair-job scope | Reject at `RequiredFields` / `DuplicateDeal` | iFixz |
-| 6 | Which Bitrix24 field holds the client's unpaid balance | Warn from Zentra data only until confirmed | iFixz (friend) |
+| 6 | What counts as an unpaid deal, and which Bitrix24 field shows it | **Team default (v3.0), Zentra data only:** another deal of the same client with an issued invoice and Collection not `done`. Until Collection is built, every invoiced deal counts. The Bitrix24 field and the old system's unpaid report are not used yet | iFixz |
 | 7 | **Resolved:** returned deals | The deal is not invalidated and is edited or adjusted by someone with credentials; the correction usually goes to Don Don depending on the concern | iFixz |
 | 8 | **Partly resolved:** editing items after approval | New items use a PO process; generated POs are locked and changed by re-PO; Don Don approves adjustments moving to Purchasing or after a PO exists | iFixz |
 | 9 | Who generates the PO number (old system today). Observed format is `PO` + 8 digits | Accept a typed PO number; unique per PO; do not hard-enforce the pattern | iFixz / Lead dev |
@@ -1338,12 +1391,12 @@ Not blockers. The full question list for iFixz (split by stage and by employee/h
 | 25 | Which Technical fields/checks are required and which values are confirmed against company records | Do not invent fields or checks beyond the workflow descriptions; confirm company records and CoR behavior | iFixz |
 | 26 | Technical route decision, skipped-stage status and Technical completion approval | **Team assumption, pending iFixz confirmation (built in v1.17):** a user with `tracking.act` for Inventory decides after Inventory is `done` whether Technical is required; skipped Technical is `not_required`; Technical ends with an approval like other stages | iFixz / Lead dev |
 | <a id="open-item-27"></a>27 | **Resolved:** JO repair cards | JO cards are in scope and follow the same process as deals | iFixz |
-| 28 | Rounding each computed amount to two decimals using half-up rounding | **Assumption pending iFixz confirmation:** round each computed amount half-up to 2 decimals | iFixz |
+| 28 | Rounding each computed amount to two decimals using half-up rounding | Round each computed amount half-up to 2 decimals. All four iFixz sample invoices agree (v3.0) | iFixz |
 | 29 | Canonical Accounting payload key names and requiredness for sale category and government flag | **Assumption pending iFixz confirmation:** required `sale_category` string enum (`products` or `services`) and required `is_government` boolean; no alias keys | iFixz |
 | 30 | Fixed rates in the spec now and admin-editable rates later; how the calculated rate maps to `withholding_rates` | **Proposed:** server-side rules in Section 3A select the rate; the request does not accept a rate ID. `deal_reviews.withholding_2307_rate_id` remains null until the lookup rows/ID mapping is confirmed, then records the rate used. The lookup currently contains only `none`; confirm its mapping and whether admin-editable rates drive the calculation | iFixz / Lead dev |
 | 31 | Whether VAT-exempt transactions have withholding and, if so, the applicable base/rate | Unresolved; do not infer a withholding rule | iFixz |
 | 32 | Withholding for government transactions with zero-rated VAT | Unresolved; do not infer a withholding rule | iFixz |
-| 33 | Withholding for government transactions that are services | Unresolved; do not infer a rule | iFixz |
+| 33 | **Resolved (v3.0):** withholding for government services | A flat 6% of net of VAT, the same as government products | iFixz |
 | 34 | `ON DELETE` behavior for the foreign keys on `deal_reviews` | Unspecified; do not assume cascade, restrict, or null-on-delete behavior until confirmed | Lead dev / iFixz |
 | 35 | **Partly resolved:** client term values and payment-mode fit | 7/15/30/45/60 apply to installment/PDC; COD is on arrival; cash, GCash and card are straight. Confirm remaining requiredness or compatibility exceptions | iFixz |
 | 36 | Whether Accounting needs to manually override the server-derived 2307 rate | Proposed: derive the rate server-side from sale category, government flag and VAT type; the rate ID remains null until the mapping in Open Item 30 is confirmed. No manual override is in this contract; revisit if iFixz requires one | iFixz |
@@ -1371,3 +1424,6 @@ Not blockers. The full question list for iFixz (split by stage and by employee/h
 | 58 | The official brand and category code lists, and the allowed `cost_type` values | Seed brands and categories from the list iFixz provides; do not invent codes. `cost_type` is optional free text until confirmed | iFixz |
 | 59 | Bundle item codes: are three digits after the `B` and a separate count correct? Only one example was seen (`BDLACC-B004`) | **Team default:** `BBBCCC-BNNN`, counted separately from normal items of the same pair | iFixz |
 | 60 | How does a manager approve a restock PO: by creating it, or by approving a request made by Purchasing? | **Team default:** only a `super_admin` or `dept_head` can create one, and creating it is the approval | iFixz |
+| 61 | Deal items do not say whether they are products or services. Who decides that a deal has only services? | **Team default:** the Accounting approver ticks it when approving | iFixz |
+| 62 | GP and TPC: what a TPC client is, what Don Don compares GP with, and the columns of the GP CSV file | Not implemented; GP is noted in `remarks` until the file layout is known | iFixz |
+| 63 | How is withholding computed on one invoice that mixes products (1%) and services (2%)? | **Team default:** one category for the whole invoice, chosen by Invoicing | iFixz |

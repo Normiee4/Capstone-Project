@@ -269,7 +269,7 @@ class AccountingReturnTest extends TestCase
             ]);
 
         $this->actingAs($validator, 'sanctum')
-            ->postJson($this->validateUrl($deal), $this->selections())
+            ->postJson($this->validateUrl($deal))
             ->assertOk()
             ->assertJsonPath('review.validated_by', $validator->id);
 
@@ -285,24 +285,16 @@ class AccountingReturnTest extends TestCase
     {
         $validator = $this->actor('super_admin');
         $deal = $this->deal('returned');
-        $deal->items()->create([
-            'product_name' => 'Synthetic accounting test item',
-            'quantity' => 1,
-            'unit_price' => '112.00',
-        ]);
         $review = $this->review($deal);
         DB::table('deal_reviews')
             ->where('deal_review_id', $review->deal_review_id)
-            ->update(['return_reason' => 'Fix payment mode']);
+            ->update(['return_reason' => 'Add the items']);
         $beforeReview = DB::table('deal_reviews')->where('deal_review_id', $review->deal_review_id)->first();
 
-        $selections = $this->selections();
-        $selections['payment_mode_id'] = null;
-
         $this->actingAs($validator, 'sanctum')
-            ->postJson($this->validateUrl($deal), $selections)
+            ->postJson($this->validateUrl($deal))
             ->assertUnprocessable()
-            ->assertJsonFragment(['check_name' => 'PaymentMode']);
+            ->assertJsonFragment(['check_name' => 'DealDetails']);
 
         $this->assertSame('returned', $deal->stages()->where('stage', 'accounting')->value('status'));
         $this->assertEquals(
@@ -489,16 +481,6 @@ class AccountingReturnTest extends TestCase
     ): object {
         DB::table('deal_reviews')->insert([
             'deal_id' => $deal->deal_id,
-            'payment_mode_id' => DB::table('payment_modes')->where('name', 'cash')->value('id'),
-            'payment_term_id' => null,
-            'vat_type_id' => DB::table('vat_types')->where('name', 'inclusive')->value('id'),
-            'sale_category' => 'products',
-            'is_government' => false,
-            'withholding_2307_rate_id' => null,
-            'subtotal' => '100.00',
-            'vat_amount' => '10.71',
-            'withholding_amount' => '0.89',
-            'total' => '99.11',
             'validated_by' => $validatedBy,
             'validated_at' => $validatedBy === null ? null : now(),
             'approved_by' => $approvedBy,
@@ -509,23 +491,6 @@ class AccountingReturnTest extends TestCase
         ]);
 
         return DB::table('deal_reviews')->where('deal_id', $deal->deal_id)->first();
-    }
-
-    private function selections(
-        string $vatType = 'inclusive',
-        string $saleCategory = 'products',
-        bool $isGovernment = false,
-    ): array {
-        return [
-            'payment_mode_id' => DB::table('payment_modes')->where('name', 'cash')->value('id'),
-            'payment_term_id' => DB::table('payment_terms')
-                ->where('name', '30 DAYS TERMS')
-                ->where('type', 'client')
-                ->value('id'),
-            'vat_type_id' => DB::table('vat_types')->where('name', $vatType)->value('id'),
-            'sale_category' => $saleCategory,
-            'is_government' => $isGovernment,
-        ];
     }
 
     private function validateUrl(Deal $deal): string
@@ -568,5 +533,4 @@ class AccountingReturnTest extends TestCase
             ->where('event_type', $eventType)
             ->count();
     }
-
 }

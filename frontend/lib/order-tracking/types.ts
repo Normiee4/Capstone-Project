@@ -66,20 +66,72 @@ export interface DealItemLine {
 export interface AccountingReview {
   deal_review_id: number
   deal_id: number
-  payment_mode_id: number
-  payment_term_id: number | null
-  vat_type_id: number
-  sale_category: "products" | "services"
-  is_government: boolean
-  withholding_2307_rate_id: number | null
-  subtotal: string // gross
-  vat_amount: string
-  withholding_amount: string
-  total: string // amount due (gross − withholding)
+  remarks: string | null
+  service_only: boolean
   validated_by: number | null
   validated_at: string | null
   approved_by: number | null
   approved_at: string | null
+  hold_reason: string | null
+  held_by: number | null
+  held_at: string | null // set while the deal is on hold
+}
+
+export type SaleCategory = "products" | "services"
+
+export interface InvoiceSelections {
+  payment_mode_id: number
+  payment_term_id: number | null
+  vat_type_id: number
+  sale_category: SaleCategory
+  is_government: boolean
+}
+
+interface InvoiceAmounts {
+  gross: string
+  vat_amount: string
+  net: string
+  withholding_amount: string
+  total: string // amount due (gross - withholding)
+}
+
+// Selections are null only on invoices made before v3.0 without a review.
+export interface SalesInvoice extends InvoiceAmounts {
+  invoice_id: number
+  invoice_number: string
+  si_date: string
+  status: "draft" | "issued"
+  payment_mode_id: number | null
+  payment_term_id: number | null
+  vat_type_id: number
+  sale_category: SaleCategory | null
+  is_government: boolean
+}
+
+export interface InvoicePreview extends InvoiceSelections, InvoiceAmounts {
+  deal_id: number
+  deal_number: string
+  gross_profit: string
+}
+
+export interface IssueInvoicePayload extends InvoiceSelections {
+  invoice_number: string
+  si_date: string
+}
+
+export interface IssueInvoiceResponse extends InvoicePreview {
+  invoice_id: number
+  invoice_number: string
+  si_date: string
+  stages: { invoice: StageStatus; delivery: StageStatus }
+}
+
+export interface UnpaidDeal {
+  deal_id: number
+  deal_number: string
+  invoice_number: string
+  si_date: string
+  total: string
 }
 
 export interface DealDetail {
@@ -94,6 +146,7 @@ export interface DealDetail {
   items: DealItemLine[]
   stages: StageDetail[]
   accounting_review: AccountingReview | null
+  sales_invoice: SalesInvoice | null
 }
 
 export type TimelineEventType =
@@ -102,6 +155,8 @@ export type TimelineEventType =
   | "review.validated"
   | "review.approved"
   | "review.returned"
+  | "review.held"
+  | "review.released"
   | "po.drafted"
   | "po.terms_updated"
   | "po.generated"
@@ -113,7 +168,7 @@ export interface TimelineEvent {
   stage: StageKey
   user_id: number | null // null = system
   occurred_at: string
-  reason?: string | null // only review.returned
+  reason?: string | null // only review.returned and review.held
   deal_review_id?: number | null
 }
 
@@ -140,11 +195,7 @@ export interface LookupItem {
 }
 
 export interface ValidatePayload {
-  payment_mode_id: number
-  payment_term_id: number | null
-  vat_type_id: number
-  sale_category: "products" | "services"
-  is_government: boolean
+  remarks: string | null
 }
 
 export interface ValidationWarning {
@@ -157,21 +208,23 @@ export interface ValidateResponse {
   warnings: ValidationWarning[]
 }
 
-// 422 body for a failed validation check
-export interface ValidateFailure {
-  check_name: string
-  reason: string
-}
-
 export interface ApproveResponse {
   deal_review_id: number
   deal_id: number
   approved_by: number
   approved_at: string
-  stages: { accounting: StageStatus; purchasing: StageStatus }
+  stages: Partial<Record<StageKey, StageStatus>>
 }
 
-export interface ReturnPayload {
+export interface ApprovePayload {
+  service_only: boolean
+}
+
+export interface HoldResponse {
+  review: AccountingReview
+}
+
+export interface ReasonPayload {
   reason: string
 }
 
@@ -184,7 +237,7 @@ export interface ReturnResponse {
   returned_at: string
 }
 
-// 422 body for a failed CoR check (create, generate, lookup, receive).
+// 422 body for a failed CoR check (validate, create, generate, lookup, receive, invoice).
 export interface CheckFailure {
   check_name: string
   reason: string

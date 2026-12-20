@@ -7,7 +7,9 @@ import { useWorkspace } from "@/lib/workspace/store"
 
 function approveErrorMessage(error: ApiError): string {
   if (error.status === 422) return "Validate the deal before approving."
-  if (error.status === 409) return "This deal has already been approved."
+  if (error.status === 409) {
+    return "This deal has already been approved or is on hold."
+  }
   if (error.status === 403) {
     return "You don't have permission to act on Accounting for this deal."
   }
@@ -17,16 +19,22 @@ function approveErrorMessage(error: ApiError): string {
 export function useApproveConfirm(dealId: string, onClose: () => void) {
   const approve = useApproveDeal(dealId)
   const { pushToast } = useWorkspace()
+  const [serviceOnly, setServiceOnly] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
 
   function confirm() {
     setError(null)
-    approve.mutate(undefined, {
-      onSuccess: () => {
-        pushToast({ tone: "ok", title: "Deal approved" })
-        onClose()
-      },
-      onError: (apiError) => {
+    approve.mutate(
+      { service_only: serviceOnly },
+      {
+        onSuccess: () => {
+          pushToast({
+            tone: "ok",
+            title: `Deal approved and sent to ${serviceOnly ? "Invoicing" : "Purchasing"}`,
+          })
+          onClose()
+        },
+        onError: (apiError) => {
         const message = approveErrorMessage(apiError)
         setError(message)
         pushToast({
@@ -35,8 +43,15 @@ export function useApproveConfirm(dealId: string, onClose: () => void) {
           detail: message,
         })
       },
-    })
+      }
+    )
   }
 
-  return { error, isPending: approve.isPending, confirm }
+  return {
+    error,
+    isPending: approve.isPending,
+    serviceOnly,
+    setServiceOnly,
+    confirm,
+  }
 }

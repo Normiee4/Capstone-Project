@@ -1,8 +1,8 @@
 "use client"
 
 import type { ReactNode } from "react"
-import { Receipt, RotateCcw } from "lucide-react"
-import { dateTime, fmtDec } from "@/lib/workspace/format"
+import { Pause, Play, Receipt, RotateCcw } from "lucide-react"
+import { dateTime } from "@/lib/workspace/format"
 import {
   EmptyState,
   Panel,
@@ -15,8 +15,11 @@ import {
   type AccountingActionKind,
 } from "@/lib/order-tracking/hooks/use-accounting-actions"
 import { ApproveModal } from "./approve-modal"
-import { ReturnModal } from "./return-modal"
+import { HoldModal, ReturnModal } from "./reason-modal"
+import { UnpaidDeals } from "./unpaid-deals"
 import { ValidateModal } from "./validate-modal"
+import { useReleaseDeal, useUnpaidDeals } from "@/lib/order-tracking/queries"
+import { useWorkspace } from "@/lib/workspace/store"
 import type { AccountingReview, StageDetail } from "@/lib/order-tracking/types"
 
 interface Props {
@@ -32,6 +35,16 @@ interface Props {
 const ACTION_LABEL: Record<AccountingActionKind, ReactNode> = {
   validate: "Validate",
   approve: "Approve",
+  hold: (
+    <>
+      <Pause className="size-3.5" /> Hold
+    </>
+  ),
+  release: (
+    <>
+      <Play className="size-3.5" /> Release hold
+    </>
+  ),
   return: (
     <>
       <RotateCcw className="size-3.5" /> Return
@@ -47,7 +60,7 @@ export function AccountingPanel({
   canApprove,
   stagePending,
 }: Props) {
-  const { state, totals, actions, modals } = useAccountingActions({
+  const { state, actions, modals } = useAccountingActions({
     review,
     accountingStage,
     canValidate,
@@ -55,13 +68,34 @@ export function AccountingPanel({
     stagePending,
   })
 
-  // One primary button: Approve once it is available, otherwise Validate.
+  const { pushToast } = useWorkspace()
+  const release = useReleaseDeal(dealId)
+  const open = review?.approved_at == null
+  // Only people who work Accounting may see the client's other deals.
+  const unpaid = useUnpaidDeals(dealId, canValidate && open && !stagePending)
+
+  function act(kind: AccountingActionKind) {
+    if (kind !== "release") return modals.open(kind)
+    release.mutate(undefined, {
+      onSuccess: () => pushToast({ tone: "ok", title: "Hold released" }),
+      onError: (error) =>
+        pushToast({
+          tone: "danger",
+          title: `Hold not released. ${error.message}`,
+        }),
+    })
+  }
+
+  // One primary button: Release while on hold, then Approve once it is
+  // available, otherwise Validate.
   const canApproveNow = actions.some(
     (action) => action.kind === "approve" && action.show && action.enabled
   )
-  const primaryKind: AccountingActionKind = canApproveNow
-    ? "approve"
-    : "validate"
+  const primaryKind: AccountingActionKind = review?.held_at
+    ? "release"
+    : canApproveNow
+      ? "approve"
+      : "validate"
   // Hide the row once Accounting has nothing left to act on.
   const showActions = actions.some(
     (action) => action.show && (action.enabled || stagePending)
@@ -83,9 +117,12 @@ export function AccountingPanel({
                 key={action.kind}
                 variant={action.kind === primaryKind ? "primary" : "secondary"}
                 size="sm"
-                disabled={!action.enabled}
+                disabled={
+                  !action.enabled ||
+                  (action.kind === "release" && release.isPending)
+                }
                 title={action.title}
-                onClick={() => modals.open(action.kind)}
+                onClick={() => act(action.kind)}
               >
                 {ACTION_LABEL[action.kind]}
               </PillButton>
@@ -94,21 +131,20 @@ export function AccountingPanel({
         </div>
       ) : null}
 
-      {review ? (
+      {canValidate && open ? <UnpaidDeals query={unpaid} /> : null}
+
+      {review?.validated_at || review?.approved_at || review?.remarks ? (
         <div className="space-y-4 px-6 py-5">
-          <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {totals.map(([label, value]) => (
-              <div
-                key={label}
-                className="rounded-lg border border-border-soft bg-background px-4 py-3"
-              >
-                <dt className="text-[11px] text-muted-foreground">{label}</dt>
-                <dd className="mt-1 font-mono text-sm font-semibold text-foreground tabular-nums">
-                  ₱{fmtDec(value, 2)}
-                </dd>
-              </div>
-            ))}
-          </dl>
+          {review.remarks ? (
+            <div>
+              <h3 className="text-xs font-medium text-muted-foreground">
+                Remarks
+              </h3>
+              <p className="mt-1 text-sm leading-relaxed break-words whitespace-pre-wrap text-foreground">
+                {review.remarks}
+              </p>
+            </div>
+          ) : null}
           {review.validated_at || review.approved_at ? (
             <div className="space-y-1 text-[11px] text-muted-foreground">
               {review.validated_at ? (
@@ -121,6 +157,7 @@ export function AccountingPanel({
                 <p>
                   Approved by user {review.approved_by ?? "—"} ·{" "}
                   {dateTime(review.approved_at)}
+                  {review.service_only ? ", services only" : ""}
                 </p>
               ) : null}
             </div>
@@ -131,7 +168,7 @@ export function AccountingPanel({
           compact
           icon={<Receipt className="size-5" />}
           title="Not validated yet"
-          description="Validate the deal to record payment terms and tax treatment."
+          description="Check the client's unpaid deals, then validate the deal."
         />
       )}
 
@@ -139,11 +176,17 @@ export function AccountingPanel({
         open={modals.validateOpen}
         onClose={() => modals.close("validate")}
         dealId={dealId}
-        initial={review}
+        remarks={review?.remarks ?? null}
+        unpaidCount={unpaid.data?.length ?? 0}
       />
       <ApproveModal
         open={modals.approveOpen}
         onClose={() => modals.close("approve")}
+        dealId={dealId}
+      />
+      <HoldModal
+        open={modals.holdOpen}
+        onClose={() => modals.close("hold")}
         dealId={dealId}
       />
       <ReturnModal

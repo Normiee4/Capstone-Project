@@ -45,130 +45,34 @@ class AccountingValidationTest extends TestCase
         $this->assertFalse($employee->hasAction('tracking.act', $accountingStage));
 
         $this->actingAs($employee, 'sanctum')
-            ->postJson($this->validateUrl($deal), $this->selections())
+            ->postJson($this->validateUrl($deal))
             ->assertForbidden();
     }
 
-    public function test_ac06_validation_calculates_vat_inclusive_product_amounts(): void
-    {
-        $this->assertCalculatedAmounts(
-            '112.00',
-            $this->selections('inclusive', 'products'),
-            '112.00',
-            '12.00',
-            '1.00',
-            '111.00',
-        );
-    }
-
-    public function test_ac06_validation_calculates_vat_inclusive_service_amounts(): void
-    {
-        $this->assertCalculatedAmounts(
-            '112.00',
-            $this->selections('inclusive', 'services'),
-            '112.00',
-            '12.00',
-            '2.00',
-            '110.00',
-        );
-    }
-
-    public function test_ac06_validation_calculates_zero_rated_non_government_amounts(): void
-    {
-        $this->assertCalculatedAmounts(
-            '1000.00',
-            $this->selections('zero-rated', 'products'),
-            '1000.00',
-            '0.00',
-            '10.00',
-            '990.00',
-        );
-    }
-
-    public function test_ac06_validation_calculates_vat_inclusive_government_product_amounts(): void
-    {
-        $this->assertCalculatedAmounts(
-            '112.00',
-            $this->selections('inclusive', 'products', true),
-            '112.00',
-            '12.00',
-            '6.00',
-            '106.00',
-        );
-    }
-
-    public function test_validation_persists_review_returns_warnings_and_ignores_client_amounts(): void
+    public function test_validation_records_remarks_and_returns_the_review(): void
     {
         $validator = $this->actor('super_admin');
         $deal = $this->dealWithItem('112.00');
-        $selections = $this->selections();
-        $selections['subtotal'] = '1.00';
-        $selections['vat_amount'] = '2.00';
-        $selections['withholding_amount'] = '3.00';
-        $selections['total'] = '4.00';
 
         $response = $this->actingAs($validator, 'sanctum')
-            ->postJson($this->validateUrl($deal), $selections)
+            ->postJson($this->validateUrl($deal), ['remarks' => 'Client is up to date', 'total' => '4.00'])
             ->assertOk()
-            ->assertJsonStructure([
-                'review' => [
-                    'deal_review_id',
-                    'deal_id',
-                    'payment_mode_id',
-                    'payment_term_id',
-                    'vat_type_id',
-                    'sale_category',
-                    'is_government',
-                    'withholding_2307_rate_id',
-                    'subtotal',
-                    'vat_amount',
-                    'withholding_amount',
-                    'total',
-                    'validated_by',
-                    'validated_at',
-                    'approved_by',
-                    'approved_at',
-                ],
-                'warnings' => [['code', 'message']],
-            ])
-            ->assertJsonFragment(['message' => 'payment-term check not enforced yet'])
             ->assertJsonPath('review.deal_id', $deal->deal_id)
-            ->assertJsonPath('review.payment_mode_id', $selections['payment_mode_id'])
-            ->assertJsonPath('review.payment_term_id', $selections['payment_term_id'])
-            ->assertJsonPath('review.vat_type_id', $selections['vat_type_id'])
-            ->assertJsonPath('review.sale_category', 'products')
-            ->assertJsonPath('review.is_government', false)
-            ->assertJsonPath('review.withholding_2307_rate_id', null)
-            ->assertJsonPath('review.subtotal', '112.00')
-            ->assertJsonPath('review.vat_amount', '12.00')
-            ->assertJsonPath('review.withholding_amount', '1.00')
-            ->assertJsonPath('review.total', '111.00')
+            ->assertJsonPath('review.remarks', 'Client is up to date')
+            ->assertJsonPath('review.service_only', false)
             ->assertJsonPath('review.validated_by', $validator->id)
             ->assertJsonPath('review.approved_by', null)
-            ->assertJsonPath('review.approved_at', null);
+            ->assertJsonPath('review.held_at', null)
+            ->assertJsonPath('warnings', []);
 
         $this->assertSame(['review', 'warnings'], array_keys($response->json()));
+        $this->assertSame([
+            'deal_review_id', 'deal_id', 'remarks', 'service_only',
+            'validated_by', 'validated_at', 'approved_by', 'approved_at',
+            'hold_reason', 'held_by', 'held_at',
+        ], array_keys($response->json('review')));
         $this->assertNotEmpty($response->json('review.validated_at'));
         $this->assertSame(1, DB::table('deal_reviews')->where('deal_id', $deal->deal_id)->count());
-        $this->assertDatabaseHas('deal_reviews', [
-            'deal_id' => $deal->deal_id,
-            'payment_mode_id' => $selections['payment_mode_id'],
-            'payment_term_id' => $selections['payment_term_id'],
-            'vat_type_id' => $selections['vat_type_id'],
-            'sale_category' => 'products',
-            'is_government' => false,
-            'withholding_2307_rate_id' => null,
-            'subtotal' => '112.00',
-            'vat_amount' => '12.00',
-            'withholding_amount' => '1.00',
-            'total' => '111.00',
-            'validated_by' => $validator->id,
-            'approved_by' => null,
-            'approved_at' => null,
-        ]);
-        $this->assertNotNull(DB::table('deal_reviews')
-            ->where('deal_id', $deal->deal_id)
-            ->value('validated_at'));
 
         $event = StageEvent::query()
             ->where('deal_id', $deal->deal_id)
@@ -178,20 +82,35 @@ class AccountingValidationTest extends TestCase
         $this->assertSame($validator->id, $event->actor_user_id);
     }
 
+    public function test_invalid_remarks_write_nothing(): void
+    {
+        $validator = $this->actor('super_admin');
+        $deal = $this->dealWithItem('112.00');
+
+        foreach ([['not', 'text'], str_repeat('a', 1001)] as $remarks) {
+            $this->actingAs($validator, 'sanctum')
+                ->postJson($this->validateUrl($deal), ['remarks' => $remarks])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('remarks');
+        }
+
+        $this->assertSame(0, DB::table('deal_reviews')->where('deal_id', $deal->deal_id)->count());
+        $this->assertSame([], $this->eventSnapshot($deal));
+    }
+
     public function test_ac38_blocking_check_returns_its_name_and_records_no_review(): void
     {
         $validator = $this->actor('super_admin');
         $deal = $this->dealWithItem('112.00');
-        $selections = $this->selections();
-        $selections['payment_mode_id'] = null;
+        $deal->items()->delete();
 
         $this->actingAs($validator, 'sanctum')
-            ->postJson($this->validateUrl($deal), $selections)
+            ->postJson($this->validateUrl($deal))
             ->assertUnprocessable()
-            ->assertJsonFragment(['check_name' => 'PaymentMode']);
+            ->assertJsonFragment(['check_name' => 'DealDetails']);
 
         $this->assertSame(0, DB::table('deal_reviews')->where('deal_id', $deal->deal_id)->count());
-        $this->assertPaymentModeCheckFailedEvent($deal, $validator);
+        $this->assertDealDetailsCheckFailedEvent($deal, $validator);
     }
 
     public function test_ac39_revalidation_overwrites_the_single_review_with_latest_values(): void
@@ -201,45 +120,25 @@ class AccountingValidationTest extends TestCase
         $deal = $this->dealWithItem('112.00');
 
         $firstResponse = $this->actingAs($firstValidator, 'sanctum')
-            ->postJson($this->validateUrl($deal), $this->selections('inclusive', 'products'))
+            ->postJson($this->validateUrl($deal), ['remarks' => 'First look'])
             ->assertOk();
         $firstValidatedAt = Carbon::parse($firstResponse->json('review.validated_at'));
 
         Carbon::setTestNow($firstValidatedAt->copy()->addSecond());
         try {
-            $secondSelections = $this->selections('zero-rated', 'services');
-            $secondResponse = $this->actingAs($secondValidator, 'sanctum')
-                ->postJson($this->validateUrl($deal), $secondSelections)
+            $this->actingAs($secondValidator, 'sanctum')
+                ->postJson($this->validateUrl($deal), ['remarks' => 'Second look'])
                 ->assertOk()
-                ->assertJsonPath('review.payment_mode_id', $secondSelections['payment_mode_id'])
-                ->assertJsonPath('review.payment_term_id', $secondSelections['payment_term_id'])
-                ->assertJsonPath('review.vat_type_id', $secondSelections['vat_type_id'])
-                ->assertJsonPath('review.sale_category', 'services')
-                ->assertJsonPath('review.is_government', false)
-                ->assertJsonPath('review.subtotal', '112.00')
-                ->assertJsonPath('review.vat_amount', '0.00')
-                ->assertJsonPath('review.withholding_amount', '1.12')
-                ->assertJsonPath('review.total', '110.88')
+                ->assertJsonPath('review.remarks', 'Second look')
                 ->assertJsonPath('review.validated_by', $secondValidator->id);
         } finally {
             Carbon::setTestNow();
         }
 
-        $this->assertSame(1, DB::table('deal_reviews')->where('deal_id', $deal->deal_id)->count());
-        $review = DB::table('deal_reviews')->where('deal_id', $deal->deal_id)->first();
-        $this->assertSame($secondSelections['payment_mode_id'], (int) $review->payment_mode_id);
-        $this->assertSame($secondSelections['payment_term_id'], (int) $review->payment_term_id);
-        $this->assertSame($secondSelections['vat_type_id'], (int) $review->vat_type_id);
-        $this->assertSame('services', $review->sale_category);
-        $this->assertSame(0, (int) $review->is_government);
-        $this->assertDecimal('112.00', $review->subtotal);
-        $this->assertDecimal('0.00', $review->vat_amount);
-        $this->assertDecimal('1.12', $review->withholding_amount);
-        $this->assertDecimal('110.88', $review->total);
+        $review = DB::table('deal_reviews')->where('deal_id', $deal->deal_id)->sole();
+        $this->assertSame('Second look', $review->remarks);
         $this->assertSame($secondValidator->id, (int) $review->validated_by);
         $this->assertTrue(Carbon::parse($review->validated_at)->greaterThan($firstValidatedAt));
-        $this->assertTrue(Carbon::parse($review->validated_at)
-            ->equalTo(Carbon::parse($secondResponse->json('review.validated_at'))));
     }
 
     public function test_failed_revalidation_leaves_the_existing_review_unchanged(): void
@@ -248,22 +147,21 @@ class AccountingValidationTest extends TestCase
         $deal = $this->dealWithItem('112.00');
 
         $this->actingAs($validator, 'sanctum')
-            ->postJson($this->validateUrl($deal), $this->selections())
+            ->postJson($this->validateUrl($deal))
             ->assertOk();
         $beforeReview = DB::table('deal_reviews')->where('deal_id', $deal->deal_id)->first();
 
-        $invalidSelections = $this->selections();
-        $invalidSelections['payment_mode_id'] = null;
+        $deal->items()->delete();
         $this->actingAs($validator, 'sanctum')
-            ->postJson($this->validateUrl($deal), $invalidSelections)
+            ->postJson($this->validateUrl($deal))
             ->assertUnprocessable()
-            ->assertJsonFragment(['check_name' => 'PaymentMode']);
+            ->assertJsonFragment(['check_name' => 'DealDetails']);
 
         $this->assertEquals(
             $beforeReview,
             DB::table('deal_reviews')->where('deal_id', $deal->deal_id)->first(),
         );
-        $this->assertPaymentModeCheckFailedEvent($deal, $validator);
+        $this->assertDealDetailsCheckFailedEvent($deal, $validator);
     }
 
     public function test_ac40_validation_after_approval_returns_409_without_changes(): void
@@ -278,7 +176,7 @@ class AccountingValidationTest extends TestCase
         $beforeEvents = $this->eventSnapshot($deal);
 
         $this->actingAs($validator, 'sanctum')
-            ->postJson($this->validateUrl($deal), $this->selections())
+            ->postJson($this->validateUrl($deal))
             ->assertStatus(409);
 
         $this->assertEquals(
@@ -295,7 +193,7 @@ class AccountingValidationTest extends TestCase
         $deal = $this->dealWithItem('112.00');
 
         $this->actingAs($user, 'sanctum')
-            ->postJson($this->validateUrl($deal), $this->selections())
+            ->postJson($this->validateUrl($deal))
             ->assertOk();
 
         $this->actingAs($user, 'sanctum')
@@ -328,7 +226,7 @@ class AccountingValidationTest extends TestCase
             try {
                 $this->withoutExceptionHandling();
                 $response = $this->actingAs($validator, 'sanctum')
-                    ->postJson($this->validateUrl($deal), $this->selections());
+                    ->postJson($this->validateUrl($deal));
                 $response->assertOk();
                 $this->fail('The simulated history failure should be raised.');
             } catch (NotFoundHttpException $exception) {
@@ -353,32 +251,7 @@ class AccountingValidationTest extends TestCase
         $this->assertEquals($beforeEvents, $this->eventSnapshot($deal));
     }
 
-    public function test_ac05_unpaid_balance_warning_is_pending_definition(): void
-    {
-        $this->markTestSkipped('Pending: unpaid-balance source not defined (Open Item 6)');
-    }
-
-    private function assertCalculatedAmounts(
-        string $gross,
-        array $selections,
-        string $subtotal,
-        string $vat,
-        string $withholding,
-        string $total,
-    ): void {
-        $validator = $this->actor('super_admin');
-        $deal = $this->dealWithItem($gross);
-
-        $this->actingAs($validator, 'sanctum')
-            ->postJson($this->validateUrl($deal), $selections)
-            ->assertOk()
-            ->assertJsonPath('review.subtotal', $subtotal)
-            ->assertJsonPath('review.vat_amount', $vat)
-            ->assertJsonPath('review.withholding_amount', $withholding)
-            ->assertJsonPath('review.total', $total);
-    }
-
-    private function assertPaymentModeCheckFailedEvent(Deal $deal, User $actor): void
+    private function assertDealDetailsCheckFailedEvent(Deal $deal, User $actor): void
     {
         $event = StageEvent::query()
             ->where('deal_id', $deal->deal_id)
@@ -387,13 +260,8 @@ class AccountingValidationTest extends TestCase
 
         $this->assertSame('accounting', $event->stage);
         $this->assertSame($actor->id, $event->actor_user_id);
-        $this->assertSame('PaymentMode', $event->payload['check_name']);
-        $this->assertSame('A valid payment mode must be selected.', $event->payload['reason']);
-    }
-
-    private function assertDecimal(string $expected, mixed $actual): void
-    {
-        $this->assertSame($expected, number_format((float) $actual, 2, '.', ''));
+        $this->assertSame('DealDetails', $event->payload['check_name']);
+        $this->assertSame('At least one complete deal item is required.', $event->payload['reason']);
     }
 
     private function actor(string $roleName): User
@@ -430,16 +298,6 @@ class AccountingValidationTest extends TestCase
     {
         DB::table('deal_reviews')->insert([
             'deal_id' => $deal->deal_id,
-            'payment_mode_id' => $this->lookupId('payment_modes', 'cash'),
-            'payment_term_id' => null,
-            'vat_type_id' => $this->lookupId('vat_types', 'inclusive'),
-            'sale_category' => 'products',
-            'is_government' => false,
-            'withholding_2307_rate_id' => null,
-            'subtotal' => '112.00',
-            'vat_amount' => '12.00',
-            'withholding_amount' => '1.00',
-            'total' => '111.00',
             'validated_by' => $userId,
             'validated_at' => now(),
             'approved_by' => $userId,
@@ -448,28 +306,6 @@ class AccountingValidationTest extends TestCase
             'created_at' => now(),
             'updated_at' => now(),
         ]);
-    }
-
-    private function selections(
-        string $vatType = 'inclusive',
-        string $saleCategory = 'products',
-        bool $isGovernment = false,
-    ): array {
-        return [
-            'payment_mode_id' => $this->lookupId('payment_modes', 'cash'),
-            'payment_term_id' => DB::table('payment_terms')
-                ->where('name', '30 DAYS TERMS')
-                ->where('type', 'client')
-                ->value('id'),
-            'vat_type_id' => $this->lookupId('vat_types', $vatType),
-            'sale_category' => $saleCategory,
-            'is_government' => $isGovernment,
-        ];
-    }
-
-    private function lookupId(string $table, string $name): int
-    {
-        return (int) DB::table($table)->where('name', $name)->value('id');
     }
 
     private function validateUrl(Deal $deal): string

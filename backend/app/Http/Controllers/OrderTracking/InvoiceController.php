@@ -14,16 +14,23 @@ use Illuminate\Validation\Rule;
 
 class InvoiceController extends Controller
 {
+    private const SELECTIONS = [
+        'payment_mode_id',
+        'payment_term_id',
+        'vat_type_id',
+        'sale_category',
+        'is_government',
+    ];
+
     public function __construct(
         private readonly InvoiceService $invoiceService,
-    ) {
-    }
+    ) {}
 
     public function preview(Request $request, Deal $deal): JsonResponse
     {
         $this->authorizeStage($request, $deal);
 
-        $result = $this->invoiceService->preview($deal);
+        $result = $this->invoiceService->preview($deal, $request->only(self::SELECTIONS));
 
         if (array_key_exists('failure', $result)) {
             return response()->json($result['failure'], 422);
@@ -49,7 +56,12 @@ class InvoiceController extends Controller
         $actor = $request->user();
         abort_unless($actor instanceof User, 401);
 
-        $result = $this->invoiceService->issue($deal, $actor, $validated);
+        $result = $this->invoiceService->issue(
+            $deal,
+            $actor,
+            $validated,
+            $request->only(self::SELECTIONS),
+        );
 
         if (array_key_exists('failure', $result)) {
             return response()->json($result['failure'], 422);
@@ -72,7 +84,7 @@ class InvoiceController extends Controller
             ->where('deal_id', $deal->deal_id)
             ->exists();
 
-        if (!$hasInvoice && !in_array($invoiceStage->status, ['in_progress', 'partial'], true)) {
+        if (! $hasInvoice && ! in_array($invoiceStage->status, ['in_progress', 'partial'], true)) {
             abort(403);
         }
     }

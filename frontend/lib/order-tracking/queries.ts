@@ -10,6 +10,7 @@ import {
 import { ApiError } from "@/lib/api/client"
 import { orderTrackingApi, type DealListParams } from "@/lib/api/order-tracking"
 import type {
+  ApprovePayload,
   ApproveResponse,
   CreatePoPayload,
   CreateProductPayload,
@@ -18,16 +19,22 @@ import type {
   DealDetail,
   DealListResponse,
   GeneratePoResponse,
+  HoldResponse,
+  InvoicePreview,
+  InvoiceSelections,
+  IssueInvoicePayload,
+  IssueInvoiceResponse,
   LookupItem,
   MyStage,
   Product,
   PurchaseOrderLookup,
   PurchaseOrderPreview,
   ReceiveResponse,
-  ReturnPayload,
+  ReasonPayload,
   ReturnResponse,
   Supplier,
   TimelineResponse,
+  UnpaidDeal,
   UpdatePoTermsPayload,
   ValidatePayload,
   ValidateResponse,
@@ -39,6 +46,10 @@ export const otKeys = {
   deal: (id: string) => [...otKeys.all, "deal", id] as const,
   timeline: (id: string) => [...otKeys.all, "timeline", id] as const,
   myStages: () => [...otKeys.all, "my-stages"] as const,
+  unpaidDeals: (id: string) => [...otKeys.all, "unpaid-deals", id] as const,
+  // Outside "all": refreshing it after the invoice is issued would only fail.
+  invoicePreview: (id: string, selections: InvoiceSelections | null) =>
+    ["invoice-preview", id, selections] as const,
   purchaseOrders: (dealId: string) =>
     [...otKeys.all, "purchase-orders", dealId] as const,
   poPreview: (poId: number) => [...otKeys.all, "po-preview", poId] as const,
@@ -123,10 +134,15 @@ export function useValidateDeal(dealId: string) {
   })
 }
 
-export function useApproveDeal(dealId: string) {
+// Approve, hold, release and return share their cache handling: 409 means the
+// deal changed elsewhere, so reload it.
+function useAccountingDecision<TData, TPayload>(
+  dealId: string,
+  mutationFn: (payload: TPayload) => Promise<TData>
+) {
   const queryClient = useQueryClient()
-  return useMutation<ApproveResponse, ApiError, void>({
-    mutationFn: () => orderTrackingApi.approve(dealId),
+  return useMutation<TData, ApiError, TPayload>({
+    mutationFn,
     retry: false,
     onSuccess: () => invalidateDeal(queryClient, dealId),
     onError: (error) => {
@@ -137,15 +153,65 @@ export function useApproveDeal(dealId: string) {
   })
 }
 
+export function useApproveDeal(dealId: string) {
+  return useAccountingDecision<ApproveResponse, ApprovePayload>(
+    dealId,
+    (payload) => orderTrackingApi.approve(dealId, payload)
+  )
+}
+
 export function useReturnDeal(dealId: string) {
+  return useAccountingDecision<ReturnResponse, ReasonPayload>(
+    dealId,
+    (payload) => orderTrackingApi.return(dealId, payload)
+  )
+}
+
+export function useHoldDeal(dealId: string) {
+  return useAccountingDecision<HoldResponse, ReasonPayload>(dealId, (payload) =>
+    orderTrackingApi.hold(dealId, payload)
+  )
+}
+
+export function useReleaseDeal(dealId: string) {
+  return useAccountingDecision<HoldResponse, void>(dealId, () =>
+    orderTrackingApi.release(dealId)
+  )
+}
+
+export function useUnpaidDeals(dealId: string, enabled: boolean) {
+  return useQuery<UnpaidDeal[], ApiError>({
+    queryKey: otKeys.unpaidDeals(dealId),
+    queryFn: () => orderTrackingApi.unpaidDeals(dealId),
+    enabled,
+  })
+}
+
+// Recomputes whenever the selections change; null means the form is incomplete.
+export function useInvoicePreview(
+  dealId: string,
+  selections: InvoiceSelections | null
+) {
+  return useQuery<InvoicePreview, ApiError>({
+    queryKey: otKeys.invoicePreview(dealId, selections),
+    queryFn: () => orderTrackingApi.previewInvoice(dealId, selections!),
+    enabled: selections !== null,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
+export function useIssueInvoice(dealId: string) {
   const queryClient = useQueryClient()
-  return useMutation<ReturnResponse, ApiError, ReturnPayload>({
-    mutationFn: (payload) => orderTrackingApi.return(dealId, payload),
+  return useMutation<IssueInvoiceResponse, ApiError, IssueInvoicePayload>({
+    mutationFn: (payload) => orderTrackingApi.issueInvoice(dealId, payload),
     retry: false,
     onSuccess: () => invalidateDeal(queryClient, dealId),
     onError: (error) => {
-      if (error.status === 409) {
-        void queryClient.invalidateQueries({ queryKey: otKeys.deal(dealId) })
+      if (error.status === 422) {
+        void queryClient.invalidateQueries({
+          queryKey: otKeys.timeline(dealId),
+        })
       }
     },
   })

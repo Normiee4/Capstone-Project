@@ -502,6 +502,7 @@ class DeliveryStageTest extends TestCase
     {
         $actor = $this->actor('employee');
         StageAssignment::create(['user_id' => $actor->id, 'stage' => 'delivery']);
+
         return $actor;
     }
 
@@ -549,21 +550,11 @@ class DeliveryStageTest extends TestCase
         ]);
     }
 
-    private function approvedReview(Deal $deal, User $actor, string $paymentModeName = 'cash'): object
+    private function approvedReview(Deal $deal, User $actor): object
     {
         $now = now();
         $reviewId = DB::table('deal_reviews')->insertGetId([
             'deal_id' => $deal->deal_id,
-            'payment_mode_id' => DB::table('payment_modes')->where('name', $paymentModeName)->value('id'),
-            'payment_term_id' => null,
-            'vat_type_id' => DB::table('vat_types')->where('name', 'inclusive')->value('id'),
-            'sale_category' => 'products',
-            'is_government' => false,
-            'withholding_2307_rate_id' => null,
-            'subtotal' => '200.00',
-            'vat_amount' => '21.43',
-            'withholding_amount' => '1.79',
-            'total' => '198.21',
             'validated_by' => $actor->id,
             'validated_at' => $now,
             'approved_by' => $actor->id,
@@ -576,18 +567,17 @@ class DeliveryStageTest extends TestCase
         return DB::table('deal_reviews')->where('deal_review_id', $reviewId)->first();
     }
 
-    private function insertInvoice(Deal $deal, string $invoiceNumber): object
+    private function insertInvoice(Deal $deal, string $invoiceNumber, string $paymentModeName = 'cash'): object
     {
         $now = now();
-        $review = DB::table('deal_reviews')->where('deal_id', $deal->deal_id)->first();
 
         $invoiceId = DB::table('sales_invoices')->insertGetId([
             'invoice_number' => $invoiceNumber,
             'deal_id' => $deal->deal_id,
             'si_date' => '2026-12-14',
-            'vat_type_id' => $review?->vat_type_id
-                ?? DB::table('vat_types')->where('name', 'inclusive')->value('id'),
-            'withholding_2307_rate_id' => $review?->withholding_2307_rate_id,
+            'payment_mode_id' => DB::table('payment_modes')->where('name', $paymentModeName)->value('id'),
+            'vat_type_id' => DB::table('vat_types')->where('name', 'inclusive')->value('id'),
+            'sale_category' => 'products',
             'gross' => '200.00',
             'vat_amount' => '21.43',
             'net' => '178.57',
@@ -607,8 +597,9 @@ class DeliveryStageTest extends TestCase
         User $actor,
         string $paymentModeName = 'cash',
     ): object {
-        $this->approvedReview($deal, $actor, $paymentModeName);
-        return $this->insertInvoice($deal, 'SI-DELIVERY-'.$deal->deal_id);
+        $this->approvedReview($deal, $actor);
+
+        return $this->insertInvoice($deal, 'SI-DELIVERY-'.$deal->deal_id, $paymentModeName);
     }
 
     private function insertScheduledDelivery(Deal $deal, object $invoice): object
