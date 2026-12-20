@@ -113,7 +113,16 @@ export function InventoryPanel({
             ])
           )
         )
-        setDrNumber("")
+        setCosts(
+          Object.fromEntries(
+            data.items.map((item) => [
+              item.po_item_id,
+              savedItem(item.po_item_id)?.unit_cost ?? item.unit_cost,
+            ])
+          )
+        )
+        setDrNumber(saved?.dr_number ?? "")
+        setSupplierInvoice(saved?.supplier_invoice_number ?? "")
         pushToast({
           tone: "ok",
           title: "Purchase order found",
@@ -128,16 +137,6 @@ export function InventoryPanel({
           title: nextFailure.title,
           detail: nextFailure.description,
         })
-        setCosts(
-          Object.fromEntries(
-            data.items.map((item) => [
-              item.po_item_id,
-              savedItem(item.po_item_id)?.unit_cost ?? item.unit_cost,
-            ])
-          )
-        )
-        setDrNumber(saved?.dr_number ?? "")
-        setSupplierInvoice(saved?.supplier_invoice_number ?? "")
       },
     })
   }
@@ -201,25 +200,6 @@ export function InventoryPanel({
       })),
     }
     setFailure(null)
-    receive.mutate(payload, {
-      onSuccess: (response) => {
-        setResult(response)
-        pushToast({
-          tone: "ok",
-          title: "Items received",
-          detail: `RR ${response.rr_number} created`,
-        })
-      },
-      onError: (error) => {
-        const nextFailure = checkFailure(error)
-        setFailure(nextFailure)
-        pushToast({
-          tone: "danger",
-          title: nextFailure.title,
-          detail: nextFailure.description,
-        })
-      },
-    })
     receive.mutate(
       {
         poNumber: po.po_number,
@@ -231,13 +211,26 @@ export function InventoryPanel({
         onSuccess: (response) => {
           if (post) {
             setResult(response)
+            pushToast({
+              tone: "ok",
+              title: "Receiving report posted",
+              detail: `${response.rr_number} added to stock`,
+            })
             return
           }
           pushToast({ tone: "ok", title: `${response.rr_number} saved` })
           // Reload the PO so the next save updates this report.
           runLookup(po.po_number)
         },
-        onError: (error) => setFailure(checkFailure(error)),
+        onError: (error) => {
+          const nextFailure = checkFailure(error)
+          setFailure(nextFailure)
+          pushToast({
+            tone: "danger",
+            title: nextFailure.title,
+            detail: nextFailure.description,
+          })
+        },
       }
     )
   }
@@ -256,7 +249,6 @@ export function InventoryPanel({
     <Panel>
       <PanelHeader
         title="Receiving"
-        subtitle={po ? `PO ${po.po_number}` : "Look up a PO to receive stock"}
         subtitle={po ? po.po_number : "Look up a PO to receive stock"}
         actions={
           <StatusChip dot tone={stageMeta.tone} label={stageMeta.label} />
@@ -387,53 +379,6 @@ export function InventoryPanel({
               />
             ) : null}
 
-            <div className="overflow-x-auto rounded-xl border border-border-soft">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-border-soft bg-background/40 text-muted-foreground">
-                    <th className="py-3 pr-3 pl-4 font-semibold">Product</th>
-                    <th className="px-3 py-3 text-right font-semibold">
-                      Ordered
-                    </th>
-                    <th className="px-3 py-3 text-right font-semibold">
-                      Received
-                    </th>
-                    <th className="px-3 py-3 text-right font-semibold">Open</th>
-                    <th className="px-3 py-3 text-right font-semibold">
-                      Receive qty
-                    </th>
-                    <th className="py-3 pr-4 pl-3 font-semibold">
-                      Serials (optional)
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border-soft">
-                  {rows.map(({ item, open, qtyValid }) => {
-                    const disabled =
-                      receive.isPending || item.quantity_open === 0
-                    return (
-                      <tr
-                        key={item.po_item_id}
-                        className="hover:bg-background/40"
-                      >
-                        <td className="py-3 pr-3 pl-4 font-medium text-foreground">
-                          {item.product_name}
-                          {item.quantity_open === 0 ? (
-                            <span className="block text-[11px] text-muted-foreground">
-                              Fully received
-                            </span>
-                          ) : null}
-                        </td>
-                        <td className="px-3 py-3 text-right font-mono text-foreground-2 tabular-nums">
-                          {item.quantity_ordered}
-                        </td>
-                        <td className="px-3 py-3 text-right font-mono text-foreground-2 tabular-nums">
-                          {item.quantity_received}
-                        </td>
-                        <td className="px-3 py-3 text-right font-mono text-foreground-2 tabular-nums">
-                          {item.quantity_open}
-                        </td>
-                        <td className="px-3 py-3 text-right">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <label className="block space-y-1.5">
                 <span className="text-xs font-medium text-foreground-2">
