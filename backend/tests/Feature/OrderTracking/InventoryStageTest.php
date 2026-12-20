@@ -20,6 +20,7 @@ use Tests\TestCase;
 
 class InventoryStageTest extends TestCase
 {
+    use CreatesCatalog;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -396,7 +397,7 @@ class InventoryStageTest extends TestCase
         $baseline = DB::transactionLevel();
         $dispatched = [];
 
-        Event::listen(TrackingActionCompleted::class, function (TrackingActionCompleted $event) use (&$dispatched, $baseline): void {
+        Event::listen(TrackingActionCompleted::class, function (TrackingActionCompleted $event) use (&$dispatched): void {
             $dispatched[] = [
                 'transactionLevel' => DB::transactionLevel(),
                 'dealId' => $event->deal?->deal_id,
@@ -847,6 +848,24 @@ class InventoryStageTest extends TestCase
         }
     }
 
+    public function test_receiving_updates_the_quantity_received_on_the_po_item(): void
+    {
+        $actor = $this->inventoryActor();
+        $deal = $this->deal('in_progress');
+        $po = $this->directPo($deal, 'generated', $this->dealItem($deal, 5));
+        $poItem = $po->items()->firstOrFail();
+
+        foreach ([2 => 2, 3 => 5] as $quantity => $expected) {
+            $this->actingAs($actor, 'sanctum')
+                ->postJson('/api/v1/order-tracking/receiving-reports', [
+                    'po_number' => $po->po_number,
+                    'items' => [['po_item_id' => $poItem->po_item_id, 'quantity' => $quantity]],
+                ])
+                ->assertCreated();
+            $this->assertSame($expected, $poItem->refresh()->quantity_received);
+        }
+    }
+
     private function assertInventorySchemaExists(): void
     {
         $this->assertPurchaseOrderSchemaExists();
@@ -873,6 +892,7 @@ class InventoryStageTest extends TestCase
     {
         $actor = $this->actor('employee');
         StageAssignment::create(['user_id' => $actor->id, 'stage' => 'inventory']);
+
         return $actor;
     }
 
@@ -912,15 +932,18 @@ class InventoryStageTest extends TestCase
         $po = $deal->purchaseOrders()->create([
             'po_number' => 'PO-'.$status.'-'.uniqid(),
             'source_type' => 'customer_order',
-            'supplier_name' => 'Inventory Supplier',
+            'supplier_id' => $this->supplier('Inventory Supplier')->supplier_id,
             'status' => $status,
         ]);
         $po->items()->create([
             'deal_item_id' => $item->deal_item_id,
-            'product_name' => $item->product_name,
-            'quantity' => $item->quantity,
+            'product_id' => $this->product()->product_id,
+            'description' => $item->product_name,
+            'quantity_ordered' => $item->quantity,
             'unit_cost' => '50.00',
+            'total' => number_format($item->quantity * 50, 2, '.', ''),
         ]);
+
         return $po;
     }
 
@@ -931,7 +954,7 @@ class InventoryStageTest extends TestCase
             'rr_number' => 'RR-'.uniqid(),
             'po_id' => $po->po_id,
             'dr_number' => null,
-            'status' => $quantity >= $poItem->quantity ? 'complete' : 'partial',
+            'status' => $quantity >= $poItem->quantity_ordered ? 'complete' : 'partial',
             'created_at' => now(),
             'updated_at' => now(),
         ], 'rr_id');
@@ -975,14 +998,17 @@ class InventoryStageTest extends TestCase
         return [
             'po_number' => 'PO-AC114-'.$deal->deal_id.'-'.uniqid(),
             'source_type' => 'customer_order',
-            'supplier_name' => 'Inventory Supplier',
+            'supplier_id' => $this->supplier('Inventory Supplier')->supplier_id,
+            'salesperson_name' => 'Sample Salesperson',
+            'deal_remark' => 'Synthetic remark',
             'payment_term_id' => DB::table('payment_terms')
                 ->where('type', 'supplier')
                 ->where('is_active', true)
                 ->value('id'),
             'items' => [[
                 'deal_item_id' => $item->deal_item_id,
-                'quantity' => $item->quantity,
+                'product_id' => $this->product()->product_id,
+                'quantity_ordered' => $item->quantity,
                 'unit_cost' => '50.00',
             ]],
         ];

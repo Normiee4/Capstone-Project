@@ -21,6 +21,7 @@ use Tests\TestCase;
 
 class InvoiceStageTest extends TestCase
 {
+    use CreatesCatalog;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -452,6 +453,7 @@ class InvoiceStageTest extends TestCase
     {
         $actor = $this->actor('employee');
         StageAssignment::create(['user_id' => $actor->id, 'stage' => 'invoice']);
+
         return $actor;
     }
 
@@ -523,7 +525,7 @@ class InvoiceStageTest extends TestCase
         $po = $deal->purchaseOrders()->create([
             'po_number' => 'PO-'.$suffix.'-'.$deal->deal_id,
             'source_type' => 'customer_order',
-            'supplier_name' => 'Test Supplier',
+            'supplier_id' => $this->supplier()->supplier_id,
             'payment_term_id' => DB::table('payment_terms')
                 ->where('type', 'supplier')
                 ->where('is_active', true)
@@ -533,9 +535,11 @@ class InvoiceStageTest extends TestCase
 
         $po->items()->create([
             'deal_item_id' => $item->deal_item_id,
-            'product_name' => $item->product_name,
-            'quantity' => $item->quantity,
+            'product_id' => $this->product()->product_id,
+            'description' => $item->product_name,
+            'quantity_ordered' => $item->quantity,
             'unit_cost' => $unitCost,
+            'total' => number_format($item->quantity * (float) $unitCost, 2, '.', ''),
         ]);
 
         return $po;
