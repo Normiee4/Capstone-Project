@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\OrderTracking;
 
 use App\Http\Controllers\Controller;
+use App\Models\OrderTracking\Brand;
+use App\Models\OrderTracking\Category;
 use App\Models\OrderTracking\PaymentMode;
 use App\Models\OrderTracking\PaymentTerm;
 use App\Models\OrderTracking\VatType;
@@ -20,9 +22,11 @@ class LookupController extends Controller
             'payment-terms',
             'vat-types',
             'withholding-rates',
+            'brands',
+            'categories',
         ];
 
-        if (!in_array($type, $types, true)) {
+        if (! in_array($type, $types, true)) {
             abort(404);
         }
 
@@ -51,6 +55,8 @@ class LookupController extends Controller
             'payment-modes' => PaymentMode::class,
             'vat-types' => VatType::class,
             'withholding-rates' => WithholdingRate::class,
+            'brands' => Brand::class,
+            'categories' => Category::class,
         };
 
         $rows = $model::query()
@@ -60,6 +66,7 @@ class LookupController extends Controller
             ->map(fn ($row): array => [
                 'id' => $row->getKey(),
                 'name' => $row->name,
+                ...(in_array($type, ['brands', 'categories'], true) ? ['code' => $row->code] : []),
                 'is_active' => $row->is_active,
             ]);
 

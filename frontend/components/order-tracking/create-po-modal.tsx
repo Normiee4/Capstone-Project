@@ -4,37 +4,40 @@ import * as React from "react"
 import { Banner, Modal, PillButton } from "@/components/ui/workspace-ui"
 import { checkFailure } from "@/lib/order-tracking/failures"
 import { useCreatePurchaseOrder, useLookup } from "@/lib/order-tracking/queries"
-import { PO_SOURCE_LABELS } from "@/lib/order-tracking/stages"
 import type {
   CreatePoPayload,
   DealDetail,
   DealItemLine,
-  PoSourceType,
+  Product,
   PurchaseOrderPreview,
+  Supplier,
 } from "@/lib/order-tracking/types"
 import { cn } from "@/lib/utils"
-
-const FIELD_CLASS =
-  "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
-
-const SOURCE_TYPES: PoSourceType[] = ["customer_order", "reserved"]
+import { fmtDec } from "@/lib/workspace/format"
+import { ProductPicker } from "./product-picker"
+import { FIELD_CLASS } from "./search-picker"
+import { SupplierPicker } from "./supplier-picker"
 
 // Items already covered by an active PO cannot be drafted again (DuplicatePo).
 const ACTIVE_PO_STATUSES = ["generated", "partially_received", "received"]
 
 interface RowState {
   included: boolean
+  product: Product | null
+  warning: string | null
   unitCost: string
 }
 
-function initialRows(
-  items: DealItemLine[],
-  covered: Map<number, string>
-): Record<number, RowState> {
+function initialRows(items: DealItemLine[]): Record<number, RowState> {
   return Object.fromEntries(
     items.map((item) => [
       item.deal_item_id,
-      { included: !covered.has(item.deal_item_id), unitCost: "" },
+      {
+        included: true,
+        product: null,
+        warning: null,
+        unitCost: "",
+      },
     ])
   )
 }
@@ -46,10 +49,23 @@ function coveredItems(
   for (const po of pos ?? []) {
     if (!ACTIVE_PO_STATUSES.includes(po.status)) continue
     for (const item of po.items) {
-      if (!map.has(item.deal_item_id)) map.set(item.deal_item_id, po.po_number)
+      if (item.deal_item_id != null && !map.has(item.deal_item_id)) {
+        map.set(item.deal_item_id, po.po_number)
+      }
     }
   }
   return map
+}
+
+// The error can be above the visible part of the modal, so bring it into view.
+function scrollToError(node: HTMLDivElement | null) {
+  node?.scrollIntoView({ block: "nearest" })
+}
+
+function today(): string {
+  const now = new Date()
+  const month = String(now.getMonth() + 1).padStart(2, "0")
+  return `${now.getFullYear()}-${month}-${String(now.getDate()).padStart(2, "0")}`
 }
 
 export function CreatePoModal({
@@ -84,42 +100,55 @@ function CreatePoForm({
   onClose: () => void
 }) {
   const create = useCreatePurchaseOrder(dealId)
-  // Supplier terms only — client terms belong to Accounting (kind=client).
+  // Supplier terms only. Client terms belong to Accounting (kind=client).
   const terms = useLookup("payment-terms", { kind: "supplier" })
   const covered = React.useMemo(() => coveredItems(pos), [pos])
 
   const [poNumber, setPoNumber] = React.useState("")
-  const [sourceType, setSourceType] = React.useState<PoSourceType>(
-    "customer_order"
-  )
-  const [supplierName, setSupplierName] = React.useState("")
+  const [supplier, setSupplier] = React.useState<Supplier | null>(null)
+  const [salesperson, setSalesperson] = React.useState("")
+  const [remark, setRemark] = React.useState("")
   const [paymentTermId, setPaymentTermId] = React.useState("")
+  const [ewt, setEwt] = React.useState(false)
+  const [requestDate, setRequestDate] = React.useState(today)
+  const [deliveryDays, setDeliveryDays] = React.useState("")
+  const [shipTo, setShipTo] = React.useState("")
   const [rows, setRows] = React.useState<Record<number, RowState>>(() =>
-    initialRows(deal.items, covered)
+    initialRows(deal.items)
   )
   const [failure, setFailure] = React.useState<{
     title: string
     description: string
   } | null>(null)
 
-  const included = deal.items.filter((item) => rows[item.deal_item_id]?.included)
-  const trimmedNumber = poNumber.trim()
-  const trimmedSupplier = supplierName.trim()
-  const supplierOk =
-    sourceType !== "customer_order" || trimmedSupplier.length > 0
-  const costsOk = included.every((item) => {
-    const raw = rows[item.deal_item_id].unitCost.trim()
-    if (!raw) return false
-    const value = Number(raw)
-    return Number.isFinite(value) && value > 0
-  })
-  const canSubmit =
-    trimmedNumber.length > 0 &&
-    trimmedNumber.length <= 100 &&
-    supplierOk &&
-    costsOk &&
-    included.length > 0 &&
-    !create.isPending
+  const busy = create.isPending
+  // The PO list can refresh while this form is open, so check coverage here too.
+  const isIncluded = (item: DealItemLine) =>
+    rows[item.deal_item_id].included && !covered.has(item.deal_item_id)
+  const included = deal.items.filter(isIncluded)
+  const total = included.reduce(
+    (sum, item) =>
+      sum + item.quantity * (Number(rows[item.deal_item_id].unitCost) || 0),
+    0
+  )
+
+  function firstMissing(): string | null {
+    if (!supplier) return "Choose a supplier"
+    if (!poNumber.trim()) return "Enter a PO number"
+    if (!salesperson.trim()) return "Enter the salesperson"
+    if (!remark.trim()) return "Enter the deal remark"
+    if (included.length === 0) return "Include at least one item"
+    if (included.some((item) => !rows[item.deal_item_id].product)) {
+      return "Choose a catalog product for every included item"
+    }
+    if (
+      included.some((item) => !(Number(rows[item.deal_item_id].unitCost) > 0))
+    ) {
+      return "Enter a unit cost above zero for every included item"
+    }
+    return null
+  }
+  const missing = firstMissing()
 
   function setRow(dealItemId: number, patch: Partial<RowState>) {
     setRows((current) => ({
@@ -128,22 +157,65 @@ function CreatePoForm({
     }))
   }
 
+  function chooseSupplier(next: Supplier | null) {
+    setSupplier(next)
+    setPaymentTermId(String(next?.default_payment_term_id ?? ""))
+    setEwt(next?.default_ewt ?? false)
+    // The last cost was looked up for the previous supplier.
+    setRows((current) =>
+      Object.fromEntries(
+        Object.entries(current).map(([id, row]) => [
+          id,
+          {
+            ...row,
+            product: row.product && {
+              ...row.product,
+              suggested_unit_cost: null,
+            },
+          },
+        ])
+      )
+    )
+  }
+
   function submit(event: React.FormEvent) {
     event.preventDefault()
-    if (!canSubmit) return
+    if (missing || !supplier || busy) return
     const payload: CreatePoPayload = {
-      po_number: trimmedNumber,
-      source_type: sourceType,
-      supplier_name: trimmedSupplier || null,
-      payment_term_id: paymentTermId ? Number(paymentTermId) : null,
-      items: included.map((item) => ({
-        deal_item_id: item.deal_item_id,
-        quantity: item.quantity,
-        unit_cost: Number(rows[item.deal_item_id].unitCost),
-      })),
+      po_number: poNumber.trim(),
+      source_type: "customer_order",
+      supplier_id: supplier.supplier_id,
+      salesperson_name: salesperson.trim(),
+      deal_remark: remark.trim(),
+      ewt,
+      request_date: requestDate || null,
+      delivery_days: deliveryDays ? Number(deliveryDays) : null,
+      ship_to: shipTo.trim() || null,
+      items: included.flatMap((item) => {
+        const { product, unitCost } = rows[item.deal_item_id]
+        return product
+          ? [
+              {
+                deal_item_id: item.deal_item_id,
+                product_id: product.product_id,
+                quantity_ordered: item.quantity,
+                unit_cost: Number(unitCost),
+              },
+            ]
+          : []
+      }),
+    }
+    // Without the list the term cannot be shown, so the server applies the
+    // supplier's default. With it, send exactly what the select shows.
+    if (terms.data) {
+      const shown = terms.data.find((term) => String(term.id) === paymentTermId)
+      payload.payment_term_id = shown?.id ?? null
     }
     setFailure(null)
-    create.mutate(payload, { onSuccess: onClose, onError: (error) => setFailure(checkFailure(error)) })
+    create.mutate(payload, {
+      onSuccess: onClose,
+      onError: (error) => setFailure(checkFailure(error)),
+    })
   }
 
   return (
@@ -151,15 +223,21 @@ function CreatePoForm({
       open
       onClose={onClose}
       title="New purchase order"
-      subtitle={`Draft a PO for ${deal.deal_number} from its line items.`}
-      maxWidth="max-w-2xl"
+      subtitle={`Draft a PO for ${deal.deal_number}. One PO covers one supplier.`}
+      maxWidth="max-w-3xl"
       footer={
         <>
+          <p
+            role="status"
+            className="mr-auto text-[11px] text-muted-foreground"
+          >
+            {busy ? null : missing}
+          </p>
           <PillButton
             type="button"
             variant="ghost"
             size="sm"
-            disabled={create.isPending}
+            disabled={busy}
             onClick={onClose}
           >
             Cancel
@@ -168,201 +246,277 @@ function CreatePoForm({
             type="submit"
             form="create-po-form"
             size="sm"
-            disabled={!canSubmit}
-            title={
-              canSubmit
-                ? undefined
-                : trimmedNumber.length > 100
-                  ? "PO number is limited to 100 characters"
-                  : !supplierOk
-                    ? "A supplier is required for a customer order"
-                    : included.length === 0
-                      ? "Include at least one line item"
-                      : !costsOk
-                        ? "Enter a unit cost above zero for every included item"
-                        : "Creating…"
-            }
+            disabled={busy || missing != null}
           >
-            {create.isPending ? "Creating…" : "Create PO"}
+            {busy ? "Creating…" : "Create PO"}
           </PillButton>
         </>
       }
     >
-      <form id="create-po-form" onSubmit={submit} className="space-y-4">
+      <form id="create-po-form" onSubmit={submit} className="space-y-5">
         {failure ? (
-          <Banner
-            tone="danger"
-            title={failure.title}
-            description={failure.description}
-          />
+          <div ref={scrollToError} role="alert">
+            <Banner
+              tone="danger"
+              title={failure.title}
+              description={failure.description}
+            />
+          </div>
         ) : null}
 
+        <div className="space-y-1.5">
+          <span className="text-xs font-medium text-foreground-2">
+            Supplier *
+          </span>
+          <SupplierPicker
+            supplier={supplier}
+            onChange={chooseSupplier}
+            disabled={busy}
+          />
+        </div>
+
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-foreground-2">
-              PO number *
-            </span>
+          <Field label="PO number *">
             <input
-              autoFocus
               value={poNumber}
-              disabled={create.isPending}
+              disabled={busy}
               maxLength={100}
               onChange={(event) => setPoNumber(event.target.value)}
-              placeholder="Typed, unique number"
+              placeholder="Must be unique"
               className={FIELD_CLASS}
             />
-          </label>
-
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-foreground-2">
-              Source *
-            </span>
-            <select
-              value={sourceType}
-              disabled={create.isPending}
-              onChange={(event) =>
-                setSourceType(event.target.value as PoSourceType)
-              }
-              className={FIELD_CLASS}
-            >
-              {SOURCE_TYPES.map((source) => (
-                <option key={source} value={source}>
-                  {PO_SOURCE_LABELS[source]}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-foreground-2">
-              Supplier {sourceType === "customer_order" ? "*" : ""}
-            </span>
+          </Field>
+          <Field label="Salesperson *">
             <input
-              value={supplierName}
-              disabled={create.isPending}
+              value={salesperson}
+              disabled={busy}
               maxLength={255}
-              onChange={(event) => setSupplierName(event.target.value)}
-              placeholder={
-                sourceType === "customer_order"
-                  ? "Required for customer orders"
-                  : "Optional for reserved stock"
-              }
+              onChange={(event) => setSalesperson(event.target.value)}
               className={FIELD_CLASS}
             />
-          </label>
-
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-foreground-2">
-              Supplier payment term
-            </span>
+          </Field>
+          <Field label="Payment term">
             <select
               value={paymentTermId}
-              disabled={create.isPending || terms.isPending}
+              disabled={busy || terms.isPending}
               onChange={(event) => setPaymentTermId(event.target.value)}
               className={cn(FIELD_CLASS, terms.isPending && "animate-pulse")}
             >
-              <option value="">
-                {terms.isPending ? "Loading…" : "None"}
-              </option>
+              <option value="">{terms.isPending ? "Loading…" : "None"}</option>
               {terms.data?.map((term) => (
                 <option key={term.id} value={term.id}>
                   {term.name}
-                  {term.days != null ? ` · ${term.days} days` : ""}
                 </option>
               ))}
             </select>
+          </Field>
+          <label className="flex cursor-pointer items-center gap-2 self-end py-2 text-xs font-medium text-foreground-2">
+            <input
+              type="checkbox"
+              checked={ewt}
+              disabled={busy}
+              onChange={(event) => setEwt(event.target.checked)}
+              className="size-4 rounded border-border"
+            />
+            Has EWT (expanded withholding tax)
           </label>
+          <Field label="Request date">
+            <input
+              type="date"
+              value={requestDate}
+              disabled={busy}
+              onChange={(event) => setRequestDate(event.target.value)}
+              className={FIELD_CLASS}
+            />
+          </Field>
+          <Field label="Delivery days">
+            <input
+              type="number"
+              min="0"
+              max="3650"
+              step="1"
+              value={deliveryDays}
+              disabled={busy}
+              onChange={(event) => setDeliveryDays(event.target.value)}
+              placeholder="Days the supplier needs"
+              className={FIELD_CLASS}
+            />
+          </Field>
+          <Field label="Ship to" className="sm:col-span-2">
+            <input
+              value={shipTo}
+              disabled={busy}
+              maxLength={1000}
+              onChange={(event) => setShipTo(event.target.value)}
+              placeholder="Leave blank to use the default iFixz address"
+              className={FIELD_CLASS}
+            />
+          </Field>
+          <Field label="Deal remark *" className="sm:col-span-2">
+            <textarea
+              value={remark}
+              disabled={busy}
+              maxLength={5000}
+              rows={2}
+              onChange={(event) => setRemark(event.target.value)}
+              className={FIELD_CLASS}
+            />
+          </Field>
         </div>
 
         {terms.isError ? (
           <Banner
             tone="warn"
-            title="Supplier terms unavailable"
-            description="The payment-term list could not load. The PO can still be created without one."
+            title="Payment terms unavailable"
+            description="The list could not load. The PO will use the supplier's default term, which you can change while it is a draft."
           />
         ) : null}
 
-        <div className="overflow-hidden rounded-xl border border-border-soft">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-border-soft bg-background/40 text-muted-foreground">
-                <th className="py-3 pr-3 pl-4 font-semibold">Include</th>
-                <th className="px-3 py-3 font-semibold">Product</th>
-                <th className="px-3 py-3 text-right font-semibold">Qty</th>
-                <th className="py-3 pr-4 pl-3 text-right font-semibold">
-                  Unit cost *
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-soft">
-              {deal.items.map((item) => {
-                const row = rows[item.deal_item_id]
-                const coveredBy = covered.get(item.deal_item_id)
-                const locked = Boolean(coveredBy) || create.isPending
-                return (
-                  <tr
-                    key={item.deal_item_id}
-                    className="hover:bg-background/40"
-                  >
-                    <td className="py-3 pr-3 pl-4">
-                      <input
-                        type="checkbox"
-                        checked={row?.included ?? false}
-                        disabled={locked}
-                        aria-label={`Include ${item.product_name}`}
-                        onChange={(event) =>
-                          setRow(item.deal_item_id, {
-                            included: event.target.checked,
-                          })
-                        }
-                        className="size-4 rounded border-border disabled:opacity-40"
-                      />
-                    </td>
-                    <td className="px-3 py-3">
-                      <span className="font-medium text-foreground">
-                        {item.product_name}
-                      </span>
-                      {coveredBy ? (
-                        <span className="block text-[11px] text-muted-foreground">
-                          Already on PO {coveredBy}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="px-3 py-3 text-right font-mono text-foreground-2 tabular-nums">
-                      {item.quantity}
-                    </td>
-                    <td className="py-3 pr-4 pl-3 text-right">
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        inputMode="decimal"
-                        value={row?.unitCost ?? ""}
-                        disabled={locked || !(row?.included ?? false)}
-                        aria-label={`Unit cost for ${item.product_name}`}
-                        onChange={(event) =>
-                          setRow(item.deal_item_id, {
-                            unitCost: event.target.value,
-                          })
-                        }
-                        placeholder="0.00"
-                        className={cn(
-                          FIELD_CLASS,
-                          "w-28 text-right font-mono tabular-nums"
-                        )}
-                      />
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-        <p className="text-[11px] text-muted-foreground">
-          Quantities match the deal exactly — the backend rejects any other
-          amount. Items already on a generated PO cannot be drafted again.
-        </p>
+        <fieldset className="space-y-3">
+          <legend className="text-xs font-medium text-foreground-2">
+            Items from this supplier *
+          </legend>
+          <ul className="divide-y divide-border-soft rounded-xl border border-border-soft">
+            {deal.items.map((item) => (
+              <ItemRow
+                key={item.deal_item_id}
+                item={item}
+                row={rows[item.deal_item_id]}
+                included={isIncluded(item)}
+                coveredBy={covered.get(item.deal_item_id)}
+                supplier={supplier}
+                busy={busy}
+                onChange={(patch) => setRow(item.deal_item_id, patch)}
+              />
+            ))}
+          </ul>
+          <div className="flex items-baseline justify-between gap-4 px-4">
+            <p className="text-[11px] text-muted-foreground">
+              Quantities come from the deal. Untick items you will buy from
+              another supplier.
+            </p>
+            <p className="shrink-0 text-xs font-semibold text-foreground">
+              Total{" "}
+              <span className="ml-1 font-mono text-sm tabular-nums">
+                ₱{fmtDec(total, 2)}
+              </span>
+            </p>
+          </div>
+        </fieldset>
       </form>
     </Modal>
+  )
+}
+
+function Field({
+  label,
+  className,
+  children,
+}: {
+  label: string
+  className?: string
+  children: React.ReactNode
+}) {
+  return (
+    <label className={cn("block space-y-1.5", className)}>
+      <span className="text-xs font-medium text-foreground-2">{label}</span>
+      {children}
+    </label>
+  )
+}
+
+function ItemRow({
+  item,
+  row,
+  included,
+  coveredBy,
+  supplier,
+  busy,
+  onChange,
+}: {
+  item: DealItemLine
+  row: RowState
+  included: boolean
+  coveredBy: string | undefined
+  supplier: Supplier | null
+  busy: boolean
+  onChange: (patch: Partial<RowState>) => void
+}) {
+  const suggested = row.product?.suggested_unit_cost
+
+  return (
+    <li className="space-y-3 px-4 py-3.5">
+      <label className="flex items-start gap-3">
+        <input
+          type="checkbox"
+          checked={included}
+          disabled={Boolean(coveredBy) || busy}
+          onChange={(event) => onChange({ included: event.target.checked })}
+          className="mt-0.5 size-4 rounded border-border disabled:opacity-40"
+        />
+        <span className="min-w-0 flex-1 text-sm font-medium text-foreground">
+          {item.product_name}
+          {coveredBy ? (
+            <span className="block text-[11px] font-normal text-muted-foreground">
+              Already on PO {coveredBy}
+            </span>
+          ) : null}
+        </span>
+        <span className="shrink-0 text-xs text-foreground-2 tabular-nums">
+          Qty {item.quantity}
+        </span>
+      </label>
+
+      {included ? (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_9rem] sm:pl-7">
+          <div className="space-y-1.5">
+            <span className="text-xs font-medium text-foreground-2">
+              Catalog product *
+            </span>
+            <ProductPicker
+              itemName={item.product_name}
+              supplierId={supplier?.supplier_id ?? null}
+              product={row.product}
+              onChange={(product, warning) =>
+                onChange({ product, warning: warning ?? null })
+              }
+              disabled={busy}
+            />
+            {row.warning ? (
+              <p role="status" className="text-[11px] text-warn-text">
+                {row.warning} The new product was saved. Check that it is not a
+                duplicate.
+              </p>
+            ) : null}
+          </div>
+          <div className="space-y-1.5">
+            <Field label="Unit cost *">
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                inputMode="decimal"
+                value={row.unitCost}
+                disabled={busy}
+                aria-label={`Unit cost for ${item.product_name}`}
+                onChange={(event) => onChange({ unitCost: event.target.value })}
+                placeholder="0.00"
+                className={cn(FIELD_CLASS, "text-right font-mono tabular-nums")}
+              />
+            </Field>
+            {suggested && Number(suggested) !== Number(row.unitCost) ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onChange({ unitCost: suggested })}
+                className="text-left text-[11px] font-medium text-signal hover:underline"
+              >
+                Use last cost ₱{fmtDec(suggested, 2)}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </li>
   )
 }

@@ -33,6 +33,7 @@ class OrderTrackingLookupSeeder extends Seeder
             ['30 DAYS TERMS', 'supplier', 30],
             ['50% CASH', 'supplier', null],
             ['50% - 30DAYS', 'supplier', 30],
+            ['PREPAID', 'supplier', null],
             ['CASH/COD', 'client', null],
             ['7 DAYS TERMS', 'client', 7],
             ['15 DAYS TERMS', 'client', 15],

@@ -103,6 +103,7 @@ export type TimelineEventType =
   | "review.approved"
   | "review.returned"
   | "po.drafted"
+  | "po.terms_updated"
   | "po.generated"
   | "rr.generated"
 
@@ -135,6 +136,7 @@ export interface LookupItem {
   is_active: boolean
   type?: "client" | "supplier" // payment-terms only
   days?: number | null // payment-terms only
+  code?: string // brands and categories only
 }
 
 export interface ValidatePayload {
@@ -196,26 +198,38 @@ export type PoStatus =
   | "superseded"
   | "cancelled"
 
-export type PoSourceType = "customer_order" | "reserved" | "restock"
+export type PoSourceType = "customer_order" | "restock"
 
 export interface PurchaseOrderItem {
   po_item_id: number
-  deal_item_id: number
-  product_name: string
-  quantity: number
+  deal_item_id: number | null // null on restock POs
+  product_id: number | null // null on POs made before the catalog
+  item_code: string | null
+  description: string
+  quantity_ordered: number
   unit_cost: string // decimal string, 2dp
-  line_total: string // decimal string, 2dp
+  total: string // decimal string, 2dp
+  quantity_received: number
 }
 
-// Shape returned by list, create, preview and generate (spec v1.10 / v1.15).
+// Shape returned by list, create, update, preview and generate (spec v2.0).
 export interface PurchaseOrderPreview {
   po_id: number
   po_number: string
-  deal_id: number
-  deal_number: string
+  deal_id: number | null
+  deal_number: string | null
   source_type: PoSourceType
+  supplier_id: number | null
   supplier_name: string | null
   payment_term_id: number | null
+  ewt: boolean
+  request_date: string | null // YYYY-MM-DD
+  encoded_by: number | null
+  delivery_days: number | null
+  ship_to: string | null
+  po_paid: boolean
+  salesperson_name: string | null
+  deal_remark: string | null
   status: PoStatus
   items: PurchaseOrderItem[]
   total: string // decimal string, 2dp
@@ -227,10 +241,81 @@ export interface GeneratePoResponse extends PurchaseOrderPreview {
 
 export interface CreatePoPayload {
   po_number: string
-  source_type: PoSourceType
-  supplier_name?: string | null
+  source_type: "customer_order"
+  supplier_id: number
+  salesperson_name: string
+  deal_remark: string
+  payment_term_id?: number | null // left out = the supplier's default
+  ewt: boolean
+  request_date: string | null
+  delivery_days: number | null
+  ship_to: string | null
+  items: {
+    deal_item_id: number
+    product_id: number
+    quantity_ordered: number
+    unit_cost: number
+  }[]
+}
+
+// Only draft POs accept this; at least one field is required.
+export interface UpdatePoTermsPayload {
   payment_term_id?: number | null
-  items: { deal_item_id: number; quantity: number; unit_cost: number }[]
+  ewt?: boolean
+}
+
+export interface Supplier {
+  supplier_id: number
+  supplier_code: string
+  name: string
+  address_1: string | null
+  address_2: string | null
+  phone: string | null
+  mobile: string | null
+  contact_person_1: string | null
+  contact_person_2: string | null
+  email: string | null
+  tin: string | null
+  default_payment_term_id: number | null
+  default_ewt: boolean
+}
+
+export interface CreateSupplierPayload {
+  name: string
+  contact_person_1: string | null
+  mobile: string | null
+  email: string | null
+  tin: string | null
+  address_1: string | null
+  default_payment_term_id: number | null
+  default_ewt: boolean
+}
+
+export interface Product {
+  product_id: number
+  item_code: string
+  brand_id: number
+  category_id: number
+  description: string
+  cost_type: string | null
+  is_serialized: boolean
+  is_bundle: boolean
+  reorder_limit: number
+  default_selling_price: string | null
+  quantity_on_hand: number
+  suggested_unit_cost?: string | null // only when searched with supplier_id
+}
+
+export interface CreateProductPayload {
+  brand_id: number
+  category_id: number
+  description: string
+  is_serialized: boolean
+}
+
+export interface CreateProductResponse {
+  product: Product
+  warnings: ValidationWarning[]
 }
 
 // GET /purchase-orders/lookup/{po_number} — costs are never returned.

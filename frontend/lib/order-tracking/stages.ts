@@ -65,7 +65,6 @@ export const PO_STATUS_META: Record<PoStatus, { tone: Tone; label: string }> = {
 
 export const PO_SOURCE_LABELS: Record<PoSourceType, string> = {
   customer_order: "Customer order",
-  reserved: "Reserved",
   restock: "Restock",
 }
 
@@ -76,6 +75,7 @@ export const EVENT_LABELS: Record<TimelineEventType, string> = {
   "review.approved": "Deal approved",
   "review.returned": "Deal returned",
   "po.drafted": "PO drafted",
+  "po.terms_updated": "PO terms changed",
   "po.generated": "PO generated",
   "rr.generated": "Receiving report generated",
 }

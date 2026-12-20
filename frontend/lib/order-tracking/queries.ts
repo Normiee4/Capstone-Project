@@ -12,17 +12,23 @@ import { orderTrackingApi, type DealListParams } from "@/lib/api/order-tracking"
 import type {
   ApproveResponse,
   CreatePoPayload,
+  CreateProductPayload,
+  CreateProductResponse,
+  CreateSupplierPayload,
   DealDetail,
   DealListResponse,
   GeneratePoResponse,
   LookupItem,
   MyStage,
+  Product,
   PurchaseOrderLookup,
   PurchaseOrderPreview,
   ReceiveResponse,
   ReturnPayload,
   ReturnResponse,
+  Supplier,
   TimelineResponse,
+  UpdatePoTermsPayload,
   ValidatePayload,
   ValidateResponse,
 } from "@/lib/order-tracking/types"
@@ -36,6 +42,9 @@ export const otKeys = {
   purchaseOrders: (dealId: string) =>
     [...otKeys.all, "purchase-orders", dealId] as const,
   poPreview: (poId: number) => [...otKeys.all, "po-preview", poId] as const,
+  suppliers: (q: string) => [...otKeys.all, "suppliers", q] as const,
+  products: (q: string, supplierId: number | null) =>
+    [...otKeys.all, "products", q, supplierId] as const,
   lookup: (type: string, params?: Record<string, string>) =>
     [...otKeys.all, "lookups", type, params ?? {}] as const,
 }
@@ -153,7 +162,8 @@ export function usePurchaseOrders(dealId: string) {
 export function useCreatePurchaseOrder(dealId: string) {
   const queryClient = useQueryClient()
   return useMutation<PurchaseOrderPreview, ApiError, CreatePoPayload>({
-    mutationFn: (payload) => orderTrackingApi.createPurchaseOrder(dealId, payload),
+    mutationFn: (payload) =>
+      orderTrackingApi.createPurchaseOrder(dealId, payload),
     retry: false,
     // po.drafted lands on the timeline; stage statuses do not change on create.
     onSuccess: () => invalidateDeal(queryClient, dealId),
@@ -164,6 +174,65 @@ export function useCreatePurchaseOrder(dealId: string) {
         })
       }
     },
+  })
+}
+
+export function useUpdatePoTerms(dealId: string, poId: number) {
+  const queryClient = useQueryClient()
+  return useMutation<PurchaseOrderPreview, ApiError, UpdatePoTermsPayload>({
+    mutationFn: (payload) =>
+      orderTrackingApi.updatePurchaseOrderTerms(poId, payload),
+    retry: false,
+    onSuccess: (po) => {
+      queryClient.setQueryData(otKeys.poPreview(poId), po)
+      invalidateDeal(queryClient, dealId)
+    },
+  })
+}
+
+export function useSupplierSearch(q: string, enabled: boolean) {
+  return useQuery<Supplier[], ApiError>({
+    queryKey: otKeys.suppliers(q),
+    queryFn: () => orderTrackingApi.searchSuppliers(q),
+    enabled,
+    placeholderData: keepPreviousData,
+  })
+}
+
+// Passing the supplier makes the API include the last cost paid to them.
+export function useProductSearch(
+  q: string,
+  supplierId: number | null,
+  enabled: boolean
+) {
+  return useQuery<Product[], ApiError>({
+    queryKey: otKeys.products(q, supplierId),
+    queryFn: () => orderTrackingApi.searchProducts(q, supplierId),
+    enabled,
+  })
+}
+
+export function useCreateSupplier() {
+  const queryClient = useQueryClient()
+  return useMutation<Supplier, ApiError, CreateSupplierPayload>({
+    mutationFn: (payload) => orderTrackingApi.createSupplier(payload),
+    retry: false,
+    onSuccess: () =>
+      void queryClient.invalidateQueries({
+        queryKey: [...otKeys.all, "suppliers"],
+      }),
+  })
+}
+
+export function useCreateProduct() {
+  const queryClient = useQueryClient()
+  return useMutation<CreateProductResponse, ApiError, CreateProductPayload>({
+    mutationFn: (payload) => orderTrackingApi.createProduct(payload),
+    retry: false,
+    onSuccess: () =>
+      void queryClient.invalidateQueries({
+        queryKey: [...otKeys.all, "products"],
+      }),
   })
 }
 

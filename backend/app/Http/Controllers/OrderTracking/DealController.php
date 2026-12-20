@@ -26,9 +26,7 @@ class DealController extends Controller
         'collection',
     ];
 
-    public function __construct(private readonly DealImportService $dealImportService)
-    {
-    }
+    public function __construct(private readonly DealImportService $dealImportService) {}
 
     public function store(Request $request): JsonResponse
     {
@@ -181,6 +179,7 @@ class DealController extends Controller
                 'review.approved',
                 'review.returned',
                 'po.drafted',
+                'po.terms_updated',
                 'po.generated',
                 'rr.generated',
             ])

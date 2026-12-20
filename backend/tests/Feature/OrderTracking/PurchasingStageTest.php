@@ -13,6 +13,7 @@ use Database\Seeders\OrderTrackingLookupSeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
@@ -20,7 +21,21 @@ use Tests\TestCase;
 
 class PurchasingStageTest extends TestCase
 {
+    use CreatesCatalog;
     use RefreshDatabase;
+
+    private const RESTOCK_URL = '/api/v1/order-tracking/purchase-orders/restock';
+
+    private const PREVIEW_KEYS = [
+        'po_id', 'po_number', 'deal_id', 'deal_number', 'source_type', 'supplier_id', 'supplier_name',
+        'payment_term_id', 'ewt', 'request_date', 'encoded_by', 'delivery_days', 'ship_to', 'po_paid',
+        'salesperson_name', 'deal_remark', 'status', 'items', 'total',
+    ];
+
+    private const PREVIEW_ITEM_KEYS = [
+        'po_item_id', 'deal_item_id', 'product_id', 'item_code', 'description',
+        'quantity_ordered', 'unit_cost', 'total', 'quantity_received',
+    ];
 
     protected function setUp(): void
     {
@@ -49,7 +64,7 @@ class PurchasingStageTest extends TestCase
         $this->assertSame(0, DB::table('purchase_orders')->where('deal_id', $deal->deal_id)->count());
     }
 
-    public function test_ac67_approved_deal_creates_draft_po_and_copies_item_name(): void
+    public function test_ac67_approved_deal_creates_draft_po_and_copies_product_description(): void
     {
         $this->assertPurchasingSchemaExists();
         $actor = $this->actor('super_admin');
@@ -71,17 +86,17 @@ class PurchasingStageTest extends TestCase
         $this->assertSame('customer_order', $response->json('source_type'));
         $this->assertSame('Test Supplier', $response->json('supplier_name'));
         $this->assertSame('PO-AC67-'.($deal->deal_id), $response->json('po_number'));
-        $this->assertSame('Synthetic Widget', $response->json('items.0.product_name'));
-        $this->assertSame(2, $response->json('items.0.quantity'));
+        $this->assertSame('Catalog Widget', $response->json('items.0.description'));
+        $this->assertSame(2, $response->json('items.0.quantity_ordered'));
         $this->assertSame('37.50', $response->json('items.0.unit_cost'));
-        $this->assertSame('75.00', $response->json('items.0.line_total'));
+        $this->assertSame('75.00', $response->json('items.0.total'));
         $this->assertSame('75.00', $response->json('total'));
         $this->assertSame(
-            ['po_id', 'po_number', 'deal_id', 'deal_number', 'source_type', 'supplier_name', 'payment_term_id', 'status', 'items', 'total'],
+            self::PREVIEW_KEYS,
             array_keys($response->json()),
         );
         $this->assertSame(
-            ['po_item_id', 'deal_item_id', 'product_name', 'quantity', 'unit_cost', 'line_total'],
+            self::PREVIEW_ITEM_KEYS,
             array_keys($response->json('items.0')),
         );
         $this->assertDatabaseHas('purchase_orders', [
@@ -89,12 +104,12 @@ class PurchasingStageTest extends TestCase
             'po_number' => 'PO-AC67-'.$deal->deal_id,
             'status' => 'draft',
             'source_type' => 'customer_order',
-            'supplier_name' => 'Test Supplier',
+            'supplier_id' => $payload['supplier_id'],
         ]);
         $this->assertDatabaseHas('purchase_order_items', [
             'deal_item_id' => $item->deal_item_id,
-            'product_name' => 'Synthetic Widget',
-            'quantity' => 2,
+            'description' => 'Catalog Widget',
+            'quantity_ordered' => 2,
             'unit_cost' => '37.50',
         ]);
         $this->assertEquals($beforePurchasing, $this->stageSnapshot($deal, 'purchasing'));
@@ -114,9 +129,7 @@ class PurchasingStageTest extends TestCase
 
         $response = $this->actingAs($actor, 'sanctum')
             ->postJson($this->createUrl($deal), [
-                'po_number' => 'PO-AC68-'.$deal->deal_id,
-                'source_type' => 'customer_order',
-                'supplier_name' => 'Test Supplier',
+                ...$this->validCreatePayload($deal, $this->item($deal)),
                 'items' => [],
             ])
             ->assertUnprocessable();
@@ -140,24 +153,22 @@ class PurchasingStageTest extends TestCase
 
         $wrongQuantity = $this->actingAs($actor, 'sanctum')
             ->postJson($this->createUrl($deal), [
-                'po_number' => 'PO-AC69A-'.$deal->deal_id,
-                'source_type' => 'customer_order',
-                'supplier_name' => 'Test Supplier',
+                ...$this->validCreatePayload($deal, $item),
                 'items' => [[
                     'deal_item_id' => $item->deal_item_id,
-                    'quantity' => $item->quantity + 1,
+                    'product_id' => $this->product()->product_id,
+                    'quantity_ordered' => $item->quantity + 1,
                     'unit_cost' => '10.00',
                 ]],
             ])
             ->assertUnprocessable();
         $foreignItemResponse = $this->actingAs($actor, 'sanctum')
             ->postJson($this->createUrl($deal), [
-                'po_number' => 'PO-AC69B-'.$deal->deal_id,
-                'source_type' => 'customer_order',
-                'supplier_name' => 'Test Supplier',
+                ...$this->validCreatePayload($deal, $foreignItem),
                 'items' => [[
                     'deal_item_id' => $foreignItem->deal_item_id,
-                    'quantity' => $foreignItem->quantity,
+                    'product_id' => $this->product()->product_id,
+                    'quantity_ordered' => $foreignItem->quantity,
                     'unit_cost' => '10.00',
                 ]],
             ])
@@ -171,7 +182,32 @@ class PurchasingStageTest extends TestCase
         $this->assertSame(0, DB::table('purchase_orders')->where('deal_id', $deal->deal_id)->count());
     }
 
-    public function test_ac70_restock_source_type_is_not_supported(): void
+    public function test_ac70_restock_and_reserved_source_types_are_rejected(): void
+    {
+        $this->assertPurchasingSchemaExists();
+        $actor = $this->actor('super_admin');
+        $deal = $this->deal('in_progress');
+        $item = $this->item($deal);
+        $this->approvedReview($deal, $actor);
+
+        foreach (['restock', 'reserved'] as $sourceType) {
+            $response = $this->actingAs($actor, 'sanctum')
+                ->postJson($this->createUrl($deal), [
+                    ...$this->validCreatePayload($deal, $item),
+                    'source_type' => $sourceType,
+                ])
+                ->assertUnprocessable();
+
+            $this->assertSame('SourceType', $response->json('check_name'));
+            $this->assertNotEmpty($response->json('reason'));
+            $this->assertSame(['check_name', 'reason'], array_keys($response->json()));
+        }
+
+        $this->assertSame(2, $this->failedCheckCount($deal, 'SourceType'));
+        $this->assertSame(0, DB::table('purchase_orders')->where('deal_id', $deal->deal_id)->count());
+    }
+
+    public function test_ac71_customer_order_requires_a_supplier(): void
     {
         $this->assertPurchasingSchemaExists();
         $actor = $this->actor('super_admin');
@@ -180,50 +216,15 @@ class PurchasingStageTest extends TestCase
         $this->approvedReview($deal, $actor);
 
         $payload = $this->validCreatePayload($deal, $item);
-        $payload['po_number'] = 'PO-AC70-'.$deal->deal_id;
-        $payload['source_type'] = 'restock';
-
+        unset($payload['supplier_id']);
         $response = $this->actingAs($actor, 'sanctum')
             ->postJson($this->createUrl($deal), $payload)
             ->assertUnprocessable();
 
-        $this->assertSame('SourceType', $response->json('check_name'));
-        $this->assertNotEmpty($response->json('reason'));
+        $this->assertSame('Supplier', $response->json('check_name'));
         $this->assertSame(['check_name', 'reason'], array_keys($response->json()));
-        $this->assertSame(1, $this->failedCheckCount($deal, 'SourceType'));
-        $this->assertSame(0, DB::table('purchase_orders')->where('deal_id', $deal->deal_id)->count());
-    }
-
-    public function test_ac71_customer_order_requires_supplier_but_reserved_does_not(): void
-    {
-        $this->assertPurchasingSchemaExists();
-        $actor = $this->actor('super_admin');
-        $deal = $this->deal('in_progress');
-        $item = $this->item($deal);
-        $this->approvedReview($deal, $actor);
-
-        $customerPayload = $this->validCreatePayload($deal, $item);
-        $customerPayload['po_number'] = 'PO-AC71A-'.$deal->deal_id;
-        $customerPayload['supplier_name'] = null;
-        $customerResponse = $this->actingAs($actor, 'sanctum')
-            ->postJson($this->createUrl($deal), $customerPayload)
-            ->assertUnprocessable();
-
-        $reservedPayload = $this->validCreatePayload($deal, $item);
-        $reservedPayload['po_number'] = 'PO-AC71B-'.$deal->deal_id;
-        $reservedPayload['source_type'] = 'reserved';
-        $reservedPayload['supplier_name'] = null;
-        $reservedResponse = $this->actingAs($actor, 'sanctum')
-            ->postJson($this->createUrl($deal), $reservedPayload)
-            ->assertCreated();
-
-        $this->assertSame('Supplier', $customerResponse->json('check_name'));
-        $this->assertSame(['check_name', 'reason'], array_keys($customerResponse->json()));
-        $this->assertSame('draft', $reservedResponse->json('status'));
-        $this->assertSame('reserved', $reservedResponse->json('source_type'));
-        $this->assertNull($reservedResponse->json('supplier_name'));
         $this->assertSame(1, $this->failedCheckCount($deal, 'Supplier'));
-        $this->assertSame(1, DB::table('purchase_orders')->where('deal_id', $deal->deal_id)->count());
+        $this->assertSame(0, DB::table('purchase_orders')->where('deal_id', $deal->deal_id)->count());
     }
 
     public function test_ac72_missing_or_zero_unit_cost_returns_item_price(): void
@@ -280,7 +281,7 @@ class PurchasingStageTest extends TestCase
 
         $draftTwoPayload = $this->validCreatePayload($deal, $item);
         $draftTwoPayload['po_number'] = 'PO-AC73C-'.$deal->deal_id;
-        $draftTwoPayload['supplier_name'] = 'Second Supplier';
+        $draftTwoPayload['supplier_id'] = $this->supplier('Second Supplier')->supplier_id;
         $this->actingAs($actor, 'sanctum')
             ->postJson($this->createUrl($deal), $draftTwoPayload)
             ->assertCreated();
@@ -322,11 +323,11 @@ class PurchasingStageTest extends TestCase
             ->getJson("/api/v1/order-tracking/purchase-orders/{$poId}/preview")
             ->assertOk();
 
-        $this->assertSame('25.00', $preview->json('items.0.line_total'));
+        $this->assertSame('25.00', $preview->json('items.0.total'));
         $this->assertSame('25.00', $preview->json('total'));
         $this->assertSame('12.50', $preview->json('items.0.unit_cost'));
         $this->assertSame(
-            ['po_id', 'po_number', 'deal_id', 'deal_number', 'source_type', 'supplier_name', 'payment_term_id', 'status', 'items', 'total'],
+            self::PREVIEW_KEYS,
             array_keys($preview->json()),
         );
 
@@ -339,7 +340,7 @@ class PurchasingStageTest extends TestCase
         $this->assertSame('done', $generated->json('stages.purchasing'));
         $this->assertSame('in_progress', $generated->json('stages.inventory'));
         $this->assertSame(
-            ['po_id', 'po_number', 'deal_id', 'deal_number', 'source_type', 'supplier_name', 'payment_term_id', 'status', 'items', 'total', 'stages'],
+            [...self::PREVIEW_KEYS, 'stages'],
             array_keys($generated->json()),
         );
         $this->assertSame('done', $deal->stages()->where('stage', 'purchasing')->value('status'));
@@ -540,23 +541,23 @@ class PurchasingStageTest extends TestCase
         $this->assertCount(1, $response->json('data'));
         foreach ($response->json('data') as $entry) {
             $this->assertSame(
-                ['po_id', 'po_number', 'deal_id', 'deal_number', 'source_type', 'supplier_name', 'payment_term_id', 'status', 'items', 'total'],
+                self::PREVIEW_KEYS,
                 array_keys($entry),
             );
             $this->assertMatchesRegularExpression('/^\d+\.\d{2}$/', $entry['total']);
 
             foreach ($entry['items'] as $poItem) {
                 $this->assertSame(
-                    ['po_item_id', 'deal_item_id', 'product_name', 'quantity', 'unit_cost', 'line_total'],
+                    self::PREVIEW_ITEM_KEYS,
                     array_keys($poItem),
                 );
                 $this->assertMatchesRegularExpression('/^\d+\.\d{2}$/', $poItem['unit_cost']);
-                $this->assertMatchesRegularExpression('/^\d+\.\d{2}$/', $poItem['line_total']);
+                $this->assertMatchesRegularExpression('/^\d+\.\d{2}$/', $poItem['total']);
             }
         }
 
         $this->assertSame('37.50', $response->json('data.0.items.0.unit_cost'));
-        $this->assertSame('75.00', $response->json('data.0.items.0.line_total'));
+        $this->assertSame('75.00', $response->json('data.0.items.0.total'));
         $this->assertSame('75.00', $response->json('data.0.total'));
     }
 
@@ -622,6 +623,345 @@ class PurchasingStageTest extends TestCase
         Event::assertNotDispatched(DealStageCompleted::class);
     }
 
+    public function test_ac179_salesperson_and_deal_remark_are_required(): void
+    {
+        [$actor, $deal, $item] = $this->approvedDeal();
+
+        foreach (['salesperson_name', 'deal_remark'] as $field) {
+            foreach ([null, '   '] as $value) {
+                $this->actingAs($actor, 'sanctum')
+                    ->postJson($this->createUrl($deal), [
+                        ...$this->validCreatePayload($deal, $item),
+                        $field => $value,
+                    ])
+                    ->assertUnprocessable()
+                    ->assertJsonValidationErrors($field);
+            }
+        }
+
+        $this->assertDatabaseCount('purchase_orders', 0);
+        $this->assertSame(0, StageEvent::query()->where('deal_id', $deal->deal_id)->count());
+    }
+
+    public function test_ac180_supplier_terms_and_ewt_are_copied_when_not_sent(): void
+    {
+        [$actor, $deal, $item] = $this->approvedDeal();
+        $supplier = $this->supplier('Default Supplier', [
+            'default_payment_term_id' => $this->supplierTerm('30 DAYS PDC'),
+            'default_ewt' => true,
+        ]);
+        $payload = $this->validCreatePayload($deal, $item);
+        $payload['supplier_id'] = $supplier->supplier_id;
+        unset($payload['payment_term_id']);
+
+        $this->actingAs($actor, 'sanctum')
+            ->postJson($this->createUrl($deal), $payload)
+            ->assertCreated()
+            ->assertJsonPath('payment_term_id', $this->supplierTerm('30 DAYS PDC'))
+            ->assertJsonPath('ewt', true)
+            ->assertJsonPath('encoded_by', $actor->id)
+            ->assertJsonPath('source_type', 'customer_order')
+            ->assertJsonPath('supplier_id', $supplier->supplier_id)
+            ->assertJsonPath('supplier_name', 'Default Supplier')
+            ->assertJsonPath('salesperson_name', 'Sample Salesperson')
+            ->assertJsonPath('deal_remark', 'Synthetic remark')
+            ->assertJsonPath('request_date', now()->toDateString())
+            ->assertJsonPath('ship_to', config('order_tracking.default_ship_to'))
+            ->assertJsonPath('po_paid', false);
+    }
+
+    public function test_ac181_sent_terms_and_ewt_win_over_the_supplier_defaults(): void
+    {
+        [$actor, $deal, $item] = $this->approvedDeal();
+        $defaults = [
+            'default_payment_term_id' => $this->supplierTerm('30 DAYS PDC'),
+            'default_ewt' => true,
+        ];
+        $supplier = $this->supplier('Default Supplier', $defaults);
+        $payload = [
+            ...$this->validCreatePayload($deal, $item),
+            'supplier_id' => $supplier->supplier_id,
+            'ewt' => false,
+        ];
+
+        $this->actingAs($actor, 'sanctum')
+            ->postJson($this->createUrl($deal), [
+                ...$payload,
+                'payment_term_id' => $this->supplierTerm('PREPAID'),
+            ])
+            ->assertCreated()
+            ->assertJsonPath('payment_term_id', $this->supplierTerm('PREPAID'))
+            ->assertJsonPath('ewt', false);
+        $this->actingAs($actor, 'sanctum')
+            ->postJson($this->createUrl($deal), [
+                ...$payload,
+                'po_number' => 'PO-AC181-NULL',
+                'payment_term_id' => null,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('payment_term_id', null);
+
+        $this->assertDatabaseHas('suppliers', ['supplier_id' => $supplier->supplier_id, ...$defaults]);
+    }
+
+    public function test_ac182_terms_and_ewt_can_be_edited_on_a_draft(): void
+    {
+        [, $deal, $item] = $this->approvedDeal();
+        $actor = $this->actor('employee');
+        StageAssignment::create(['user_id' => $actor->id, 'stage' => 'purchasing']);
+        $supplier = $this->supplier('Edited Supplier', [
+            'default_payment_term_id' => $this->supplierTerm('COD'),
+        ]);
+        $payload = $this->validCreatePayload($deal, $item);
+        $payload['supplier_id'] = $supplier->supplier_id;
+        unset($payload['payment_term_id']);
+        $poId = $this->actingAs($actor, 'sanctum')
+            ->postJson($this->createUrl($deal), $payload)
+            ->assertCreated()
+            ->json('po_id');
+
+        Event::fake([TrackingActionCompleted::class]);
+        $response = $this->actingAs($actor, 'sanctum')
+            ->patchJson("/api/v1/order-tracking/purchase-orders/{$poId}", [
+                'payment_term_id' => $this->supplierTerm('PREPAID'),
+                'ewt' => true,
+            ])
+            ->assertOk()
+            ->assertJsonPath('payment_term_id', $this->supplierTerm('PREPAID'))
+            ->assertJsonPath('ewt', true);
+        $this->assertSame(self::PREVIEW_KEYS, array_keys($response->json()));
+
+        $event = StageEvent::query()->where('event_type', 'po.terms_updated')->sole();
+        $this->assertSame('purchasing', $event->stage);
+        $this->assertEquals(
+            ['payment_term_id' => $this->supplierTerm('COD'), 'ewt' => false],
+            $event->payload['before'],
+        );
+        $this->assertEquals(
+            ['payment_term_id' => $this->supplierTerm('PREPAID'), 'ewt' => true],
+            $event->payload['after'],
+        );
+        Event::assertDispatchedTimes(TrackingActionCompleted::class, 1);
+        $this->assertDatabaseHas('suppliers', [
+            'supplier_id' => $supplier->supplier_id,
+            'default_payment_term_id' => $this->supplierTerm('COD'),
+            'default_ewt' => false,
+        ]);
+
+        $timeline = $this->actingAs($this->actor('super_admin'), 'sanctum')
+            ->getJson("/api/v1/order-tracking/deals/{$deal->deal_id}/timeline")
+            ->assertOk()
+            ->json('data.timeline');
+        $this->assertContains('po.terms_updated', array_column($timeline, 'type'));
+    }
+
+    public function test_ac182_editing_terms_needs_the_purchasing_stage(): void
+    {
+        [, $deal, $item] = $this->approvedDeal();
+        $po = $this->directPo($deal, $item, 'draft', 'AC182');
+        $url = "/api/v1/order-tracking/purchase-orders/{$po->po_id}";
+
+        $this->patchJson($url, ['ewt' => true])->assertUnauthorized();
+
+        $inventoryEmployee = $this->actor('employee');
+        StageAssignment::create(['user_id' => $inventoryEmployee->id, 'stage' => 'inventory']);
+        $this->actingAs($inventoryEmployee, 'sanctum')
+            ->patchJson($url, ['ewt' => true])
+            ->assertForbidden();
+
+        $deal->stages()->where('stage', 'purchasing')->update(['status' => 'done']);
+        $this->actingAs($this->actor('super_admin'), 'sanctum')
+            ->patchJson($url, ['ewt' => true])
+            ->assertForbidden();
+
+        $this->assertFalse($po->refresh()->ewt);
+    }
+
+    public function test_ac183_a_po_that_is_not_a_draft_is_locked(): void
+    {
+        [$actor, $deal, $item] = $this->approvedDeal();
+
+        foreach (['generated', 'received', 'cancelled'] as $status) {
+            $po = $this->directPo($deal, $item, $status, 'AC183-'.$status);
+            $this->actingAs($actor, 'sanctum')
+                ->patchJson("/api/v1/order-tracking/purchase-orders/{$po->po_id}", ['ewt' => true])
+                ->assertUnprocessable()
+                ->assertJsonPath('check_name', 'PoLocked');
+            $this->assertFalse($po->refresh()->ewt);
+        }
+
+        $this->assertSame(0, StageEvent::query()->where('deal_id', $deal->deal_id)->count());
+    }
+
+    public function test_ac184_invalid_terms_edits_are_rejected(): void
+    {
+        [$actor, $deal, $item] = $this->approvedDeal();
+        $po = $this->directPo($deal, $item, 'draft', 'AC184');
+        $before = DB::table('purchase_orders')->where('po_id', $po->po_id)->first();
+        $clientTerm = DB::table('payment_terms')->where('type', 'client')->value('id');
+
+        foreach ([['payment_term_id' => $clientTerm], [], ['po_number' => 'PO-CHANGED']] as $body) {
+            $this->actingAs($actor, 'sanctum')
+                ->patchJson("/api/v1/order-tracking/purchase-orders/{$po->po_id}", $body)
+                ->assertUnprocessable()
+                ->assertJsonStructure(['message', 'errors']);
+        }
+
+        $this->assertEquals($before, DB::table('purchase_orders')->where('po_id', $po->po_id)->first());
+    }
+
+    public function test_ac185_changing_supplier_defaults_does_not_change_existing_pos(): void
+    {
+        [$actor, $deal, $item] = $this->approvedDeal();
+        $supplier = $this->supplier('Changing Supplier', [
+            'default_payment_term_id' => $this->supplierTerm('COD'),
+        ]);
+        $payload = $this->validCreatePayload($deal, $item);
+        $payload['supplier_id'] = $supplier->supplier_id;
+        unset($payload['payment_term_id']);
+        $poId = $this->actingAs($actor, 'sanctum')
+            ->postJson($this->createUrl($deal), $payload)
+            ->assertCreated()
+            ->json('po_id');
+
+        $this->actingAs($actor, 'sanctum')
+            ->patchJson("/api/v1/order-tracking/suppliers/{$supplier->supplier_id}", [
+                'default_payment_term_id' => $this->supplierTerm('PREPAID'),
+                'default_ewt' => true,
+            ])
+            ->assertOk();
+
+        $this->actingAs($actor, 'sanctum')
+            ->getJson("/api/v1/order-tracking/purchase-orders/{$poId}/preview")
+            ->assertOk()
+            ->assertJsonPath('payment_term_id', $this->supplierTerm('COD'))
+            ->assertJsonPath('ewt', false);
+    }
+
+    public function test_ac186_a_manager_creates_a_restock_po_without_a_deal(): void
+    {
+        $actor = $this->actor('dept_head');
+
+        $response = $this->actingAs($actor, 'sanctum')
+            ->postJson(self::RESTOCK_URL, $this->validRestockPayload())
+            ->assertCreated()
+            ->assertJsonPath('source_type', 'restock')
+            ->assertJsonPath('status', 'draft')
+            ->assertJsonPath('deal_id', null)
+            ->assertJsonPath('deal_number', null)
+            ->assertJsonPath('salesperson_name', null)
+            ->assertJsonPath('deal_remark', null)
+            ->assertJsonPath('items.0.deal_item_id', null)
+            ->assertJsonPath('encoded_by', $actor->id);
+        $this->assertSame(self::PREVIEW_KEYS, array_keys($response->json()));
+
+        $url = "/api/v1/order-tracking/purchase-orders/{$response->json('po_id')}";
+        $this->actingAs($actor, 'sanctum')->getJson($url.'/preview')->assertOk();
+        $this->actingAs($actor, 'sanctum')->patchJson($url, ['ewt' => true])
+            ->assertOk()
+            ->assertJsonPath('ewt', true);
+        $this->assertDatabaseCount('stage_events', 0);
+
+        // No stage assignment: a Sales employee must not see supplier costs.
+        $this->actingAs($this->actor('employee'), 'sanctum')->getJson($url.'/preview')->assertForbidden();
+    }
+
+    public function test_ac187_restock_without_manager_approval_is_refused(): void
+    {
+        $this->postJson(self::RESTOCK_URL, $this->validRestockPayload())->assertUnauthorized();
+
+        $employee = $this->actor('employee');
+        StageAssignment::create(['user_id' => $employee->id, 'stage' => 'purchasing']);
+        $this->actingAs($employee, 'sanctum')
+            ->postJson(self::RESTOCK_URL, $this->validRestockPayload())
+            ->assertForbidden();
+
+        $this->assertDatabaseCount('purchase_orders', 0);
+    }
+
+    public function test_ac188_restock_required_fields(): void
+    {
+        $actor = $this->actor('super_admin');
+
+        foreach (['supplier_id', 'items', 'items.0.product_id', 'items.0.quantity_ordered', 'items.0.unit_cost'] as $field) {
+            $payload = $this->validRestockPayload();
+            Arr::forget($payload, $field);
+            $this->actingAs($actor, 'sanctum')
+                ->postJson(self::RESTOCK_URL, $payload)
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors($field);
+        }
+
+        $this->assertDatabaseCount('purchase_orders', 0);
+    }
+
+    public function test_ac189_item_totals_are_computed_by_the_server(): void
+    {
+        $payload = $this->validRestockPayload();
+        $payload['items'][0] = [
+            ...$payload['items'][0],
+            'quantity_ordered' => 3,
+            'unit_cost' => '1250.50',
+            'total' => '1.00',
+        ];
+
+        $this->actingAs($this->actor('super_admin'), 'sanctum')
+            ->postJson(self::RESTOCK_URL, $payload)
+            ->assertCreated()
+            ->assertJsonPath('items.0.total', '3751.50')
+            ->assertJsonPath('items.0.quantity_received', 0)
+            ->assertJsonPath('total', '3751.50');
+        $this->assertDatabaseHas('purchase_order_items', ['total' => '3751.50']);
+    }
+
+    public function test_ac189_an_item_total_too_large_to_store_is_rejected(): void
+    {
+        $payload = $this->validRestockPayload();
+        $payload['items'][0]['quantity_ordered'] = 4000000000;
+        $payload['items'][0]['unit_cost'] = '9999999999999.99';
+
+        $this->actingAs($this->actor('super_admin'), 'sanctum')
+            ->postJson(self::RESTOCK_URL, $payload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('items.0.unit_cost');
+
+        [$actor, $deal, $item] = $this->approvedDeal();
+        $payload = $this->validCreatePayload($deal, $item);
+        $payload['items'][0]['unit_cost'] = '1e300';
+        $this->actingAs($actor, 'sanctum')
+            ->postJson($this->createUrl($deal), $payload)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('items.0.unit_cost');
+
+        $this->assertDatabaseCount('purchase_orders', 0);
+    }
+
+    /**
+     * @return array{User, Deal, object}
+     */
+    private function approvedDeal(): array
+    {
+        $actor = $this->actor('super_admin');
+        $deal = $this->deal('in_progress');
+        $item = $this->item($deal);
+        $this->approvedReview($deal, $actor);
+
+        return [$actor, $deal, $item];
+    }
+
+    private function validRestockPayload(): array
+    {
+        return [
+            'po_number' => 'PO-RESTOCK',
+            'supplier_id' => $this->supplier()->supplier_id,
+            'items' => [[
+                'product_id' => $this->product()->product_id,
+                'quantity_ordered' => 5,
+                'unit_cost' => '10.00',
+            ]],
+        ];
+    }
+
     private function assertPurchasingSchemaExists(): void
     {
         $this->assertTrue(Schema::hasTable('purchase_orders'), 'The purchase_orders table must exist.');
@@ -675,7 +1015,7 @@ class PurchasingStageTest extends TestCase
         $po = $deal->purchaseOrders()->create([
             'po_number' => 'PO-'.$suffix.'-'.$deal->deal_id,
             'source_type' => 'customer_order',
-            'supplier_name' => 'Test Supplier',
+            'supplier_id' => $this->supplier()->supplier_id,
             'payment_term_id' => DB::table('payment_terms')
                 ->where('type', 'supplier')
                 ->where('is_active', true)
@@ -685,9 +1025,11 @@ class PurchasingStageTest extends TestCase
 
         $po->items()->create([
             'deal_item_id' => $item->deal_item_id,
-            'product_name' => $item->product_name,
-            'quantity' => $item->quantity,
+            'product_id' => $this->product()->product_id,
+            'description' => $item->product_name,
+            'quantity_ordered' => $item->quantity,
             'unit_cost' => $unitCost,
+            'total' => number_format($item->quantity * (float) $unitCost, 2, '.', ''),
         ]);
 
         return $po;
@@ -725,14 +1067,17 @@ class PurchasingStageTest extends TestCase
         return [
             'po_number' => 'PO-AC-'.$deal->deal_id,
             'source_type' => 'customer_order',
-            'supplier_name' => 'Test Supplier',
+            'supplier_id' => $this->supplier()->supplier_id,
+            'salesperson_name' => 'Sample Salesperson',
+            'deal_remark' => 'Synthetic remark',
             'payment_term_id' => DB::table('payment_terms')
                 ->where('type', 'supplier')
                 ->where('is_active', true)
                 ->value('id'),
             'items' => [[
                 'deal_item_id' => $item->deal_item_id,
-                'quantity' => $item->quantity,
+                'product_id' => $this->product()->product_id,
+                'quantity_ordered' => $item->quantity,
                 'unit_cost' => '12.50',
             ]],
         ];

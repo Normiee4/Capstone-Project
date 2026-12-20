@@ -8,7 +8,7 @@ class SourceType implements Handler
     {
         $sourceType = $payload['source_type'] ?? null;
 
-        if (!is_string($sourceType) || !in_array($sourceType, ['customer_order', 'reserved'], true)) {
+        if ($sourceType !== 'customer_order') {
             return new CheckFailure('SourceType', 'The purchase order source type is not supported.');
         }
 
