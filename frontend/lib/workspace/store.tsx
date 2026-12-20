@@ -4,7 +4,6 @@ import * as React from "react"
 import type {
   ActivityLogItem,
   AdapterType,
-  BackupConfig,
   ModuleRecord,
   MovementType,
   PipelineRun,
@@ -102,9 +101,6 @@ interface WorkspaceContextValue {
     message?: string
     movement?: StockMovement
   }
-  saveBackupConfig: (patch: Partial<BackupConfig>) => void
-  runBackupNow: () => void
-  restoreBackup: (backupId: string) => void
 }
 
 const WorkspaceContext = React.createContext<WorkspaceContextValue | null>(null)
@@ -863,77 +859,6 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [can, state.modules, role.person.name, pushToast]
   )
 
-  const saveBackupConfig = React.useCallback(
-    (patch: Partial<BackupConfig>) => {
-      setState((prev) => {
-        const nextConfig = { ...prev.backups.config, ...patch }
-        return {
-          ...prev,
-          backups: { ...prev.backups, config: nextConfig },
-          activity: prependActivity(prev.activity, {
-            at: new Date().toISOString(),
-            actor: role.person.name,
-            action: "Backup schedule updated",
-            detail: `${nextConfig.schedule} at ${nextConfig.time}, retention ${nextConfig.retentionDays}d`,
-            icon: "backup",
-          }),
-        }
-      })
-      pushToast({ tone: "ok", title: "Backup schedule saved" })
-    },
-    [role.person.name, pushToast]
-  )
-
-  const runBackupNow = React.useCallback(() => {
-    const now = new Date()
-    const id = `BKP-${now.toISOString().slice(0, 10).replace(/-/g, "")}-${now.toISOString().slice(11, 16).replace(":", "")}`
-    const snapshot = {
-      id,
-      createdAt: now.toISOString(),
-      trigger: "manual" as const,
-      sizeMb: 400 + Math.round(totalRecordCount / 12),
-      durationSec: 85 + Math.round(totalRecordCount / 90),
-      records: totalRecordCount,
-      status: "verified" as const,
-    }
-    setState((prev) => ({
-      ...prev,
-      backups: {
-        ...prev.backups,
-        items: [snapshot, ...prev.backups.items],
-      },
-      activity: prependActivity(prev.activity, {
-        at: now.toISOString(),
-        actor: role.person.name,
-        action: "Manual backup completed",
-        detail: `${snapshot.id} — ${snapshot.records} records captured`,
-        icon: "backup",
-      }),
-    }))
-    pushToast({ tone: "ok", title: `Snapshot ${id} verified` })
-  }, [totalRecordCount, role.person.name, pushToast])
-
-  const restoreBackup = React.useCallback(
-    (backupId: string) => {
-      setState((prev) => ({
-        ...prev,
-        activity: prependActivity(prev.activity, {
-          at: new Date().toISOString(),
-          actor: role.person.name,
-          action: "Database restored",
-          detail: `${backupId} — central database rolled back to this snapshot`,
-          icon: "backup",
-        }),
-      }))
-      pushToast({
-        tone: "ok",
-        title: `Restored to ${backupId}`,
-        detail: "Snapshot rollback logged in workspace activity",
-      })
-    },
-    [role.person.name, pushToast]
-  )
-
   const value: WorkspaceContextValue = {
     state,
     hydrated,
@@ -958,9 +883,6 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setSourceState,
     addRecord,
     stockMovement,
-    saveBackupConfig,
-    runBackupNow,
-    restoreBackup,
   }
 
   return (

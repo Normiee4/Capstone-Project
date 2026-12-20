@@ -12,6 +12,7 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class ModulePipelineAndRecordsTest extends TestCase
@@ -120,6 +121,7 @@ class ModulePipelineAndRecordsTest extends TestCase
 
     public function test_super_admin_can_import_csv_file_into_module_records(): void
     {
+        Storage::fake();
         $admin = $this->actor('super_admin');
         $module = $this->createPurchasingModule();
 
@@ -139,6 +141,11 @@ class ModulePipelineAndRecordsTest extends TestCase
             'aggregate_key' => 'PO-101',
             'source' => 'import',
         ]);
+
+        $files = Storage::files("imports/{$module->module_id}");
+        $this->assertCount(1, $files);
+        $this->assertStringEndsWith('_po-import.csv', $files[0]);
+        $this->assertSame($csvContent, Storage::get($files[0]));
     }
 
     public function test_import_rejects_invalid_rows_with_structured_errors(): void

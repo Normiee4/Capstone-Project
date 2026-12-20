@@ -53,6 +53,10 @@ class ModuleRegistryService
             $this->recordService->import($module, $rows, 'import');
         }
 
+        if ($importFile !== null) {
+            $this->recordService->keepUpload($module, $importFile);
+        }
+
         $this->audit->log('module.created', $module);
 
         return $module->load(['department', 'fields', 'pipelineRules']);

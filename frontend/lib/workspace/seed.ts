@@ -269,15 +269,6 @@ export function createInitialState(): WorkspaceState {
     runs: [],
     rejected: [],
     movements: [],
-    backups: {
-      config: {
-        schedule: "daily",
-        time: "02:00",
-        retentionDays: 30,
-        destination: "Not configured",
-      },
-      items: [],
-    },
     activity: [],
     runSeq: 0,
   }
