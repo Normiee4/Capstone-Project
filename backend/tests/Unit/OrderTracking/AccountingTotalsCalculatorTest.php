@@ -92,19 +92,50 @@ class AccountingTotalsCalculatorTest extends TestCase
         $this->assertTrue($result['government_combination_supported']);
     }
 
-    public function test_calculate_marks_unsupported_government_services_combination(): void
+    public function test_government_sales_withhold_a_flat_six_percent(): void
     {
-        $result = AccountingTotalsCalculator::calculate([
-            'sale_category' => 'services',
-            'is_government' => true,
-            'items' => [['product_name' => 'Consulting', 'quantity' => 1, 'unit_price' => '112.00']],
-        ], 'inclusive');
+        foreach (['products', 'services'] as $category) {
+            $result = $this->calculate('112.00', 'inclusive', $category, true);
 
-        $this->assertNotNull($result);
+            $this->assertTrue($result['government_combination_supported']);
+            $this->assertSame(600, $result['withholding_cents']);
+            $this->assertSame(10600, $result['amount_due_cents']);
+        }
+    }
+
+    public function test_zero_rated_government_is_still_unsupported(): void
+    {
+        $result = $this->calculate('112.00', 'zero-rated', 'products', true);
+
         $this->assertFalse($result['government_combination_supported']);
         $this->assertNull($result['withholding_cents']);
         $this->assertNull($result['amount_due_cents']);
-        $this->assertSame(200, $result['withholding_2307_cents']);
+    }
+
+    public function test_ac207_matches_the_ifixz_sample_invoices(): void
+    {
+        foreach ([
+            // gross, VAT type, government, VAT, withholding, due
+            ['236960.00', 'inclusive', false, 2538857, 211571, 23484429],
+            ['279600.00', 'inclusive', false, 2995714, 249643, 27710357],
+            ['399722.00', 'zero-rated', false, 0, 399722, 39572478],
+            ['488970.00', 'inclusive', true, 5238964, 2619482, 46277518],
+        ] as [$gross, $vatType, $government, $vat, $withholding, $due]) {
+            $result = $this->calculate($gross, $vatType, 'products', $government);
+
+            $this->assertSame($vat, $result['vat_cents'], $gross);
+            $this->assertSame($withholding, $result['withholding_cents'], $gross);
+            $this->assertSame($due, $result['amount_due_cents'], $gross);
+        }
+    }
+
+    private function calculate(string $gross, string $vatType, string $category, bool $government): array
+    {
+        return AccountingTotalsCalculator::calculate([
+            'sale_category' => $category,
+            'is_government' => $government,
+            'items' => [['product_name' => 'Item', 'quantity' => 1, 'unit_price' => $gross]],
+        ], $vatType);
     }
 
     public function test_calculate_zero_rated_uses_gross_for_withholding(): void

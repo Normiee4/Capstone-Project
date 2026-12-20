@@ -973,16 +973,6 @@ class InventoryStageTest extends TestCase
         $now = now();
         DB::table('deal_reviews')->insert([
             'deal_id' => $deal->deal_id,
-            'payment_mode_id' => DB::table('payment_modes')->where('name', 'cash')->value('id'),
-            'payment_term_id' => null,
-            'vat_type_id' => DB::table('vat_types')->where('name', 'inclusive')->value('id'),
-            'sale_category' => 'products',
-            'is_government' => false,
-            'withholding_2307_rate_id' => null,
-            'subtotal' => '200.00',
-            'vat_amount' => '21.43',
-            'withholding_amount' => '1.79',
-            'total' => '198.21',
             'validated_by' => $actor->id,
             'validated_at' => $now,
             'approved_by' => $actor->id,

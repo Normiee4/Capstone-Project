@@ -47,11 +47,11 @@ class InvoiceStageTest extends TestCase
         Event::fake([TrackingActionCompleted::class, DealStageCompleted::class]);
 
         $response = $this->actingAs($actor, 'sanctum')
-            ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/preview")
+            ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/preview", $this->selections())
             ->assertOk();
 
         $this->assertSame(
-            ['deal_id', 'deal_number', 'vat_type_id', 'withholding_2307_rate_id', 'gross', 'vat_amount', 'net', 'withholding_amount', 'total', 'gross_profit', 'items'],
+            ['deal_id', 'deal_number', 'payment_mode_id', 'payment_term_id', 'vat_type_id', 'sale_category', 'is_government', 'withholding_2307_rate_id', 'gross', 'vat_amount', 'net', 'withholding_amount', 'total', 'gross_profit', 'items'],
             array_keys($response->json()),
         );
         $this->assertSame($deal->deal_id, $response->json('deal_id'));
@@ -78,7 +78,7 @@ class InvoiceStageTest extends TestCase
         Event::assertNotDispatched(DealStageCompleted::class);
     }
 
-    public function test_ac152_preview_uses_review_amounts_and_received_po_cost_only(): void
+    public function test_ac152_preview_computes_amounts_and_counts_received_po_cost_only(): void
     {
         $this->assertSalesInvoiceSchemaExists();
         $actor = $this->invoiceActor();
@@ -92,7 +92,7 @@ class InvoiceStageTest extends TestCase
         $this->directPo($deal, $item, 'cancelled', 'AC152-CANCELLED', '40.00');
 
         $response = $this->actingAs($actor, 'sanctum')
-            ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/preview")
+            ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/preview", $this->selections())
             ->assertOk();
 
         $this->assertSame('200.00', $response->json('gross'));
@@ -117,13 +117,14 @@ class InvoiceStageTest extends TestCase
 
         $response = $this->actingAs($actor, 'sanctum')
             ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/issue", [
+                ...$this->selections(),
                 'invoice_number' => 'SI-AC153-'.$deal->deal_id,
                 'si_date' => '2026-12-14',
             ])
             ->assertCreated();
 
         $this->assertSame(
-            ['deal_id', 'deal_number', 'vat_type_id', 'withholding_2307_rate_id', 'gross', 'vat_amount', 'net', 'withholding_amount', 'total', 'gross_profit', 'items', 'invoice_id', 'invoice_number', 'si_date', 'status', 'stages'],
+            ['deal_id', 'deal_number', 'payment_mode_id', 'payment_term_id', 'vat_type_id', 'sale_category', 'is_government', 'withholding_2307_rate_id', 'gross', 'vat_amount', 'net', 'withholding_amount', 'total', 'gross_profit', 'items', 'invoice_id', 'invoice_number', 'si_date', 'status', 'stages'],
             array_keys($response->json()),
         );
         $this->assertSame($deal->deal_id, $response->json('deal_id'));
@@ -201,6 +202,7 @@ class InvoiceStageTest extends TestCase
 
             $response = $this->actingAs($actor, 'sanctum')
                 ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/issue", [
+                    ...$this->selections(),
                     'invoice_number' => 'SI-AC154-'.$deal->deal_id,
                     'si_date' => '2026-12-14',
                 ])
@@ -226,6 +228,7 @@ class InvoiceStageTest extends TestCase
 
         $response = $this->actingAs($actor, 'sanctum')
             ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/issue", [
+                ...$this->selections(),
                 'invoice_number' => 'SI-AC155-'.$deal->deal_id,
                 'si_date' => '2026-12-14',
             ])
@@ -250,6 +253,7 @@ class InvoiceStageTest extends TestCase
 
         $this->actingAs($actor, 'sanctum')
             ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/issue", [
+                ...$this->selections(),
                 'invoice_number' => 'SI-AC156-FIRST-'.$deal->deal_id,
                 'si_date' => '2026-12-14',
             ])
@@ -260,6 +264,7 @@ class InvoiceStageTest extends TestCase
 
         $response = $this->actingAs($actor, 'sanctum')
             ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/issue", [
+                ...$this->selections(),
                 'invoice_number' => 'SI-AC156-SECOND-'.$deal->deal_id,
                 'si_date' => '2026-12-15',
             ])
@@ -273,29 +278,175 @@ class InvoiceStageTest extends TestCase
         $this->assertSame(1, $this->failedCheckCount($deal, 'NotInvoiced'));
     }
 
-    public function test_ac157_item_change_after_approval_rejects_issue(): void
+    public function test_ac157_amounts_follow_the_current_items(): void
     {
-        $this->assertSalesInvoiceSchemaExists();
         $actor = $this->invoiceActor();
         $deal = $this->deal('done', 'in_progress');
         $item = $this->dealItem($deal);
         $this->approvedReview($deal, $actor);
-        $item->update(['unit_price' => '110.00']);
-        $before = $this->invoiceSnapshot($deal);
+        $item->update(['unit_price' => '56.00']);
 
-        $response = $this->actingAs($actor, 'sanctum')
-            ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/issue", [
-                'invoice_number' => 'SI-AC157-'.$deal->deal_id,
-                'si_date' => '2026-12-14',
+        $this->actingAs($actor, 'sanctum')
+            ->postJson($this->url($deal, 'preview'), $this->selections())
+            ->assertOk()
+            ->assertJsonPath('gross', '112.00')
+            ->assertJsonPath('total', '111.00');
+    }
+
+    public function test_ac06_preview_computes_amounts_from_the_selections(): void
+    {
+        $actor = $this->invoiceActor();
+
+        foreach ([
+            // unit price, VAT type, category, government, VAT, net, withholding, due
+            ['56.00', 'inclusive', 'products', false, '12.00', '100.00', '1.00', '111.00'],
+            ['56.00', 'inclusive', 'services', false, '12.00', '100.00', '2.00', '110.00'],
+            ['500.00', 'zero-rated', 'products', false, '0.00', '1000.00', '10.00', '990.00'],
+            ['56.00', 'inclusive', 'products', true, '12.00', '100.00', '6.00', '106.00'],
+            ['56.00', 'inclusive', 'services', true, '12.00', '100.00', '6.00', '106.00'],
+        ] as [$price, $vatType, $category, $government, $vat, $net, $withholding, $due]) {
+            $deal = $this->deal('done', 'in_progress');
+            $this->dealItem($deal)->update(['unit_price' => $price]);
+            $this->approvedReview($deal, $actor);
+
+            $this->actingAs($actor, 'sanctum')
+                ->postJson($this->url($deal, 'preview'), [
+                    ...$this->selections($vatType, $category, $government),
+                    'total' => '1.00',
+                ])
+                ->assertOk()
+                ->assertJsonPath('vat_amount', $vat)
+                ->assertJsonPath('net', $net)
+                ->assertJsonPath('withholding_amount', $withholding)
+                ->assertJsonPath('total', $due)
+                ->assertJsonPath('sale_category', $category)
+                ->assertJsonPath('is_government', $government);
+        }
+    }
+
+    public function test_ac204_a_missing_or_wrong_selection_stops_the_issue(): void
+    {
+        $actor = $this->invoiceActor();
+        $supplierTerm = DB::table('payment_terms')->where('type', 'supplier')->value('id');
+        $inactiveTerm = DB::table('payment_terms')->where('name', '60 DAYS TERMS')->value('id');
+        DB::table('payment_terms')->where('id', $inactiveTerm)->update(['is_active' => false]);
+
+        foreach ([
+            ['payment_mode_id', null, 'PaymentMode'],
+            ['payment_mode_id', 999999, 'PaymentMode'],
+            ['payment_term_id', 999999, 'PaymentTerms'],
+            ['payment_term_id', $supplierTerm, 'PaymentTerms'],
+            ['payment_term_id', $inactiveTerm, 'PaymentTerms'],
+            ['payment_term_id', 'soon', 'PaymentTerms'],
+            ['vat_type_id', null, 'VatType'],
+            ['vat_type_id', 999999, 'VatType'],
+            ['sale_category', 'both', 'Withholding2307'],
+            ['is_government', null, 'Withholding2307'],
+        ] as [$key, $value, $check]) {
+            $deal = $this->deal('done', 'in_progress');
+            $this->dealItem($deal);
+            $this->approvedReview($deal, $actor);
+            $before = $this->invoiceSnapshot($deal);
+
+            $this->actingAs($actor, 'sanctum')
+                ->postJson($this->url($deal, 'issue'), [
+                    ...$this->selections(),
+                    $key => $value,
+                    'invoice_number' => 'SI-AC204-'.$deal->deal_id,
+                    'si_date' => '2026-12-20',
+                ])
+                ->assertUnprocessable()
+                ->assertJsonPath('check_name', $check);
+
+            $this->assertOnlyCheckFailedAdded($before, $deal);
+            $this->assertSame(1, $this->failedCheckCount($deal, $check));
+        }
+    }
+
+    public function test_ac43_a_client_term_is_optional(): void
+    {
+        $actor = $this->invoiceActor();
+        $deal = $this->deal('done', 'in_progress');
+        $this->dealItem($deal);
+        $this->approvedReview($deal, $actor);
+
+        $this->actingAs($actor, 'sanctum')
+            ->postJson($this->url($deal, 'preview'), [...$this->selections(), 'payment_term_id' => null])
+            ->assertOk()
+            ->assertJsonPath('payment_term_id', null);
+    }
+
+    public function test_ac205_combinations_without_a_known_rule_are_refused(): void
+    {
+        $actor = $this->invoiceActor();
+
+        foreach ([
+            ['exempt', false, 'Withholding2307'],
+            ['zero-rated', true, 'Government'],
+        ] as [$vatType, $government, $check]) {
+            $deal = $this->deal('done', 'in_progress');
+            $this->dealItem($deal);
+            $this->approvedReview($deal, $actor);
+
+            $this->actingAs($actor, 'sanctum')
+                ->postJson($this->url($deal, 'preview'), $this->selections($vatType, 'products', $government))
+                ->assertUnprocessable()
+                ->assertJsonPath('check_name', $check);
+        }
+    }
+
+    public function test_ac201_service_only_deal_can_be_invoiced_without_receiving(): void
+    {
+        $actor = $this->invoiceActor();
+        $deal = $this->deal('not_required', 'in_progress');
+        $this->dealItem($deal);
+        $this->approvedReview($deal, $actor);
+
+        $this->actingAs($actor, 'sanctum')
+            ->postJson($this->url($deal, 'preview'), $this->selections('inclusive', 'services'))
+            ->assertOk()
+            ->assertJsonPath('gross_profit', '200.00');
+        $this->actingAs($actor, 'sanctum')
+            ->postJson($this->url($deal, 'issue'), [
+                ...$this->selections('inclusive', 'services'),
+                'invoice_number' => 'SI-AC201',
+                'si_date' => '2026-12-20',
             ])
-            ->assertUnprocessable();
+            ->assertCreated()
+            ->assertJsonPath('stages.delivery', 'in_progress');
+    }
 
-        $this->assertSame('TotalComputation', $response->json('check_name'));
-        $this->assertNotEmpty($response->json('reason'));
-        $this->assertSame(['check_name', 'reason'], array_keys($response->json()));
-        $this->assertOnlyCheckFailedAdded($before, $deal);
-        $this->assertSame(0, DB::table('sales_invoices')->where('deal_id', $deal->deal_id)->count());
-        $this->assertSame(1, $this->failedCheckCount($deal, 'TotalComputation'));
+    public function test_ac206_the_invoice_keeps_its_selections_and_the_deal_shows_it(): void
+    {
+        $actor = $this->invoiceActor();
+        $deal = $this->deal('done', 'in_progress');
+        $this->dealItem($deal);
+        $this->approvedReview($deal, $actor);
+        $selections = $this->selections('inclusive', 'services', true);
+
+        $this->actingAs($actor, 'sanctum')
+            ->postJson($this->url($deal, 'issue'), [
+                ...$selections,
+                'invoice_number' => 'SI-AC206',
+                'si_date' => '2026-12-20',
+            ])
+            ->assertCreated();
+
+        $this->assertDatabaseHas('sales_invoices', ['deal_id' => $deal->deal_id, ...$selections]);
+        $shown = $this->actingAs($actor, 'sanctum')
+            ->getJson("/api/v1/order-tracking/deals/{$deal->deal_id}")
+            ->assertOk()
+            ->json('data.sales_invoice');
+        $this->assertSame([
+            'invoice_id', 'invoice_number', 'si_date', 'status',
+            'payment_mode_id', 'payment_term_id', 'vat_type_id', 'sale_category', 'is_government',
+            'gross', 'vat_amount', 'net', 'withholding_amount', 'total',
+        ], array_keys($shown));
+        $this->assertSame('SI-AC206', $shown['invoice_number']);
+        $this->assertSame('2026-12-20', $shown['si_date']);
+        $this->assertSame($selections['payment_mode_id'], $shown['payment_mode_id']);
+        $this->assertTrue($shown['is_government']);
+        $this->assertSame('200.00', $shown['gross']);
     }
 
     public function test_ac158_invalid_invoice_number_or_date_or_duplicate_number_writes_nothing(): void
@@ -310,6 +461,7 @@ class InvoiceStageTest extends TestCase
 
         $this->actingAs($actor, 'sanctum')
             ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/issue", [
+                ...$this->selections(),
                 'si_date' => '2026-12-14',
             ])
             ->assertUnprocessable();
@@ -318,6 +470,7 @@ class InvoiceStageTest extends TestCase
 
         $this->actingAs($actor, 'sanctum')
             ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/issue", [
+                ...$this->selections(),
                 'invoice_number' => 'SI-AC158-BAD-DATE-'.$deal->deal_id,
                 'si_date' => '14-12-2026',
             ])
@@ -331,6 +484,7 @@ class InvoiceStageTest extends TestCase
 
         $this->actingAs($actor, 'sanctum')
             ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/issue", [
+                ...$this->selections(),
                 'invoice_number' => $duplicateNumber,
                 'si_date' => '2026-12-14',
             ])
@@ -348,13 +502,14 @@ class InvoiceStageTest extends TestCase
         $this->dealItem($deal);
         $before = $this->invoiceSnapshot($deal);
 
-        $this->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/preview")
+        $this->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/preview", $this->selections())
             ->assertUnauthorized();
         $this->assertEquals($before, $this->invoiceSnapshot($deal));
 
         $unassigned = $this->actor('employee');
         $this->actingAs($unassigned, 'sanctum')
             ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/issue", [
+                ...$this->selections(),
                 'invoice_number' => 'SI-AC159-'.$deal->deal_id,
                 'si_date' => '2026-12-14',
             ])
@@ -369,11 +524,12 @@ class InvoiceStageTest extends TestCase
         ]);
         $doneBefore = $this->invoiceSnapshot($deal);
         $this->actingAs($actor, 'sanctum')
-            ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/preview")
+            ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/preview", $this->selections())
             ->assertForbidden();
         $this->assertEquals($doneBefore, $this->invoiceSnapshot($deal));
         $this->actingAs($actor, 'sanctum')
             ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/issue", [
+                ...$this->selections(),
                 'invoice_number' => 'SI-AC159-DONE-'.$deal->deal_id,
                 'si_date' => '2026-12-14',
             ])
@@ -391,7 +547,7 @@ class InvoiceStageTest extends TestCase
         $this->dealItem($missingDeal);
         $before = $this->invoiceSnapshot($missingDeal);
         $this->actingAs($missingActor, 'sanctum')
-            ->postJson("/api/v1/order-tracking/deals/{$missingDeal->deal_id}/invoice/preview")
+            ->postJson("/api/v1/order-tracking/deals/{$missingDeal->deal_id}/invoice/preview", $this->selections())
             ->assertUnprocessable()
             ->assertJsonPath('check_name', 'DealApproved');
         $this->assertEquals($before, $this->invoiceSnapshot($missingDeal));
@@ -403,7 +559,7 @@ class InvoiceStageTest extends TestCase
         $this->approvedReview($inventoryDeal, $inventoryActor);
         $before = $this->invoiceSnapshot($inventoryDeal);
         $this->actingAs($inventoryActor, 'sanctum')
-            ->postJson("/api/v1/order-tracking/deals/{$inventoryDeal->deal_id}/invoice/preview")
+            ->postJson("/api/v1/order-tracking/deals/{$inventoryDeal->deal_id}/invoice/preview", $this->selections())
             ->assertUnprocessable()
             ->assertJsonPath('check_name', 'ItemsReceived');
         $this->assertEquals($before, $this->invoiceSnapshot($inventoryDeal));
@@ -416,24 +572,33 @@ class InvoiceStageTest extends TestCase
         $this->insertInvoice($invoiceDeal, 'SI-AC160-'.$invoiceDeal->deal_id);
         $before = $this->invoiceSnapshot($invoiceDeal);
         $this->actingAs($invoiceActor, 'sanctum')
-            ->postJson("/api/v1/order-tracking/deals/{$invoiceDeal->deal_id}/invoice/preview")
+            ->postJson("/api/v1/order-tracking/deals/{$invoiceDeal->deal_id}/invoice/preview", $this->selections())
             ->assertUnprocessable()
             ->assertJsonPath('check_name', 'NotInvoiced');
         $this->assertEquals($before, $this->invoiceSnapshot($invoiceDeal));
         $this->assertSame(1, DB::table('sales_invoices')->where('deal_id', $invoiceDeal->deal_id)->count());
+    }
 
-        $totalActor = $this->invoiceActor();
-        $totalDeal = $this->deal('done', 'in_progress');
-        $item = $this->dealItem($totalDeal);
-        $this->approvedReview($totalDeal, $totalActor);
-        $item->update(['quantity' => 3]);
-        $before = $this->invoiceSnapshot($totalDeal);
-        $this->actingAs($totalActor, 'sanctum')
-            ->postJson("/api/v1/order-tracking/deals/{$totalDeal->deal_id}/invoice/preview")
-            ->assertUnprocessable()
-            ->assertJsonPath('check_name', 'TotalComputation');
-        $this->assertEquals($before, $this->invoiceSnapshot($totalDeal));
-        $this->assertSame(0, DB::table('sales_invoices')->where('deal_id', $totalDeal->deal_id)->count());
+    private function url(Deal $deal, string $action): string
+    {
+        return "/api/v1/order-tracking/deals/{$deal->deal_id}/invoice/{$action}";
+    }
+
+    private function selections(
+        string $vatType = 'inclusive',
+        string $saleCategory = 'products',
+        bool $isGovernment = false,
+    ): array {
+        return [
+            'payment_mode_id' => (int) DB::table('payment_modes')->where('name', 'cash')->value('id'),
+            'payment_term_id' => (int) DB::table('payment_terms')
+                ->where('name', '30 DAYS TERMS')
+                ->where('type', 'client')
+                ->value('id'),
+            'vat_type_id' => (int) DB::table('vat_types')->where('name', $vatType)->value('id'),
+            'sale_category' => $saleCategory,
+            'is_government' => $isGovernment,
+        ];
     }
 
     private function assertSalesInvoiceSchemaExists(): void
@@ -493,16 +658,6 @@ class InvoiceStageTest extends TestCase
         $now = now();
         $reviewId = DB::table('deal_reviews')->insertGetId([
             'deal_id' => $deal->deal_id,
-            'payment_mode_id' => DB::table('payment_modes')->where('name', 'cash')->value('id'),
-            'payment_term_id' => null,
-            'vat_type_id' => DB::table('vat_types')->where('name', 'inclusive')->value('id'),
-            'sale_category' => 'products',
-            'is_government' => false,
-            'withholding_2307_rate_id' => null,
-            'subtotal' => '200.00',
-            'vat_amount' => '21.43',
-            'withholding_amount' => '1.79',
-            'total' => '198.21',
             'validated_by' => $actor->id,
             'validated_at' => $now,
             'approved_by' => $approved ? $actor->id : null,
@@ -548,15 +703,12 @@ class InvoiceStageTest extends TestCase
     private function insertInvoice(Deal $deal, string $invoiceNumber): int
     {
         $now = now();
-        $review = DB::table('deal_reviews')->where('deal_id', $deal->deal_id)->first();
 
         return DB::table('sales_invoices')->insertGetId([
             'invoice_number' => $invoiceNumber,
             'deal_id' => $deal->deal_id,
             'si_date' => '2026-12-14',
-            'vat_type_id' => $review?->vat_type_id
-                ?? DB::table('vat_types')->where('name', 'inclusive')->value('id'),
-            'withholding_2307_rate_id' => $review?->withholding_2307_rate_id,
+            'vat_type_id' => DB::table('vat_types')->where('name', 'inclusive')->value('id'),
             'gross' => '200.00',
             'vat_amount' => '21.43',
             'net' => '178.57',
