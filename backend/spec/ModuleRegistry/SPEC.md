@@ -135,6 +135,18 @@ The Laravel importer cleans values by field type before validating. A value it c
 - **Duplicates:** rows identical after cleaning are removed within one file. Existing records are not compared, so importing a file twice saves it twice.
 - Registering a module with data is stricter: one bad row stops its import.
 
+#### Automatic sync
+`modules:sync --due` runs every minute and syncs each `active`, `connected`, `external` module on its `connection_config.sync_interval` (`15m`, `1h`; anything unreadable means 15 minutes). `php artisan modules:sync` syncs all of them at once.
+
+- Only modules whose `endpoint` starts with `BITRIX24_WEBHOOK_URL` are synced. Their deals come from Order Tracking's Bitrix24 poll, so `BITRIX24_IMPORT_FROM` applies.
+- Only fields defined on the module are filled, matched by name:
+  - From Order Tracking: `id`, `title`, `price` (sum of the item lines), `quantity`, `items`.
+  - Client: `client_name`, `client_contact`, `client_phone`, `client_email`, `client_address`.
+  - `sales_agent`: the deal's responsible person. The webhook needs the `user_brief` permission; without it this field is left unchanged and a warning is logged.
+  - Any other deal field by its Bitrix24 label, such as `supplier_name`, `supplier_po_number` or `payment_terms`. Files, users and links to other CRM records are not copied.
+- Each deal is added once, with `source = 'api'` and the deal number as `aggregate_key`. Later syncs update the fields above from Bitrix24, so manual edits to them are replaced. Workflow status, other fields, archived records and imported records are not changed.
+- The scheduler must be running: `php artisan schedule:work` locally, or a cron entry for `schedule:run` on a server.
+
 ### Module Records Management
 | Method | Endpoint | Authorization | Purpose |
 | --- | --- | --- | --- |
