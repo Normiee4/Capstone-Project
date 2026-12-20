@@ -178,6 +178,8 @@ class DealController extends Controller
                 'review.validated',
                 'review.approved',
                 'review.returned',
+                'review.held',
+                'review.released',
                 'po.drafted',
                 'po.terms_updated',
                 'po.generated',
@@ -195,7 +197,7 @@ class DealController extends Controller
                     'occurred_at' => $event->created_at?->toISOString(),
                 ];
 
-                if ($event->event_type === 'review.returned') {
+                if (in_array($event->event_type, ['review.returned', 'review.held'], true)) {
                     $timelineEvent['reason'] = $event->payload['reason'] ?? null;
                     $timelineEvent['deal_review_id'] = $event->payload['deal_review_id'] ?? null;
                 }
@@ -211,7 +213,7 @@ class DealController extends Controller
                 'deal_id' => $deal->deal_id,
                 'timeline' => $events,
                 'stages' => $this->stageDetail($deal),
-                'accounting_review' => $this->accountingReviewSummary($deal),
+                'accounting_review' => $deal->review?->summary(),
             ],
         ]);
     }
@@ -239,7 +241,7 @@ class DealController extends Controller
 
     private function detailResponse(Deal $deal): array
     {
-        $deal->loadMissing(['items', 'stages', 'review']);
+        $deal->loadMissing(['items', 'stages', 'review', 'salesInvoice']);
 
         return [
             'id' => $deal->deal_id,
@@ -259,7 +261,8 @@ class DealController extends Controller
                 'unit_price' => (string) $item->unit_price,
             ])->values()->all(),
             'stages' => $this->stageDetail($deal),
-            'accounting_review' => $this->accountingReviewSummary($deal),
+            'accounting_review' => $deal->review?->summary(),
+            'sales_invoice' => $this->salesInvoiceSummary($deal),
         ];
     }
 
@@ -293,30 +296,29 @@ class DealController extends Controller
             ->all();
     }
 
-    private function accountingReviewSummary(Deal $deal): ?array
+    private function salesInvoiceSummary(Deal $deal): ?array
     {
-        $review = $deal->review;
-        if ($review === null) {
+        $invoice = $deal->salesInvoice;
+        if ($invoice === null) {
             return null;
         }
 
+        // Gross profit is left out: Sales employees can open their own deals.
         return [
-            'deal_review_id' => $review->deal_review_id,
-            'deal_id' => $review->deal_id,
-            'payment_mode_id' => $review->payment_mode_id,
-            'payment_term_id' => $review->payment_term_id,
-            'vat_type_id' => $review->vat_type_id,
-            'sale_category' => $review->sale_category,
-            'is_government' => $review->is_government,
-            'withholding_2307_rate_id' => $review->withholding_2307_rate_id,
-            'subtotal' => (string) $review->subtotal,
-            'vat_amount' => (string) $review->vat_amount,
-            'withholding_amount' => (string) $review->withholding_amount,
-            'total' => (string) $review->total,
-            'validated_by' => $review->validated_by,
-            'approved_by' => $review->approved_by,
-            'validated_at' => $review->validated_at?->toISOString(),
-            'approved_at' => $review->approved_at?->toISOString(),
+            'invoice_id' => $invoice->invoice_id,
+            'invoice_number' => $invoice->invoice_number,
+            'si_date' => $invoice->si_date->format('Y-m-d'),
+            'status' => $invoice->status,
+            'payment_mode_id' => $invoice->payment_mode_id,
+            'payment_term_id' => $invoice->payment_term_id,
+            'vat_type_id' => $invoice->vat_type_id,
+            'sale_category' => $invoice->sale_category,
+            'is_government' => $invoice->is_government,
+            'gross' => (string) $invoice->gross,
+            'vat_amount' => (string) $invoice->vat_amount,
+            'net' => (string) $invoice->net,
+            'withholding_amount' => (string) $invoice->withholding_amount,
+            'total' => (string) $invoice->total,
         ];
     }
 }

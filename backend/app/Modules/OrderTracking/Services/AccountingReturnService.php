@@ -35,7 +35,7 @@ class AccountingReturnService
                 ->firstOrFail();
 
             if ($accountingStage->status === 'returned'
-                || ($review !== null && ($review->approved_at !== null || $review->approved_by !== null))) {
+                || ($review !== null && ($review->approved_at !== null || $review->approved_by !== null || $review->held_at !== null))) {
                 abort(409);
             }
 
@@ -67,7 +67,7 @@ class AccountingReturnService
                 'payload' => $eventPayload,
             ]);
 
-            DB::afterCommit(function () use ($deal, $accountingStage, $actor, $eventPayload): void {
+            DB::afterCommit(function () use ($deal, $actor, $eventPayload): void {
                 event(new TrackingActionCompleted(
                     $deal,
                     'accounting',

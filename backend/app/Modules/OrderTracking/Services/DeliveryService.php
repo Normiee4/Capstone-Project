@@ -5,7 +5,6 @@ namespace App\Modules\OrderTracking\Services;
 use App\Events\DealStageCompleted;
 use App\Events\TrackingActionCompleted;
 use App\Models\OrderTracking\Deal;
-use App\Models\OrderTracking\DealReview;
 use App\Models\OrderTracking\Delivery;
 use App\Models\OrderTracking\SalesInvoice;
 use App\Models\OrderTracking\StageEvent;
@@ -35,7 +34,7 @@ class DeliveryService
                 ->exists();
 
             $failure = (new ChainRunner([
-                new NotScheduled(),
+                new NotScheduled,
             ]))->run([
                 'has_delivery' => $hasDelivery,
             ]);
@@ -75,7 +74,7 @@ class DeliveryService
                 'payload' => $eventPayload,
             ]);
 
-            DB::afterCommit(function () use ($deal, $deliveryStage, $actor, $eventPayload): void {
+            DB::afterCommit(function () use ($deal, $actor, $eventPayload): void {
                 event(new TrackingActionCompleted(
                     $deal,
                     'delivery',
@@ -123,16 +122,16 @@ class DeliveryService
                 abort(403);
             }
 
-            $review = DealReview::query()
+            $paymentMode = SalesInvoice::query()
                 ->where('deal_id', $deal->deal_id)
                 ->lockForUpdate()
-                ->first();
-            $paymentMode = $review?->paymentMode()->first();
+                ->first()
+                ?->paymentMode;
             $isCod = $paymentMode !== null
                 && strcasecmp(trim((string) $paymentMode->name), 'COD') === 0;
 
             $failure = (new ChainRunner([
-                new CodAmount(),
+                new CodAmount,
             ]))->run([
                 'is_cod' => $isCod,
                 'cod_collected_amount' => $data['cod_collected_amount'] ?? null,

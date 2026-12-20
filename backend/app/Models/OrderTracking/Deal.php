@@ -4,19 +4,21 @@ namespace App\Models\OrderTracking;
 
 use App\Models\User;
 use App\Support\ScopeResolvable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
-use Illuminate\Database\Eloquent\Builder;
 
 class Deal extends Model implements ScopeResolvable
 {
     use HasFactory;
 
     protected $primaryKey = 'deal_id';
+
     protected $keyType = 'int';
+
     public $incrementing = true;
 
     protected $fillable = [
@@ -60,6 +62,11 @@ class Deal extends Model implements ScopeResolvable
     public function review(): HasOne
     {
         return $this->hasOne(DealReview::class, 'deal_id', 'deal_id');
+    }
+
+    public function salesInvoice(): HasOne
+    {
+        return $this->hasOne(SalesInvoice::class, 'deal_id', 'deal_id');
     }
 
     public function purchaseOrders(): HasMany

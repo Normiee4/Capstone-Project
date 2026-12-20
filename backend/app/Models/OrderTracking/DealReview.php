@@ -9,26 +9,23 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class DealReview extends Model
 {
     protected $primaryKey = 'deal_review_id';
+
     protected $keyType = 'int';
+
     public $incrementing = true;
 
     protected $fillable = [
         'deal_review_id',
         'deal_id',
-        'payment_mode_id',
-        'payment_term_id',
-        'vat_type_id',
-        'sale_category',
-        'is_government',
-        'withholding_2307_rate_id',
-        'subtotal',
-        'vat_amount',
-        'withholding_amount',
-        'total',
+        'remarks',
+        'service_only',
         'validated_by',
         'approved_by',
         'validated_at',
         'approved_at',
+        'hold_reason',
+        'held_by',
+        'held_at',
         'return_reason',
     ];
 
@@ -36,19 +33,13 @@ class DealReview extends Model
     {
         return [
             'deal_id' => 'integer',
-            'payment_mode_id' => 'integer',
-            'payment_term_id' => 'integer',
-            'vat_type_id' => 'integer',
-            'is_government' => 'boolean',
-            'withholding_2307_rate_id' => 'integer',
-            'subtotal' => 'decimal:2',
-            'vat_amount' => 'decimal:2',
-            'withholding_amount' => 'decimal:2',
-            'total' => 'decimal:2',
+            'service_only' => 'boolean',
             'validated_by' => 'integer',
             'approved_by' => 'integer',
             'validated_at' => 'datetime',
             'approved_at' => 'datetime',
+            'held_by' => 'integer',
+            'held_at' => 'datetime',
         ];
     }
 
@@ -67,23 +58,30 @@ class DealReview extends Model
         return $this->belongsTo(User::class, 'approved_by', 'id');
     }
 
-    public function paymentMode(): BelongsTo
+    public function holder(): BelongsTo
     {
-        return $this->belongsTo(PaymentMode::class, 'payment_mode_id', 'id');
+        return $this->belongsTo(User::class, 'held_by', 'id');
     }
 
-    public function paymentTerm(): BelongsTo
+    /**
+     * The review as the API shows it.
+     *
+     * @return array<string, int|bool|string|null>
+     */
+    public function summary(): array
     {
-        return $this->belongsTo(PaymentTerm::class, 'payment_term_id', 'id');
-    }
-
-    public function vatType(): BelongsTo
-    {
-        return $this->belongsTo(VatType::class, 'vat_type_id', 'id');
-    }
-
-    public function withholdingRate(): BelongsTo
-    {
-        return $this->belongsTo(WithholdingRate::class, 'withholding_2307_rate_id', 'id');
+        return [
+            'deal_review_id' => $this->deal_review_id,
+            'deal_id' => $this->deal_id,
+            'remarks' => $this->remarks,
+            'service_only' => $this->service_only,
+            'validated_by' => $this->validated_by,
+            'validated_at' => $this->validated_at?->toISOString(),
+            'approved_by' => $this->approved_by,
+            'approved_at' => $this->approved_at?->toISOString(),
+            'hold_reason' => $this->hold_reason,
+            'held_by' => $this->held_by,
+            'held_at' => $this->held_at?->toISOString(),
+        ];
     }
 }
