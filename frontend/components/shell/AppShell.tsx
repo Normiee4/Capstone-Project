@@ -27,11 +27,9 @@ import { modulesApi } from "@/lib/api/modules"
 import type { ModuleItem } from "@/lib/types"
 import { useUiStore } from "@/lib/stores/ui-store"
 import { ROLES } from "@/lib/workspace/seed"
-import { fmtInt } from "@/lib/workspace/format"
 import { useWorkspace } from "@/lib/workspace/store"
 import type { LucideIcon } from "lucide-react"
 import type { RoleId } from "@/lib/workspace/types"
-import { StatusChip } from "@/components/ui/workspace-ui"
 
 // Department heads and the super admin may manage modules and pipelines.
 const MANAGEMENT_ROLES = new Set(["super_admin", "dept_head"])
@@ -171,8 +169,7 @@ const AUTH_ROUTES = new Set(["/login", "/forgot-password", "/reset-password"])
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const { user, logout } = useAuth()
-  const { state, role, staleModules, totalRecordCount, toasts, dismissToast } =
-    useWorkspace()
+  const { role, toasts, dismissToast } = useWorkspace()
 
   const isAuthRoute = AUTH_ROUTES.has(pathname)
   const collapsed = useUiStore((s) => s.sidebarCollapsed)
@@ -520,19 +517,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex shrink-0 items-center gap-2.5">
-            <StatusChip
-              dot
-              mono
-              tone={staleModules.length > 0 ? "warn" : "ok"}
-              label={`Central DB · ${fmtInt(totalRecordCount)} records`}
-              title={
-                staleModules.length > 0
-                  ? `${staleModules.length} module(s) serving last synced data`
-                  : "All active modules operational"
-              }
-              className="hidden md:inline-flex"
-            />
-
             <ThemeToggle className="bg-background shadow-none" />
 
             <div className="relative" ref={menuRef}>

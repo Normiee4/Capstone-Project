@@ -62,8 +62,6 @@ interface WorkspaceContextValue {
   role: (typeof ROLES)[RoleId]
   can: (perm: keyof RolePermissions) => boolean
   activeModules: WorkspaceModule[]
-  staleModules: WorkspaceModule[]
-  totalRecordCount: number
   toggleRule: (moduleId: string, ruleId: string, enabled: boolean) => void
   addRule: (
     moduleId: string,
@@ -167,16 +165,6 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const activeModules = React.useMemo(
     () => state.modules.filter((m) => m.status === "active"),
-    [state.modules]
-  )
-
-  const staleModules = React.useMemo(
-    () => activeModules.filter((m) => m.source.state === "down"),
-    [activeModules]
-  )
-
-  const totalRecordCount = React.useMemo(
-    () => state.modules.reduce((acc, m) => acc + m.records.length, 0),
     [state.modules]
   )
 
@@ -827,8 +815,6 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     role,
     can,
     activeModules,
-    staleModules,
-    totalRecordCount,
     toggleRule,
     addRule,
     removeRule,
