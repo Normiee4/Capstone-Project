@@ -2,11 +2,15 @@ import { apiRequest } from "./client"
 import type {
   ApproveResponse,
   CreatePoPayload,
+  CreateProductPayload,
+  CreateProductResponse,
+  CreateSupplierPayload,
   DealDetail,
   DealListResponse,
   GeneratePoResponse,
   LookupItem,
   MyStage,
+  Product,
   PurchaseOrderLookup,
   PurchaseOrderPreview,
   ReceivePayload,
@@ -15,7 +19,9 @@ import type {
   ReturnResponse,
   StageKey,
   DealStatus,
+  Supplier,
   TimelineResponse,
+  UpdatePoTermsPayload,
   ValidatePayload,
   ValidateResponse,
 } from "@/lib/order-tracking/types"
@@ -103,6 +109,44 @@ export const orderTrackingApi = {
       `/order-tracking/deals/${dealId}/purchase-orders`,
       { method: "POST", body: payload }
     )
+  },
+
+  updatePurchaseOrderTerms(poId: number, payload: UpdatePoTermsPayload) {
+    return apiRequest<PurchaseOrderPreview>(
+      `/order-tracking/purchase-orders/${poId}`,
+      { method: "PATCH", body: payload }
+    )
+  },
+
+  async searchSuppliers(q: string) {
+    const query = new URLSearchParams({ q, per_page: "10" })
+    const res = await apiRequest<{ data: Supplier[] }>(
+      `/order-tracking/suppliers?${query}`
+    )
+    return res.data
+  },
+
+  createSupplier(payload: CreateSupplierPayload) {
+    return apiRequest<Supplier>("/order-tracking/suppliers", {
+      method: "POST",
+      body: payload,
+    })
+  },
+
+  async searchProducts(q: string, supplierId: number | null) {
+    const query = new URLSearchParams({ q, per_page: "10" })
+    if (supplierId != null) query.set("supplier_id", String(supplierId))
+    const res = await apiRequest<{ data: Product[] }>(
+      `/order-tracking/products?${query}`
+    )
+    return res.data
+  },
+
+  createProduct(payload: CreateProductPayload) {
+    return apiRequest<CreateProductResponse>("/order-tracking/products", {
+      method: "POST",
+      body: payload,
+    })
   },
 
   previewPurchaseOrder(poId: number) {
