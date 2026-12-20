@@ -96,3 +96,16 @@ Adds a one-command production deploy for the team.
 
 - Keep `node_modules`, `package.json`, `package-lock.json`, `bun.lock`, and `.gitignore` out of commits (they are gitignored).
 - Run any local tests or validation before every commit / PR.
+
+## Running Backend Tests
+
+Tests run on MySQL, like the app. They drop every table first, so they use a
+separate database named `testing` and stop if they are pointed at any other.
+
+Create it once. The host, user and password come from `backend/.env`:
+
+```sql
+CREATE DATABASE testing;
+```
+
+Then run `composer test` from `backend/`.
