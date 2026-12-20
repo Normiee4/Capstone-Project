@@ -39,7 +39,8 @@ class OrderTrackingLookupSeederTest extends TestCase
         $this->assertDatabaseCount('payment_modes', 4);
         $this->assertDatabaseCount('vat_types', 3);
         $this->assertDatabaseCount('withholding_rates', 1);
-        $this->assertDatabaseCount('payment_terms', 13);
+        $this->assertDatabaseCount('payment_terms', 14);
+        $this->assertDatabaseHas('payment_terms', ['name' => 'PREPAID', 'type' => 'supplier', 'days' => null]);
     }
 
     public function test_order_tracking_lookup_seeder_preserves_admin_edits_to_existing_values(): void
