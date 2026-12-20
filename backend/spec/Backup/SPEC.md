@@ -102,7 +102,7 @@ All paths start with `/api/v1/backups` and use `auth:sanctum`, `user.active` and
 - Local backups sit on the same machine as the app, so they do not protect against losing that machine.
 - Backups contain business data and password hashes and are not encrypted. Keep the storage private.
 - A backup can only be restored with the same set of migrations it was made with.
-- After a restore, the next Bitrix24 poll starts again from `BITRIX24_IMPORT_FROM` so that newer deals are not missed.
+- The start point of the next Bitrix24 sync is stored in the database (`module_sync_runs`), so a restore takes it back too and newer deals are not missed.
 
 ---
 
