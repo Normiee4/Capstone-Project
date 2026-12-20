@@ -12,34 +12,32 @@ const PER_PAGE = 20
 export function useDealsList() {
   const { isLoading: authLoading, isAuthenticated } = useAuth()
   const {
-    stage,
     status,
     search,
     page,
-    setStage,
     setStatus,
     setSearch,
     setPage,
+    clear,
   } = useOrderTrackingFilters()
 
   const q = useDebouncedValue(search.trim(), 250)
 
   const params = React.useMemo(
     () => ({
-      stage: stage === "all" ? null : stage,
       status: status === "all" ? null : status,
       q: q || undefined,
       page,
       per_page: PER_PAGE,
     }),
-    [stage, status, q, page]
+    [status, q, page]
   )
 
   const deals = useDeals(params)
 
   const error = deals.error
   const errorStatus = error instanceof ApiError ? error.status : 0
-  const filtered = stage !== "all" || status !== "all" || q.length > 0
+  const filtered = status !== "all" || q.length > 0
 
   let errorView: "401" | "403" | "server" | null = null
   let errorMessage: string | null = null
@@ -58,12 +56,11 @@ export function useDealsList() {
   return {
     authLoading,
     isAuthenticated,
-    stage,
     status,
     search,
-    onStage: setStage,
     onStatus: setStatus,
     onSearch: setSearch,
+    onClear: clear,
     setPage,
     deals,
     errorView,
