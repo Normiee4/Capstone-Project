@@ -13,7 +13,6 @@ import {
   Menu,
   X,
   ChevronDown,
-  RotateCcw,
   AlertTriangle,
   ChevronRight,
   PanelLeft,
@@ -172,15 +171,8 @@ const AUTH_ROUTES = new Set(["/login", "/forgot-password", "/reset-password"])
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const { user, logout } = useAuth()
-  const {
-    state,
-    role,
-    staleModules,
-    totalRecordCount,
-    resetDemoData,
-    toasts,
-    dismissToast,
-  } = useWorkspace()
+  const { state, role, staleModules, totalRecordCount, toasts, dismissToast } =
+    useWorkspace()
 
   const isAuthRoute = AUTH_ROUTES.has(pathname)
   const collapsed = useUiStore((s) => s.sidebarCollapsed)
@@ -581,17 +573,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </p>
                   </div>
                   <div className="p-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        resetDemoData()
-                        setMenuOpen(false)
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-foreground-2 transition-colors hover:bg-surface-warm"
-                    >
-                      <RotateCcw className="size-3.5 text-muted-foreground" />
-                      <span>Reset workspace to empty</span>
-                    </button>
                     {user ? (
                       <button
                         type="button"

@@ -64,7 +64,6 @@ interface WorkspaceContextValue {
   activeModules: WorkspaceModule[]
   staleModules: WorkspaceModule[]
   totalRecordCount: number
-  resetDemoData: () => void
   toggleRule: (moduleId: string, ruleId: string, enabled: boolean) => void
   addRule: (
     moduleId: string,
@@ -180,21 +179,6 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     () => state.modules.reduce((acc, m) => acc + m.records.length, 0),
     [state.modules]
   )
-
-  const resetDemoData = React.useCallback(() => {
-    const fresh = createInitialState()
-    setState(fresh)
-    try {
-      window.localStorage.removeItem(STORAGE_KEY)
-    } catch {
-      // Ignore
-    }
-    pushToast({
-      tone: "ok",
-      title: "Sample data restored",
-      detail: "Workspace reset to seeded V2 state",
-    })
-  }, [pushToast])
 
   const toggleRule = React.useCallback(
     (moduleId: string, ruleId: string, enabled: boolean) => {
@@ -845,7 +829,6 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     activeModules,
     staleModules,
     totalRecordCount,
-    resetDemoData,
     toggleRule,
     addRule,
     removeRule,
