@@ -52,7 +52,7 @@
 | `type` | `enum('native', 'external')` | default `'native'` | |
 | `status` | `enum('active', 'inactive')` | default `'active'` | |
 | `connection_status` | `enum('connected', 'disconnected', 'pending', 'n/a')` | default `'n/a'` | Integration Hub status (`n/a` for `native`) |
-| `connection_config` | `json` | nullable | Mode (`api`\|`webhook`), endpoint URL, etc. |
+| `connection_config` | `json` | nullable | Mode (`api`\|`webhook`), endpoint URL, etc. URLs can hold a secret token, so the API returns them as `https://host/********` for every role. Sending that value back keeps the saved URL |
 | `created_by` | `foreignId` | nullable, FK -> `users.id`, null on delete | |
 | `timestamps` | | | |
 
