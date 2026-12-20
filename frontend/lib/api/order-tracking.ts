@@ -1,5 +1,6 @@
 import { apiRequest } from "./client"
 import type {
+  ApprovePayload,
   ApproveResponse,
   CreatePoPayload,
   CreateProductPayload,
@@ -8,6 +9,11 @@ import type {
   DealDetail,
   DealListResponse,
   GeneratePoResponse,
+  HoldResponse,
+  InvoicePreview,
+  InvoiceSelections,
+  IssueInvoicePayload,
+  IssueInvoiceResponse,
   LookupItem,
   MyStage,
   Product,
@@ -15,12 +21,13 @@ import type {
   PurchaseOrderPreview,
   ReceivePayload,
   ReceiveResponse,
-  ReturnPayload,
+  ReasonPayload,
   ReturnResponse,
   StageKey,
   DealStatus,
   Supplier,
   TimelineResponse,
+  UnpaidDeal,
   UpdatePoTermsPayload,
   ValidatePayload,
   ValidateResponse,
@@ -83,14 +90,35 @@ export const orderTrackingApi = {
     )
   },
 
-  approve(dealId: string) {
+  approve(dealId: string, payload: ApprovePayload) {
     return apiRequest<ApproveResponse>(
       `/order-tracking/deals/${dealId}/accounting/approve`,
+      { method: "POST", body: payload }
+    )
+  },
+
+  async unpaidDeals(dealId: string) {
+    const res = await apiRequest<{ data: UnpaidDeal[] }>(
+      `/order-tracking/deals/${dealId}/accounting/unpaid-deals`
+    )
+    return res.data
+  },
+
+  hold(dealId: string, payload: ReasonPayload) {
+    return apiRequest<HoldResponse>(
+      `/order-tracking/deals/${dealId}/accounting/hold`,
+      { method: "POST", body: payload }
+    )
+  },
+
+  release(dealId: string) {
+    return apiRequest<HoldResponse>(
+      `/order-tracking/deals/${dealId}/accounting/release`,
       { method: "POST" }
     )
   },
 
-  return(dealId: string, payload: ReturnPayload) {
+  return(dealId: string, payload: ReasonPayload) {
     return apiRequest<ReturnResponse>(
       `/order-tracking/deals/${dealId}/accounting/return`,
       { method: "POST", body: payload }
@@ -173,5 +201,20 @@ export const orderTrackingApi = {
       method: "POST",
       body: payload,
     })
+  },
+
+  // A POST, but it only computes: the server writes nothing.
+  previewInvoice(dealId: string, payload: InvoiceSelections) {
+    return apiRequest<InvoicePreview>(
+      `/order-tracking/deals/${dealId}/invoice/preview`,
+      { method: "POST", body: payload }
+    )
+  },
+
+  issueInvoice(dealId: string, payload: IssueInvoicePayload) {
+    return apiRequest<IssueInvoiceResponse>(
+      `/order-tracking/deals/${dealId}/invoice/issue`,
+      { method: "POST", body: payload }
+    )
   },
 }

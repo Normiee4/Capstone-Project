@@ -150,6 +150,7 @@ class AccountingApprovalTest extends TestCase
             'validated_by' => $approver->id,
             'approved_by' => $approver->id,
             'approved_at' => $event->payload['approved_at'],
+            'service_only' => false,
         ];
         $actualPayload = $event->payload;
         ksort($expectedPayload);
@@ -270,6 +271,83 @@ class AccountingApprovalTest extends TestCase
         $this->assertEquals($beforeEvents, $this->eventSnapshot($deal));
     }
 
+    public function test_ac200_service_only_approval_skips_to_invoicing(): void
+    {
+        $approver = $this->actor('super_admin');
+        $deal = $this->deal();
+        $this->addLaterStages($deal);
+        $this->review($deal, validatedBy: $approver->id);
+
+        $response = $this->actingAs($approver, 'sanctum')
+            ->postJson($this->approveUrl($deal), ['service_only' => true])
+            ->assertOk();
+
+        $this->assertSame([
+            'accounting' => 'done',
+            'purchasing' => 'not_required',
+            'inventory' => 'not_required',
+            'technical' => 'not_required',
+            'invoice' => 'in_progress',
+        ], $response->json('stages'));
+        $stages = $deal->stages()->get()->keyBy('stage');
+        foreach (['purchasing', 'inventory', 'technical'] as $stage) {
+            $this->assertSame('not_required', $stages[$stage]->status);
+            $this->assertNull($stages[$stage]->started_at);
+            $this->assertNull($stages[$stage]->completed_at);
+        }
+        $this->assertSame('in_progress', $stages['invoice']->status);
+        $this->assertNotNull($stages['invoice']->started_at);
+        $this->assertTrue($deal->review()->sole()->service_only);
+        $event = StageEvent::query()->where('event_type', 'review.approved')->sole();
+        $this->assertTrue($event->payload['service_only']);
+    }
+
+    public function test_ac202_normal_approval_leaves_the_later_stages_alone(): void
+    {
+        $approver = $this->actor('super_admin');
+
+        foreach ([[], ['service_only' => false]] as $body) {
+            $deal = $this->deal();
+            $this->addLaterStages($deal);
+            $this->review($deal, validatedBy: $approver->id);
+
+            $response = $this->actingAs($approver, 'sanctum')
+                ->postJson($this->approveUrl($deal), $body)
+                ->assertOk();
+
+            $this->assertSame(['accounting' => 'done', 'purchasing' => 'in_progress'], $response->json('stages'));
+            foreach (['inventory', 'technical', 'invoice'] as $stage) {
+                $this->assertSame('not_started', $deal->stages()->where('stage', $stage)->value('status'));
+            }
+            $this->assertFalse($deal->review()->sole()->service_only);
+        }
+    }
+
+    public function test_ac203_invalid_service_only_changes_nothing(): void
+    {
+        $approver = $this->actor('super_admin');
+        $deal = $this->deal();
+        $this->review($deal, validatedBy: $approver->id);
+        $beforeStages = $this->stageSnapshot($deal);
+
+        $this->actingAs($approver, 'sanctum')
+            ->postJson($this->approveUrl($deal), ['service_only' => 'maybe'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('service_only');
+
+        $this->assertEquals($beforeStages, $this->stageSnapshot($deal));
+        $this->assertSame([], $this->eventSnapshot($deal));
+    }
+
+    private function addLaterStages(Deal $deal): void
+    {
+        $deal->stages()->createMany([
+            ['stage' => 'inventory', 'status' => 'not_started'],
+            ['stage' => 'technical', 'status' => 'not_started'],
+            ['stage' => 'invoice', 'status' => 'not_started'],
+        ]);
+    }
+
     private function actor(string $roleName): User
     {
         return User::factory()->create([
@@ -307,16 +385,6 @@ class AccountingApprovalTest extends TestCase
 
         DB::table('deal_reviews')->insert([
             'deal_id' => $deal->deal_id,
-            'payment_mode_id' => DB::table('payment_modes')->where('name', 'cash')->value('id'),
-            'payment_term_id' => null,
-            'vat_type_id' => DB::table('vat_types')->where('name', 'inclusive')->value('id'),
-            'sale_category' => 'products',
-            'is_government' => false,
-            'withholding_2307_rate_id' => null,
-            'subtotal' => '100.00',
-            'vat_amount' => '10.71',
-            'withholding_amount' => '0.89',
-            'total' => '99.11',
             'validated_by' => $validatedBy,
             'validated_at' => $validatedBy === null ? null : now(),
             'approved_by' => $approvedBy,

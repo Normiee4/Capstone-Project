@@ -24,7 +24,8 @@ function ApproveConfirm({
   dealId: string
   onClose: () => void
 }) {
-  const { error, isPending, confirm } = useApproveConfirm(dealId, onClose)
+  const { error, isPending, serviceOnly, setServiceOnly, confirm } =
+    useApproveConfirm(dealId, onClose)
 
   return (
     <Modal
@@ -34,7 +35,7 @@ function ApproveConfirm({
         onClose()
       }}
       title="Approve deal"
-      subtitle="Approving locks the Accounting review and advances Purchasing."
+      subtitle={`Approving locks the Accounting review and starts ${serviceOnly ? "Invoicing" : "Purchasing"}.`}
       footer={
         <>
           <PillButton
@@ -61,10 +62,24 @@ function ApproveConfirm({
         {error ? (
           <Banner tone="danger" title="Cannot approve" description={error} />
         ) : null}
+        <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground">
+          <input
+            type="checkbox"
+            checked={serviceOnly}
+            disabled={isPending}
+            onChange={(event) => setServiceOnly(event.target.checked)}
+            className="mt-0.5 size-4 rounded border-border"
+          />
+          <span>
+            This deal has only services
+            <span className="block text-xs leading-relaxed text-muted-foreground">
+              Skips Purchasing, Inventory and Technical. Leave this off if any
+              item is a product.
+            </span>
+          </span>
+        </label>
         <p className="text-sm leading-relaxed text-foreground-2">
-          Confirm that the validated totals and payment terms for this deal are
-          correct. The approval is recorded on the deal&apos;s order activity
-          and cannot be undone from this screen.
+          You cannot undo an approval from this screen.
         </p>
       </div>
     </Modal>

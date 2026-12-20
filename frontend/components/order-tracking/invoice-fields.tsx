@@ -1,8 +1,6 @@
 "use client"
 
-import * as React from "react"
-import type { ApiError } from "@/lib/api/client"
-import type { ValidateFailure } from "@/lib/order-tracking/types"
+import type { SaleCategory } from "@/lib/order-tracking/types"
 import { cn } from "@/lib/utils"
 import { useLookup } from "@/lib/order-tracking/queries"
 import { Banner } from "@/components/ui/workspace-ui"
@@ -10,49 +8,21 @@ import { Banner } from "@/components/ui/workspace-ui"
 const SELECT_CLASS =
   "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
 
-export interface ValidateValues {
+export interface InvoiceFieldValues {
   paymentModeId: string
   paymentTermId: string
   vatTypeId: string
-  saleCategory: "products" | "services"
+  saleCategory: SaleCategory
   isGovernment: boolean
 }
 
-export const EMPTY_VALIDATE_VALUES: ValidateValues = {
-  paymentModeId: "",
-  paymentTermId: "",
-  vatTypeId: "",
-  saleCategory: "products",
-  isGovernment: false,
-}
-
-export function valuesFromReview(
-  review: {
-    payment_mode_id: number
-    payment_term_id: number | null
-    vat_type_id: number
-    sale_category: "products" | "services"
-    is_government: boolean
-  } | null
-): ValidateValues {
-  if (!review) return EMPTY_VALIDATE_VALUES
-  return {
-    paymentModeId: String(review.payment_mode_id),
-    paymentTermId:
-      review.payment_term_id == null ? "" : String(review.payment_term_id),
-    vatTypeId: String(review.vat_type_id),
-    saleCategory: review.sale_category,
-    isGovernment: review.is_government,
-  }
-}
-
-export function ValidateFields({
+export function InvoiceFields({
   values,
   onChange,
   busy,
 }: {
-  values: ValidateValues
-  onChange: (patch: Partial<ValidateValues>) => void
+  values: InvoiceFieldValues
+  onChange: (patch: Partial<InvoiceFieldValues>) => void
   busy: boolean
 }) {
   const modes = useLookup("payment-modes")
@@ -147,7 +117,7 @@ export function ValidateFields({
             disabled={disabled}
             onChange={(event) =>
               onChange({
-                saleCategory: event.target.value as "products" | "services",
+                saleCategory: event.target.value as SaleCategory,
               })
             }
             className={SELECT_CLASS}
@@ -172,34 +142,4 @@ export function ValidateFields({
       </div>
     </>
   )
-}
-
-export function toFailure(error: ApiError): {
-  title: string
-  description: string
-} {
-  if (error.status === 422) {
-    const payload =
-      error.payload && typeof error.payload === "object"
-        ? (error.payload as Partial<ValidateFailure>)
-        : null
-    return {
-      title: `Check failed · ${payload?.check_name ?? "Validation"}`,
-      description: payload?.reason ?? error.message,
-    }
-  }
-  if (error.status === 409) {
-    return {
-      title: "Already approved",
-      description: "This deal has already been approved.",
-    }
-  }
-  if (error.status === 403) {
-    return {
-      title: "No permission",
-      description:
-        "You don't have permission to act on Accounting for this deal.",
-    }
-  }
-  return { title: "Validation failed", description: error.message }
 }

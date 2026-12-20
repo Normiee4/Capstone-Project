@@ -14,20 +14,29 @@ use App\Modules\OrderTracking\Chain\AccountingTotalsCalculator;
 use App\Modules\OrderTracking\Chain\ChainRunner;
 use App\Modules\OrderTracking\Chain\CheckFailure;
 use App\Modules\OrderTracking\Chain\DealApproved;
+use App\Modules\OrderTracking\Chain\Government;
 use App\Modules\OrderTracking\Chain\ItemsReceived;
 use App\Modules\OrderTracking\Chain\NotInvoiced;
+use App\Modules\OrderTracking\Chain\PaymentMode;
+use App\Modules\OrderTracking\Chain\PaymentTerms;
 use App\Modules\OrderTracking\Chain\TotalComputation;
+use App\Modules\OrderTracking\Chain\VatType;
+use App\Modules\OrderTracking\Chain\VatTypeResolver;
+use App\Modules\OrderTracking\Chain\Withholding2307;
 use Illuminate\Support\Facades\DB;
 
 class InvoiceService
 {
     private const COSTED_PO_EXCLUSIONS = ['draft', 'superseded', 'cancelled'];
 
-    public function preview(Deal $deal): array
+    /**
+     * @param  array<string, mixed>  $selections
+     */
+    public function preview(Deal $deal, array $selections): array
     {
         $review = $deal->review()->first();
         $hasInvoice = SalesInvoice::query()->where('deal_id', $deal->deal_id)->exists();
-        $context = $this->context($deal, $review, $hasInvoice);
+        $context = $this->context($deal, $review, $hasInvoice, $selections);
 
         $failure = $this->runChecks($context);
 
@@ -35,12 +44,16 @@ class InvoiceService
             return ['failure' => $failure->toArray()];
         }
 
-        return $this->previewShape($deal, $review, $context);
+        return $this->previewShape($deal, $context);
     }
 
-    public function issue(Deal $deal, User $actor, array $data): array
+    /**
+     * @param  array{invoice_number: string, si_date: string}  $data
+     * @param  array<string, mixed>  $selections
+     */
+    public function issue(Deal $deal, User $actor, array $data, array $selections): array
     {
-        return DB::transaction(function () use ($deal, $actor, $data): array {
+        return DB::transaction(function () use ($deal, $actor, $data, $selections): array {
             $invoiceStage = $deal->stages()
                 ->where('stage', 'invoice')
                 ->lockForUpdate()
@@ -64,7 +77,7 @@ class InvoiceService
                 abort(403);
             }
 
-            $context = $this->context($deal, $review, $hasInvoice);
+            $context = $this->context($deal, $review, $hasInvoice, $selections);
 
             $failure = $this->runChecks($context);
 
@@ -72,15 +85,16 @@ class InvoiceService
                 return $this->recordFailure($deal, $actor, $failure->toArray());
             }
 
-            $amounts = $this->amounts($deal, $review);
+            $amounts = $this->amounts($deal, $context);
             $siDate = $data['si_date'];
 
             $invoice = SalesInvoice::create([
                 'invoice_number' => $data['invoice_number'],
                 'deal_id' => $deal->deal_id,
                 'si_date' => $siDate,
-                'vat_type_id' => $review->vat_type_id,
-                'withholding_2307_rate_id' => $review->withholding_2307_rate_id,
+                ...$this->selections($context),
+                // Open Item 30: no rate row exists yet for the computed rate.
+                'withholding_2307_rate_id' => null,
                 'gross' => $amounts['gross'],
                 'vat_amount' => $amounts['vat_amount'],
                 'net' => $amounts['net'],
@@ -133,7 +147,7 @@ class InvoiceService
                 ));
             });
 
-            $response = $this->previewShape($deal, $review, $context);
+            $response = $this->previewShape($deal, $context);
             $response['invoice_id'] = $invoice->invoice_id;
             $response['invoice_number'] = $invoice->invoice_number;
             $response['si_date'] = $siDate;
@@ -171,9 +185,10 @@ class InvoiceService
     }
 
     /**
+     * @param  array<string, mixed>  $selections
      * @return array<string, mixed>
      */
-    private function context(Deal $deal, ?DealReview $review, bool $hasInvoice): array
+    private function context(Deal $deal, ?DealReview $review, bool $hasInvoice, array $selections): array
     {
         $inventoryStage = $deal->stages()
             ->where('stage', 'inventory')
@@ -190,20 +205,39 @@ class InvoiceService
             ])
             ->all();
 
-        return [
+        $context = [
             'review' => [
                 'approved_at' => $review?->approved_at?->toISOString(),
             ],
             'inventory_status' => $inventoryStage->status,
             'has_invoice' => $hasInvoice,
-            'vat_type_id' => $review?->vat_type_id,
-            'sale_category' => $review?->sale_category,
-            'is_government' => $review?->is_government,
-            'subtotal' => $review?->subtotal,
-            'vat_amount' => $review?->vat_amount,
-            'withholding_amount' => $review?->withholding_amount,
-            'total' => $review?->total,
             'items' => $items,
+            ...$this->selections($selections),
+        ];
+        $vatType = VatTypeResolver::resolve($context['vat_type_id']);
+        $totals = $vatType === null ? null : AccountingTotalsCalculator::calculate($context, $vatType);
+
+        return [
+            ...$context,
+            'subtotal' => $this->money($totals['gross_cents'] ?? null),
+            'vat_amount' => $this->money($totals['vat_cents'] ?? null),
+            'withholding_amount' => $this->money($totals['withholding_cents'] ?? null),
+            'total' => $this->money($totals['amount_due_cents'] ?? null),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     * @return array<string, mixed>
+     */
+    private function selections(array $values): array
+    {
+        return [
+            'payment_mode_id' => $values['payment_mode_id'] ?? null,
+            'payment_term_id' => $values['payment_term_id'] ?? null,
+            'vat_type_id' => $values['vat_type_id'] ?? null,
+            'sale_category' => $values['sale_category'] ?? null,
+            'is_government' => $values['is_government'] ?? null,
         ];
     }
 
@@ -213,30 +247,30 @@ class InvoiceService
             new DealApproved,
             new ItemsReceived,
             new NotInvoiced,
+            new PaymentMode,
+            new PaymentTerms,
+            new VatType,
+            new Withholding2307,
+            new Government,
             new TotalComputation,
         ]))->run($context);
     }
 
     /**
+     * @param  array<string, mixed>  $context  a context that passed the checks
      * @return array<string, string>
      */
-    private function amounts(Deal $deal, DealReview $review): array
+    private function amounts(Deal $deal, array $context): array
     {
-        $grossCents = AccountingTotalsCalculator::moneyToCents((string) $review->subtotal);
-        $vatCents = AccountingTotalsCalculator::moneyToCents((string) $review->vat_amount);
-        $withholdingCents = AccountingTotalsCalculator::moneyToCents((string) $review->withholding_amount);
-        $totalCents = AccountingTotalsCalculator::moneyToCents((string) $review->total);
-
-        if ($grossCents === null || $vatCents === null || $withholdingCents === null || $totalCents === null) {
-            abort(422);
-        }
+        $grossCents = AccountingTotalsCalculator::moneyToCents($context['subtotal']);
+        $vatCents = AccountingTotalsCalculator::moneyToCents($context['vat_amount']);
 
         return [
-            'gross' => $this->moneyCents($grossCents),
-            'vat_amount' => $this->moneyCents($vatCents),
+            'gross' => $context['subtotal'],
+            'vat_amount' => $context['vat_amount'],
             'net' => $this->moneyCents($grossCents - $vatCents),
-            'withholding_amount' => $this->moneyCents($withholdingCents),
-            'total' => $this->moneyCents($totalCents),
+            'withholding_amount' => $context['withholding_amount'],
+            'total' => $context['total'],
             'gross_profit' => $this->moneyCents($grossCents - $this->costCents($deal)),
         ];
     }
@@ -268,9 +302,9 @@ class InvoiceService
     /**
      * @param  array<string, mixed>  $context
      */
-    private function previewShape(Deal $deal, DealReview $review, array $context): array
+    private function previewShape(Deal $deal, array $context): array
     {
-        $amounts = $this->amounts($deal, $review);
+        $amounts = $this->amounts($deal, $context);
         $items = [];
 
         foreach ($context['items'] as $item) {
@@ -291,8 +325,8 @@ class InvoiceService
         return [
             'deal_id' => $deal->deal_id,
             'deal_number' => $deal->deal_number,
-            'vat_type_id' => $review->vat_type_id,
-            'withholding_2307_rate_id' => $review->withholding_2307_rate_id,
+            ...$this->selections($context),
+            'withholding_2307_rate_id' => null,
             'gross' => $amounts['gross'],
             'vat_amount' => $amounts['vat_amount'],
             'net' => $amounts['net'],
@@ -301,6 +335,11 @@ class InvoiceService
             'gross_profit' => $amounts['gross_profit'],
             'items' => $items,
         ];
+    }
+
+    private function money(?int $cents): ?string
+    {
+        return $cents === null ? null : $this->moneyCents($cents);
     }
 
     private function moneyCents(int $cents): string

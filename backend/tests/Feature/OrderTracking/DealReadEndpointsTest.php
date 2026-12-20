@@ -87,16 +87,6 @@ class DealReadEndpointsTest extends TestCase
 
         $review = DealReview::create([
             'deal_id' => $deal->deal_id,
-            'payment_mode_id' => 1,
-            'payment_term_id' => null,
-            'vat_type_id' => 1,
-            'sale_category' => 'products',
-            'is_government' => false,
-            'withholding_2307_rate_id' => null,
-            'subtotal' => '112.00',
-            'vat_amount' => '12.00',
-            'withholding_amount' => '1.00',
-            'total' => '111.00',
             'validated_by' => $admin->id,
             'validated_at' => now(),
             'approved_by' => null,
@@ -123,8 +113,10 @@ class DealReadEndpointsTest extends TestCase
                     'items',
                     'stages',
                     'accounting_review',
+                    'sales_invoice',
                 ],
             ])
+            ->assertJsonPath('data.sales_invoice', null)
             ->assertJsonCount(8, 'data.stages');
     }
 

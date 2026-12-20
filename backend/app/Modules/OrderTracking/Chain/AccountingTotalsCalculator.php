@@ -22,7 +22,7 @@ final class AccountingTotalsCalculator
         $saleCategory = $payload['sale_category'] ?? null;
         $isGovernment = $payload['is_government'] ?? null;
 
-        if (!in_array($saleCategory, ['products', 'services'], true) || !is_bool($isGovernment)) {
+        if (! in_array($saleCategory, ['products', 'services'], true) || ! is_bool($isGovernment)) {
             return null;
         }
 
@@ -41,8 +41,7 @@ final class AccountingTotalsCalculator
         }
 
         $netCents = $grossCents - $vatCents;
-        $governmentCombinationSupported = ! $isGovernment
-            || ($vatType === 'inclusive' && $saleCategory === 'products');
+        $governmentCombinationSupported = ! $isGovernment || $vatType === 'inclusive';
 
         if ($vatType === 'inclusive') {
             $rate = $saleCategory === 'products' ? 1 : 2;
@@ -51,7 +50,7 @@ final class AccountingTotalsCalculator
             $withholding2307Cents = self::roundRatioHalfUp($grossCents, 1, 100);
         }
 
-        if ($isGovernment && $vatType === 'inclusive' && $saleCategory === 'products') {
+        if ($isGovernment && $vatType === 'inclusive') {
             $withholdingCents = self::roundRatioHalfUp($netCents, 6, 100);
         } elseif ($governmentCombinationSupported) {
             $withholdingCents = $withholding2307Cents;
@@ -80,7 +79,7 @@ final class AccountingTotalsCalculator
 
     public static function moneyToCents(mixed $value, bool $allowZero = true): ?int
     {
-        if (!is_string($value) || preg_match('/^\d+(?:\.\d{1,2})?$/D', $value) !== 1) {
+        if (! is_string($value) || preg_match('/^\d+(?:\.\d{1,2})?$/D', $value) !== 1) {
             return null;
         }
 
@@ -103,17 +102,17 @@ final class AccountingTotalsCalculator
 
     private static function grossCentsFromItems(mixed $items): ?int
     {
-        if (!is_array($items) || $items === [] || !array_is_list($items)) {
+        if (! is_array($items) || $items === [] || ! array_is_list($items)) {
             return null;
         }
 
         $grossCents = 0;
 
         foreach ($items as $item) {
-            if (!is_array($item)
-                || !is_string($item['product_name'] ?? null)
+            if (! is_array($item)
+                || ! is_string($item['product_name'] ?? null)
                 || trim($item['product_name']) === ''
-                || !is_int($item['quantity'] ?? null)
+                || ! is_int($item['quantity'] ?? null)
                 || $item['quantity'] <= 0) {
                 return null;
             }
