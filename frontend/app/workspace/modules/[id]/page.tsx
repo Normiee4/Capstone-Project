@@ -548,7 +548,15 @@ export default function ModuleDetailPage() {
                       value={endpoint}
                       onChange={(e) => setEndpoint(e.target.value)}
                       disabled={!canManage}
+                      aria-describedby="edit-endpoint-hint"
                     />
+                    <p
+                      id="edit-endpoint-hint"
+                      className="text-xs text-muted-foreground"
+                    >
+                      Hidden parts show as ********. Leave them to keep the
+                      saved URL, or enter a full new one.
+                    </p>
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="edit-protocol">Protocol</Label>

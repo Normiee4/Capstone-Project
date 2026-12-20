@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Modules\IAM\Services\AuditService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class ModuleRegistryService
 {
@@ -36,7 +37,7 @@ class ModuleRegistryService
                 'connection_status' => $type === 'external'
                     ? ($data['connection_status'] ?? 'pending')
                     : 'n/a',
-                'connection_config' => $type === 'external' ? ($data['connection_config'] ?? null) : null,
+                'connection_config' => $type === 'external' ? $this->connectionConfig($data['connection_config'] ?? null) : null,
                 'created_by' => $actor->id,
             ]);
 
@@ -81,7 +82,7 @@ class ModuleRegistryService
                     ? ($data['connection_status'] ?? $module->connection_status)
                     : 'n/a',
                 'connection_config' => $type === 'external'
-                    ? ($data['connection_config'] ?? $module->connection_config)
+                    ? ($this->connectionConfig($data['connection_config'] ?? null, $module) ?? $module->connection_config)
                     : null,
             ]);
 
@@ -197,6 +198,33 @@ class ModuleRegistryService
                 'completion_rate' => $total > 0 ? round(($completed / $total) * 100, 1) : 0.0,
             ],
         ];
+    }
+
+    /**
+     * The edit form sends hidden URLs back as it received them, so those keep their saved value.
+     *
+     * @param  array<string, mixed>|null  $config
+     * @return array<string, mixed>|null
+     */
+    private function connectionConfig(?array $config, ?Module $module = null): ?array
+    {
+        $masked = $module?->maskedConnectionConfig() ?? [];
+
+        foreach ($config ?? [] as $key => $value) {
+            if (! is_string($value) || ! str_contains($value, Module::HIDDEN)) {
+                continue;
+            }
+
+            if ($value !== ($masked[$key] ?? null)) {
+                throw ValidationException::withMessages([
+                    "connection_config.{$key}" => ['Enter the full URL. Part of it is still hidden.'],
+                ]);
+            }
+
+            $config[$key] = $module->connection_config[$key];
+        }
+
+        return $config;
     }
 
     /**
