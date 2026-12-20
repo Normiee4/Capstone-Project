@@ -13,8 +13,11 @@ import {
   Menu,
   X,
   ChevronDown,
+  AlertCircle,
   AlertTriangle,
+  CheckCircle2,
   ChevronRight,
+  Info,
   PanelLeft,
   ShieldCheck,
   LogOut,
@@ -169,7 +172,7 @@ const AUTH_ROUTES = new Set(["/login", "/forgot-password", "/reset-password"])
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const { user, logout } = useAuth()
-  const { role, toasts, dismissToast } = useWorkspace()
+  const { role, toasts, pushToast, dismissToast } = useWorkspace()
 
   const isAuthRoute = AUTH_ROUTES.has(pathname)
   const collapsed = useUiStore((s) => s.sidebarCollapsed)
@@ -242,42 +245,52 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const toastStack = (
     <div
-      role="status"
       aria-live="polite"
       className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-full max-w-sm flex-col gap-2"
     >
-      {toasts.map((t) => (
-        <div
-          key={t.id}
-          className="pointer-events-auto flex items-start gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xl"
-        >
-          <AlertTriangle
-            className={cn(
-              "mt-0.5 size-4 shrink-0",
-              t.tone === "ok" && "text-success-text",
-              t.tone === "warn" && "text-warn-text",
-              t.tone === "danger" && "text-danger-text",
-              t.tone === "info" && "text-signal"
-            )}
-          />
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold text-foreground">{t.title}</p>
-            {t.detail ? (
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                {t.detail}
-              </p>
-            ) : null}
-          </div>
-          <button
-            type="button"
-            onClick={() => dismissToast(t.id)}
-            aria-label="Dismiss notification"
-            className="text-muted-foreground hover:text-foreground"
+      {toasts.map((t) => {
+        const ToastIcon =
+          t.tone === "ok"
+            ? CheckCircle2
+            : t.tone === "danger"
+              ? AlertCircle
+              : t.tone === "warn"
+                ? AlertTriangle
+                : Info
+        return (
+          <div
+            key={t.id}
+            role={t.tone === "danger" ? "alert" : "status"}
+            className="pointer-events-auto flex items-start gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xl"
           >
-            <X className="size-3.5" />
-          </button>
-        </div>
-      ))}
+            <ToastIcon
+              className={cn(
+                "mt-0.5 size-4 shrink-0",
+                t.tone === "ok" && "text-success-text",
+                t.tone === "warn" && "text-warn-text",
+                t.tone === "danger" && "text-danger-text",
+                t.tone === "info" && "text-signal"
+              )}
+            />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-foreground">{t.title}</p>
+              {t.detail ? (
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  {t.detail}
+                </p>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              onClick={() => dismissToast(t.id)}
+              aria-label="Dismiss notification"
+              className="text-muted-foreground hover:text-foreground"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
+        )
+      })}
     </div>
   )
 
@@ -562,7 +575,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         type="button"
                         onClick={() => {
                           setMenuOpen(false)
-                          void logout()
+                          void logout().then(() =>
+                            pushToast({ tone: "info", title: "Signed out" })
+                          )
                         }}
                         className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-foreground-2 transition-colors hover:bg-surface-warm"
                       >

@@ -11,6 +11,7 @@ import { Select } from "@/components/ui/select"
 import { ApiError } from "@/lib/api/client"
 import { modulesApi } from "@/lib/api/modules"
 import { useAuth } from "@/lib/auth"
+import { useWorkspace } from "@/lib/workspace/store"
 import type { ModuleItem, ModuleStatus, ModuleType } from "@/lib/types"
 
 function notifyModulesChanged() {
@@ -19,6 +20,7 @@ function notifyModulesChanged() {
 
 export default function ModuleRegistryPage() {
   const { hasAction } = useAuth()
+  const { pushToast } = useWorkspace()
   const canManage = hasAction("modules.manage")
 
   const [modules, setModules] = React.useState<ModuleItem[]>([])
@@ -95,12 +97,23 @@ export default function ModuleRegistryPage() {
         prev.map((item) => (item.module_id === mod.module_id ? updated : item))
       )
       notifyModulesChanged()
+      pushToast({
+        tone: "ok",
+        title:
+          nextStatus === "active" ? "Module activated" : "Module deactivated",
+        detail: mod.name,
+      })
     } catch (err) {
-      setError(
+      const message =
         err instanceof ApiError
           ? err.message
           : "Unable to update module status."
-      )
+      setError(message)
+      pushToast({
+        tone: "danger",
+        title: "Couldn't update module status",
+        detail: message,
+      })
     }
   }
 
@@ -113,10 +126,16 @@ export default function ModuleRegistryPage() {
       )
       setTotal((prev) => Math.max(0, prev - 1))
       notifyModulesChanged()
+      pushToast({ tone: "info", title: "Module deleted", detail: mod.name })
     } catch (err) {
-      setError(
+      const message =
         err instanceof ApiError ? err.message : "Unable to delete module."
-      )
+      setError(message)
+      pushToast({
+        tone: "danger",
+        title: "Couldn't delete module",
+        detail: message,
+      })
     }
   }
 

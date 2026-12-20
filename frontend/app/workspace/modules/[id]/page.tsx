@@ -32,6 +32,7 @@ import { RecordDetails } from "@/components/modules/record-details"
 import { ApiError } from "@/lib/api/client"
 import { modulesApi } from "@/lib/api/modules"
 import { useAuth } from "@/lib/auth"
+import { useWorkspace } from "@/lib/workspace/store"
 import type {
   ConnectionStatus,
   ModuleField,
@@ -50,6 +51,7 @@ export default function ModuleDetailPage() {
   const params = useParams<{ id: string }>()
   const moduleId = params.id
   const { hasAction } = useAuth()
+  const { pushToast } = useWorkspace()
 
   const canManage = hasAction("modules.manage")
   const canRunPipeline = hasAction("pipeline.run")
@@ -192,8 +194,20 @@ export default function ModuleDetailPage() {
       setMod(updated)
       syncFormState(updated)
       setNotice("Module schema updated.")
+      pushToast({
+        tone: "ok",
+        title: "Module schema saved",
+        detail: updated.name,
+      })
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save module.")
+      const message =
+        err instanceof ApiError ? err.message : "Failed to save module."
+      setError(message)
+      pushToast({
+        tone: "danger",
+        title: "Couldn't save module schema",
+        detail: message,
+      })
     } finally {
       setSavingSchema(false)
     }
@@ -217,10 +231,16 @@ export default function ModuleDetailPage() {
       setMod(updated)
       syncFormState(updated)
       setNotice("Pipeline rules saved.")
+      pushToast({ tone: "ok", title: "Pipeline rules saved" })
     } catch (err) {
-      setError(
+      const message =
         err instanceof ApiError ? err.message : "Failed to save pipeline rules."
-      )
+      setError(message)
+      pushToast({
+        tone: "danger",
+        title: "Couldn't save pipeline rules",
+        detail: message,
+      })
     } finally {
       setSavingRules(false)
     }
@@ -236,19 +256,30 @@ export default function ModuleDetailPage() {
           importFile: batchFile,
         })
         setValidationResult(result)
+        pushToast({
+          tone: (result.invalid_count ?? 0) > 0 ? "warn" : "ok",
+          title: "Validation complete",
+          detail: `${result.valid_count ?? 0} valid · ${result.invalid_count ?? 0} invalid`,
+        })
       } else {
         const parsed = JSON.parse(batchJson) as Record<string, unknown>[]
         const result = await modulesApi.validatePipeline(moduleId, {
           records: parsed,
         })
         setValidationResult(result)
+        pushToast({
+          tone: (result.invalid_count ?? 0) > 0 ? "warn" : "ok",
+          title: "Validation complete",
+          detail: `${result.valid_count ?? 0} valid · ${result.invalid_count ?? 0} invalid`,
+        })
       }
     } catch (err) {
-      setError(
+      const message =
         err instanceof ApiError
           ? err.message
           : "Invalid JSON or validation request failed."
-      )
+      setError(message)
+      pushToast({ tone: "danger", title: "Validation failed", detail: message })
     } finally {
       setValidating(false)
     }
@@ -282,6 +313,11 @@ export default function ModuleDetailPage() {
       setNotice(
         `Imported ${res.imported_count} record(s). Rejected ${res.rejected_count}, duplicates removed ${res.duplicate_count}.`
       )
+      pushToast({
+        tone: res.rejected_count > 0 ? "warn" : "ok",
+        title: "Records imported",
+        detail: `${res.imported_count} imported · ${res.rejected_count} rejected · ${res.duplicate_count} duplicates`,
+      })
       if (res.rejected_count > 0) {
         setError(
           res.errors
@@ -293,9 +329,10 @@ export default function ModuleDetailPage() {
       setImportFile(null)
       await loadRecords()
     } catch (err) {
-      setError(
+      const message =
         err instanceof ApiError ? err.message : "Failed to import records."
-      )
+      setError(message)
+      pushToast({ tone: "danger", title: "Import failed", detail: message })
     } finally {
       setImporting(false)
     }
@@ -318,13 +355,19 @@ export default function ModuleDetailPage() {
       setNewRecordKey("")
       setNewRecordPayload("{}")
       setNotice("Record created.")
+      pushToast({ tone: "ok", title: "Record created" })
       await loadRecords()
     } catch (err) {
-      setError(
+      const message =
         err instanceof ApiError
           ? err.message
           : "Invalid JSON payload or create request failed."
-      )
+      setError(message)
+      pushToast({
+        tone: "danger",
+        title: "Couldn't create record",
+        detail: message,
+      })
     } finally {
       setCreatingRecord(false)
     }
@@ -339,10 +382,20 @@ export default function ModuleDetailPage() {
           rec.record_id === recordId ? { ...rec, status: "archived" } : rec
         )
       )
+      pushToast({
+        tone: "info",
+        title: "Record archived",
+        detail: `Record #${recordId}`,
+      })
     } catch (err) {
-      setError(
+      const message =
         err instanceof ApiError ? err.message : "Failed to archive record."
-      )
+      setError(message)
+      pushToast({
+        tone: "danger",
+        title: "Couldn't archive record",
+        detail: message,
+      })
     }
   }
 

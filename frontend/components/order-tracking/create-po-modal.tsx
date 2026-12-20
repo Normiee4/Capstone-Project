@@ -14,6 +14,7 @@ import type {
 } from "@/lib/order-tracking/types"
 import { cn } from "@/lib/utils"
 import { fmtDec } from "@/lib/workspace/format"
+import { useWorkspace } from "@/lib/workspace/store"
 import { ProductPicker } from "./product-picker"
 import { FIELD_CLASS } from "./search-picker"
 import { SupplierPicker } from "./supplier-picker"
@@ -100,6 +101,7 @@ function CreatePoForm({
   onClose: () => void
 }) {
   const create = useCreatePurchaseOrder(dealId)
+  const { pushToast } = useWorkspace()
   // Supplier terms only. Client terms belong to Accounting (kind=client).
   const terms = useLookup("payment-terms", { kind: "supplier" })
   const covered = React.useMemo(() => coveredItems(pos), [pos])
@@ -213,8 +215,23 @@ function CreatePoForm({
     }
     setFailure(null)
     create.mutate(payload, {
-      onSuccess: onClose,
-      onError: (error) => setFailure(checkFailure(error)),
+      onSuccess: () => {
+        pushToast({
+          tone: "ok",
+          title: "Purchase order created",
+          detail: `PO ${payload.po_number}`,
+        })
+        onClose()
+      },
+      onError: (error) => {
+        const nextFailure = checkFailure(error)
+        setFailure(nextFailure)
+        pushToast({
+          tone: "danger",
+          title: nextFailure.title,
+          detail: nextFailure.description,
+        })
+      },
     })
   }
 

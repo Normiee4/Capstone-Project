@@ -10,6 +10,7 @@ import { Select } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { ApiError } from "@/lib/api/client"
 import { modulesApi } from "@/lib/api/modules"
+import { useWorkspace } from "@/lib/workspace/store"
 import type {
   ConnectionStatus,
   ModuleField,
@@ -47,6 +48,7 @@ export function RegisterModuleDialog({
   defaultType = "native",
   onCreated,
 }: RegisterModuleDialogProps) {
+  const { pushToast } = useWorkspace()
   const [departmentId, setDepartmentId] = React.useState("1")
   const [name, setName] = React.useState("")
   const [addressKey, setAddressKey] = React.useState("")
@@ -143,6 +145,14 @@ export function RegisterModuleDialog({
       })
 
       onCreated(created)
+      pushToast({
+        tone: "ok",
+        title:
+          type === "external"
+            ? "External system connected"
+            : "Module registered",
+        detail: created.name,
+      })
       onOpenChange(false)
       setName("")
       setAddressKey("")
@@ -151,9 +161,17 @@ export function RegisterModuleDialog({
       setDescription("")
       setEndpoint("")
     } catch (err) {
-      setError(
+      const message =
         err instanceof ApiError ? err.message : "Failed to register module."
-      )
+      setError(message)
+      pushToast({
+        tone: "danger",
+        title:
+          type === "external"
+            ? "Couldn't connect system"
+            : "Couldn't register module",
+        detail: message,
+      })
     } finally {
       setSubmitting(false)
     }

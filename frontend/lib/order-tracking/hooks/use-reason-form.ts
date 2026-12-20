@@ -40,7 +40,15 @@ export function useReasonForm<TData>(
           pushToast({ tone: "ok", title: successTitle })
           onClose()
         },
-        onError: (apiError) => setError(reasonErrorMessage(apiError)),
+        onError: (apiError) => {
+          const message = reasonErrorMessage(apiError)
+          setError(message)
+          pushToast({
+            tone: "danger",
+            title: "Couldn't return deal",
+            detail: message,
+          })
+        },
       }
     )
   }

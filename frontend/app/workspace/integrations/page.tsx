@@ -28,6 +28,7 @@ import { Select } from "@/components/ui/select"
 import { ApiError } from "@/lib/api/client"
 import { integrationsApi } from "@/lib/api/integrations"
 import { useAuth } from "@/lib/auth"
+import { useWorkspace } from "@/lib/workspace/store"
 import type { ConnectionStatus, ModuleItem } from "@/lib/types"
 
 type ConnectionFilter = "all" | "connected" | "pending" | "disconnected"
@@ -53,6 +54,7 @@ function formatTimestamp(iso: string | null) {
 
 export default function IntegrationHubPage() {
   const { hasAction } = useAuth()
+  const { pushToast } = useWorkspace()
   const canManage = hasAction("modules.manage")
 
   const [systems, setSystems] = React.useState<ModuleItem[]>([])
@@ -119,12 +121,22 @@ export default function IntegrationHubPage() {
       setSystems((prev) =>
         prev.map((item) => (item.module_id === mod.module_id ? updated : item))
       )
+      pushToast({
+        tone: "ok",
+        title: "Connection status updated",
+        detail: `${mod.name} is now ${nextStatus}`,
+      })
     } catch (err) {
-      setError(
+      const message =
         err instanceof ApiError
           ? err.message
           : "Unable to update connection status."
-      )
+      setError(message)
+      pushToast({
+        tone: "danger",
+        title: "Couldn't update connection status",
+        detail: message,
+      })
     } finally {
       setUpdatingId(null)
     }

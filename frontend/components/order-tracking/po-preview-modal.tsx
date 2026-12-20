@@ -26,6 +26,7 @@ import type {
   PurchaseOrderPreview,
 } from "@/lib/order-tracking/types"
 import { dateFull, fmtDec } from "@/lib/workspace/format"
+import { useWorkspace } from "@/lib/workspace/store"
 import { FIELD_CLASS } from "./search-picker"
 
 export function PoPreviewModal({
@@ -72,6 +73,7 @@ function PreviewBody({
     staleTime: 0,
   })
   const generate = useGeneratePurchaseOrder(dealId)
+  const { pushToast } = useWorkspace()
   const terms = useLookup("payment-terms", { kind: "supplier" })
 
   const [failure, setFailure] = React.useState<{
@@ -95,8 +97,23 @@ function PreviewBody({
   function runGenerate() {
     setFailure(null)
     generate.mutate(data.po_id, {
-      onSuccess: (response) => setResult(response),
-      onError: (error) => setFailure(checkFailure(error)),
+      onSuccess: (response) => {
+        setResult(response)
+        pushToast({
+          tone: "ok",
+          title: "Purchase order generated",
+          detail: `PO ${response.po_number}`,
+        })
+      },
+      onError: (error) => {
+        const nextFailure = checkFailure(error)
+        setFailure(nextFailure)
+        pushToast({
+          tone: "danger",
+          title: nextFailure.title,
+          detail: nextFailure.description,
+        })
+      },
     })
   }
 
@@ -347,6 +364,7 @@ function TermsForm({
   onClose: () => void
 }) {
   const update = useUpdatePoTerms(dealId, po.po_id)
+  const { pushToast } = useWorkspace()
   const terms = useLookup("payment-terms", { kind: "supplier" })
   const original = String(po.payment_term_id ?? "")
   const [termId, setTermId] = React.useState(original)
@@ -365,7 +383,24 @@ function TermsForm({
         }),
         ...(ewt !== po.ewt && { ewt }),
       },
-      { onSuccess: onClose }
+      {
+        onSuccess: () => {
+          pushToast({
+            tone: "ok",
+            title: "PO terms updated",
+            detail: `PO ${po.po_number}`,
+          })
+          onClose()
+        },
+        onError: (error) => {
+          const nextFailure = checkFailure(error)
+          pushToast({
+            tone: "danger",
+            title: nextFailure.title,
+            detail: nextFailure.description,
+          })
+        },
+      }
     )
   }
 
