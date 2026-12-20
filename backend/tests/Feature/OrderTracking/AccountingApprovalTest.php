@@ -12,7 +12,6 @@ use Database\Seeders\OrderTrackingLookupSeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
@@ -238,10 +237,6 @@ class AccountingApprovalTest extends TestCase
 
     public function test_ac08_deal_stage_update_failure_rolls_back_review_stages_and_events(): void
     {
-        if (DB::getDriverName() !== 'sqlite') {
-            $this->markTestSkipped('This rollback test uses a SQLite trigger to fail the stage update.');
-        }
-
         $approver = $this->actor('super_admin');
         $deal = $this->deal();
         $review = $this->review($deal, validatedBy: $approver->id);
@@ -249,31 +244,22 @@ class AccountingApprovalTest extends TestCase
         $beforeStages = $this->stageSnapshot($deal);
         $beforeEvents = $this->eventSnapshot($deal);
 
-        DB::statement(
-            "CREATE TRIGGER fail_accounting_stage_completion
-            BEFORE UPDATE OF status ON deal_stages
-            WHEN OLD.deal_id = {$deal->deal_id}
-                AND OLD.stage = 'accounting'
-                AND NEW.status = 'done'
-            BEGIN
-                SELECT RAISE(ABORT, 'Simulated DealStage update failure.');
-            END",
-        );
+        $failed = false;
+        DB::beforeExecuting(function (string $query, array $bindings) use (&$failed): void {
+            if (! $failed && str_starts_with($query, 'update `deal_stages`') && in_array('done', $bindings, true)) {
+                $failed = true;
+
+                throw new RuntimeException('Simulated DealStage update failure.');
+            }
+        });
 
         try {
-            try {
-                $this->withoutExceptionHandling();
-                $this->actingAs($approver, 'sanctum')
-                    ->postJson($this->approveUrl($deal));
-                $this->fail('The simulated DealStage update failure should be raised.');
-            } catch (QueryException $exception) {
-                $this->assertStringContainsString(
-                    'Simulated DealStage update failure.',
-                    $exception->getMessage(),
-                );
-            }
-        } finally {
-            DB::statement('DROP TRIGGER IF EXISTS fail_accounting_stage_completion');
+            $this->withoutExceptionHandling();
+            $this->actingAs($approver, 'sanctum')
+                ->postJson($this->approveUrl($deal));
+            $this->fail('The simulated DealStage update failure should be raised.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('Simulated DealStage update failure.', $exception->getMessage());
         }
 
         $this->assertEquals(
