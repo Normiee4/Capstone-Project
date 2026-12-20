@@ -48,23 +48,48 @@ Examples: `feat/add-deploy-agent`, `fix/mentoring-prompt`
 ### PR Description Template
 
 ```markdown
-## What changed
-- `<type>(<scope>): <description of what was added/changed/removed>`
+# Summary
+<one short paragraph: what this PR does and for whom>
 
-## Why
-- `<explain what problem this solves or what it improves>`
+# What Changed
+- `<type>(<scope>): <description of what was added/changed>`
+
+# Why
+- <what problem this solves or what it improves>
+
+# Removed
+- <what was deleted or dropped, or "None">
+
+# Notes
+- <decisions, known limits, setup or migration steps, or "None">
+
+# Tests
+- <command run and its result, plus anything not tested>
 ```
 
 Example:
 
 ```markdown
-## What changed
+# Summary
+Adds a one-command production deploy for the team.
+
+# What Changed
 - `feat(agents): add deploy command for production`
 - `docs(readme): add deploy usage section`
 
-## Why
+# Why
 - The team needed a one-command deploy flow
 - Users didn't know the deploy command existed
+
+# Removed
+- None
+
+# Notes
+- Requires `DEPLOY_TOKEN` in the environment
+
+# Tests
+- `npm test` - passes
+- Not tested: rollback
 ```
 
 ## Style

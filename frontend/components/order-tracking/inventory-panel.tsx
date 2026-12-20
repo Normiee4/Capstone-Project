@@ -387,7 +387,7 @@ export function InventoryPanel({
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-[11px] text-muted-foreground">
-                Partial receiving is allowed — leave a line at zero to keep it
+                Partial receiving is allowed. Leave a line at zero to keep it
                 open.
               </p>
               <PillButton

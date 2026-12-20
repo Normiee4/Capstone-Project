@@ -72,6 +72,11 @@ class Deal extends Model implements ScopeResolvable
         return $this->hasMany(ItemSerial::class, 'deal_id', 'deal_id');
     }
 
+    public function deliveries(): HasOne
+    {
+        return $this->hasOne(Delivery::class, 'deal_id', 'deal_id');
+    }
+
     public function resolveScope(User $user, string $action, string $scope): bool
     {
         if ($action === 'tracking.view') {

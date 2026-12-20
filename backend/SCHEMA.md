@@ -36,7 +36,7 @@ This document describes the **platform core** schema: authentication and RBAC, t
 
 | Role | Layer it operates on |
 |---|---|
-| `super_admin` | Platform governance: user/role/permission administration, invitations, and audit. No business-record access. |
+| `super_admin` | Platform governance: user/role/permission administration, invitations, and user-actions audit. No business-record access. |
 | `dept_head` | Department-scoped user administration (invite/view/update/disable employees) plus workspace operations: module integration and schema, pipelines, backups, and monitoring. |
 | `employee` | Department-scoped business execution: view/add/update/archive records and approve workflow steps within their own department. |
 
