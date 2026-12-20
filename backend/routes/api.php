@@ -62,6 +62,10 @@ Route::prefix('v1')->group(function () {
             Route::get('/deals/{deal}/purchase-orders', [PurchaseOrderController::class, 'index'])
                 ->middleware('can:tracking.view,deal');
             Route::post('/deals/{deal}/purchase-orders', [PurchaseOrderController::class, 'store']);
+            Route::post('/purchase-orders/restock', [PurchaseOrderController::class, 'storeRestock'])
+                ->middleware('can:tracking.act');
+            Route::patch('/purchase-orders/{po}', [PurchaseOrderController::class, 'update'])
+                ->middleware('can:tracking.act');
             Route::get('/products', [ProductController::class, 'index'])
                 ->middleware('can:tracking.view');
             Route::post('/products', [ProductController::class, 'store'])

@@ -25,7 +25,7 @@ class InventoryService
 {
     public function lookup(PurchaseOrder $po): array
     {
-        $po->loadMissing(['deal', 'items']);
+        $po->loadMissing(['deal', 'items', 'supplier']);
 
         $items = [];
         foreach ($po->items as $item) {
@@ -35,10 +35,10 @@ class InventoryService
 
             $items[] = [
                 'po_item_id' => (int) $item->po_item_id,
-                'product_name' => $item->product_name,
-                'quantity_ordered' => (int) $item->quantity,
+                'product_name' => $item->description,
+                'quantity_ordered' => (int) $item->quantity_ordered,
                 'quantity_received' => $quantityReceived,
-                'quantity_open' => max(0, (int) $item->quantity - $quantityReceived),
+                'quantity_open' => max(0, (int) $item->quantity_ordered - $quantityReceived),
             ];
         }
 
@@ -48,7 +48,7 @@ class InventoryService
             'deal_id' => (int) $po->deal_id,
             'deal_number' => $po->deal->deal_number,
             'source_type' => $po->source_type,
-            'supplier_name' => $po->supplier_name,
+            'supplier_name' => $po->supplier?->name,
             'status' => $po->status,
             'items' => $items,
         ];
@@ -66,7 +66,7 @@ class InventoryService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if (!in_array($inventoryStage->status, ['in_progress', 'partial'], true)) {
+            if (! in_array($inventoryStage->status, ['in_progress', 'partial'], true)) {
                 abort(403);
             }
 
@@ -84,16 +84,16 @@ class InventoryService
                     ->where('po_item_id', $poItem->po_item_id)
                     ->sum('quantity_received');
                 $openQuantities[(int) $poItem->po_item_id] =
-                    max(0, (int) $poItem->quantity - $quantityReceived);
+                    max(0, (int) $poItem->quantity_ordered - $quantityReceived);
             }
 
             $failure = (new ChainRunner([
-                new PoExists(),
-                new PoOpen(),
-                new ItemOnPo(),
-                new InventoryQuantity(),
-                new SerialUnique(),
-                new Completeness(),
+                new PoExists,
+                new PoOpen,
+                new ItemOnPo,
+                new InventoryQuantity,
+                new SerialUnique,
+                new Completeness,
             ]))->run([
                 'po' => $lockedPo,
                 'po_item_ids' => $poItemIds,
@@ -171,14 +171,15 @@ class InventoryService
                 $quantityReceived = (int) ReceivingReportItem::query()
                     ->where('po_item_id', $poItemId)
                     ->sum('quantity_received');
-                if ($quantityReceived < (int) $poItem->quantity) {
+                $poItem->update(['quantity_received' => $quantityReceived]);
+                if ($quantityReceived < $poItem->quantity_ordered) {
                     $poFullyReceived = false;
                 }
 
                 $responseItems[] = [
                     'rr_item_id' => (int) $reportItem->rr_item_id,
                     'po_item_id' => (int) $reportItem->po_item_id,
-                    'product_name' => $poItem->product_name,
+                    'product_name' => $poItem->description,
                     'quantity_received' => (int) $reportItem->quantity_received,
                     'serials' => $serialNumbers,
                 ];

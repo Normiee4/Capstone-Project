@@ -6,13 +6,8 @@ class Supplier implements Handler
 {
     public function handle(array $payload): CheckFailure|CheckWarning|null
     {
-        if (($payload['source_type'] ?? null) !== 'customer_order') {
-            return null;
-        }
-
-        $supplierName = $payload['supplier_name'] ?? null;
-        if (!is_string($supplierName) || trim($supplierName) === '') {
-            return new CheckFailure('Supplier', 'A supplier name is required for customer orders.');
+        if (($payload['supplier_id'] ?? null) === null) {
+            return new CheckFailure('Supplier', 'A purchase order needs one supplier.');
         }
 
         return null;

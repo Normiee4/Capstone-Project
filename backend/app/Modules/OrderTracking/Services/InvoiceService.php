@@ -60,7 +60,7 @@ class InvoiceService
                 ->lockForUpdate()
                 ->exists();
 
-            if (!$hasInvoice && !in_array($invoiceStage->status, ['in_progress', 'partial'], true)) {
+            if (! $hasInvoice && ! in_array($invoiceStage->status, ['in_progress', 'partial'], true)) {
                 abort(403);
             }
 
@@ -210,10 +210,10 @@ class InvoiceService
     private function runChecks(array $context): ?CheckFailure
     {
         return (new ChainRunner([
-            new DealApproved(),
-            new ItemsReceived(),
-            new NotInvoiced(),
-            new TotalComputation(),
+            new DealApproved,
+            new ItemsReceived,
+            new NotInvoiced,
+            new TotalComputation,
         ]))->run($context);
     }
 
@@ -250,7 +250,7 @@ class InvoiceService
                 $query->where('deal_id', $deal->deal_id)
                     ->whereNotIn('status', self::COSTED_PO_EXCLUSIONS);
             })
-            ->get(['quantity', 'unit_cost']);
+            ->get(['quantity_ordered', 'unit_cost']);
 
         foreach ($poItems as $poItem) {
             $unitCostCents = AccountingTotalsCalculator::moneyToCents((string) $poItem->unit_cost);
@@ -259,7 +259,7 @@ class InvoiceService
                 continue;
             }
 
-            $costCents += $unitCostCents * (int) $poItem->quantity;
+            $costCents += $unitCostCents * (int) $poItem->quantity_ordered;
         }
 
         return $costCents;
