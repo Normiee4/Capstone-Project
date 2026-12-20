@@ -28,6 +28,7 @@ import { Label } from "@/components/ui/label"
 import { Select } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { ModuleDashboard } from "@/components/modules/module-dashboard"
+import { RecordDetails } from "@/components/modules/record-details"
 import { ApiError } from "@/lib/api/client"
 import { modulesApi } from "@/lib/api/modules"
 import { useAuth } from "@/lib/auth"
@@ -1039,7 +1040,7 @@ export default function ModuleDetailPage() {
                         <th className="px-4 py-2.5">Aggregate key</th>
                         <th className="px-4 py-2.5">Status</th>
                         <th className="px-4 py-2.5">Source</th>
-                        <th className="px-4 py-2.5">Payload</th>
+                        <th className="px-4 py-2.5">Details</th>
                         <th className="px-4 py-2.5 text-right">Actions</th>
                       </tr>
                     </thead>
@@ -1058,26 +1059,11 @@ export default function ModuleDetailPage() {
                           <td className="px-4 py-2.5 text-xs text-muted-foreground">
                             {rec.source ?? "manual"}
                           </td>
-                          <td className="max-w-sm px-4 py-2.5 text-xs text-muted-foreground">
-                            <details>
-                              <summary className="cursor-pointer truncate font-mono">
-                                {JSON.stringify(rec.payload)}
-                              </summary>
-                              <dl className="mt-2 space-y-1.5">
-                                {Object.entries(rec.payload).map(
-                                  ([name, value]) => (
-                                    <div key={name}>
-                                      <dt className="font-medium">{name}</dt>
-                                      <dd className="break-words text-foreground">
-                                        {value === null || value === ""
-                                          ? "None"
-                                          : String(value)}
-                                      </dd>
-                                    </div>
-                                  )
-                                )}
-                              </dl>
-                            </details>
+                          <td className="max-w-sm min-w-72 px-4 py-2.5">
+                            <RecordDetails
+                              record={rec}
+                              fields={mod.fields ?? []}
+                            />
                           </td>
                           <td className="px-4 py-2.5 text-right">
                             {canArchiveRecords && rec.status !== "archived" ? (
