@@ -36,7 +36,6 @@ return [
     ],
 
     'bitrix24' => [
-        'webhook_url' => env('BITRIX24_WEBHOOK_URL'),
         'import_from' => env('BITRIX24_IMPORT_FROM'),
         'overlap_minutes' => (int) env('BITRIX24_OVERLAP_MINUTES', 5),
     ],
