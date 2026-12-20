@@ -13,8 +13,6 @@ import {
   Menu,
   X,
   ChevronDown,
-  Check,
-  RotateCcw,
   AlertTriangle,
   ChevronRight,
   PanelLeft,
@@ -29,11 +27,9 @@ import { modulesApi } from "@/lib/api/modules"
 import type { ModuleItem } from "@/lib/types"
 import { useUiStore } from "@/lib/stores/ui-store"
 import { ROLES } from "@/lib/workspace/seed"
-import { fmtInt } from "@/lib/workspace/format"
 import { useWorkspace } from "@/lib/workspace/store"
 import type { LucideIcon } from "lucide-react"
 import type { RoleId } from "@/lib/workspace/types"
-import { StatusChip } from "@/components/ui/workspace-ui"
 
 // Department heads and the super admin may manage modules and pipelines.
 const MANAGEMENT_ROLES = new Set(["super_admin", "dept_head"])
@@ -77,16 +73,18 @@ const PRIMARY_NAV: NavItem[] = [
 ]
 
 // Guards direct URL access to the same tabs the sidebar hides.
-const RESTRICTED_ROUTES: { matches: (pathname: string) => boolean; roles: Set<string> }[]
-  = [
-    { matches: (p) => p.startsWith("/pipeline"), roles: MANAGEMENT_ROLES },
-    { matches: (p) => p === "/workspace/modules", roles: MANAGEMENT_ROLES },
-    {
-      matches: (p) => p.startsWith("/workspace/integrations"),
-      roles: MANAGEMENT_ROLES,
-    },
-    { matches: (p) => p.startsWith("/backups"), roles: ADMIN_ROLES },
-  ]
+const RESTRICTED_ROUTES: {
+  matches: (pathname: string) => boolean
+  roles: Set<string>
+}[] = [
+  { matches: (p) => p.startsWith("/pipeline"), roles: MANAGEMENT_ROLES },
+  { matches: (p) => p === "/workspace/modules", roles: MANAGEMENT_ROLES },
+  {
+    matches: (p) => p.startsWith("/workspace/integrations"),
+    roles: MANAGEMENT_ROLES,
+  },
+  { matches: (p) => p.startsWith("/backups"), roles: ADMIN_ROLES },
+]
 
 function canAccessPath(pathname: string, role: string | null | undefined) {
   const rule = RESTRICTED_ROUTES.find((item) => item.matches(pathname))
@@ -171,16 +169,7 @@ const AUTH_ROUTES = new Set(["/login", "/forgot-password", "/reset-password"])
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const { user, logout } = useAuth()
-  const {
-    state,
-    role,
-    staleModules,
-    totalRecordCount,
-    setRole,
-    resetDemoData,
-    toasts,
-    dismissToast,
-  } = useWorkspace()
+  const { role, toasts, dismissToast } = useWorkspace()
 
   const isAuthRoute = AUTH_ROUTES.has(pathname)
   const collapsed = useUiStore((s) => s.sidebarCollapsed)
@@ -528,19 +517,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex shrink-0 items-center gap-2.5">
-            <StatusChip
-              dot
-              mono
-              tone={staleModules.length > 0 ? "warn" : "ok"}
-              label={`Central DB · ${fmtInt(totalRecordCount)} records`}
-              title={
-                staleModules.length > 0
-                  ? `${staleModules.length} module(s) serving last synced data`
-                  : "All active modules operational"
-              }
-              className="hidden md:inline-flex"
-            />
-
             <ThemeToggle className="bg-background shadow-none" />
 
             <div className="relative" ref={menuRef}>
@@ -581,56 +557,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </p>
                   </div>
                   <div className="p-1.5">
-                    <p className="px-2.5 py-1.5 font-mono text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
-                      Switch role perspective
-                    </p>
-                    {(Object.keys(ROLES) as RoleId[]).map((id) => {
-                      const item = ROLES[id]
-                      const active = id === role.id
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={active}
-                          onClick={() => {
-                            setRole(id)
-                            setMenuOpen(false)
-                          }}
-                          className={cn(
-                            "flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors",
-                            active
-                              ? "bg-signal-soft text-signal"
-                              : "text-foreground-2 hover:bg-surface-warm"
-                          )}
-                        >
-                          <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center">
-                            {active ? <Check className="size-3.5" /> : null}
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-xs font-semibold">
-                              {item.label}
-                            </span>
-                            <span className="block text-[11px] text-muted-foreground">
-                              {item.blurb}
-                            </span>
-                          </span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                  <div className="border-t border-border-soft p-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        resetDemoData()
-                        setMenuOpen(false)
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-foreground-2 transition-colors hover:bg-surface-warm"
-                    >
-                      <RotateCcw className="size-3.5 text-muted-foreground" />
-                      <span>Reset workspace to empty</span>
-                    </button>
                     {user ? (
                       <button
                         type="button"
@@ -641,7 +567,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-foreground-2 transition-colors hover:bg-surface-warm"
                       >
                         <LogOut className="size-3.5 text-muted-foreground" />
-                        <span>Sign out</span>
+                        <span>Log out</span>
                       </button>
                     ) : (
                       <Link
