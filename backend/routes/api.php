@@ -9,12 +9,14 @@ use App\Http\Controllers\ModuleController;
 use App\Http\Controllers\ModuleRecordController;
 use App\Http\Controllers\OrderTracking\AccountingApprovalController;
 use App\Http\Controllers\OrderTracking\DealController;
+use App\Http\Controllers\OrderTracking\DeliveryController;
 use App\Http\Controllers\OrderTracking\ImportFailureController;
-use App\Http\Controllers\OrderTracking\LookupController;
-use App\Http\Controllers\OrderTracking\PurchaseOrderController;
 use App\Http\Controllers\OrderTracking\InventoryController;
 use App\Http\Controllers\OrderTracking\InvoiceController;
-use App\Http\Controllers\OrderTracking\DeliveryController;
+use App\Http\Controllers\OrderTracking\LookupController;
+use App\Http\Controllers\OrderTracking\ProductController;
+use App\Http\Controllers\OrderTracking\PurchaseOrderController;
+use App\Http\Controllers\OrderTracking\SupplierController;
 use App\Http\Controllers\OrderTracking\TechnicalController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\RoleController;
@@ -60,6 +62,18 @@ Route::prefix('v1')->group(function () {
             Route::get('/deals/{deal}/purchase-orders', [PurchaseOrderController::class, 'index'])
                 ->middleware('can:tracking.view,deal');
             Route::post('/deals/{deal}/purchase-orders', [PurchaseOrderController::class, 'store']);
+            Route::get('/products', [ProductController::class, 'index'])
+                ->middleware('can:tracking.view');
+            Route::post('/products', [ProductController::class, 'store'])
+                ->middleware('can:tracking.act');
+            Route::patch('/products/{product}', [ProductController::class, 'update'])
+                ->middleware('can:tracking.act');
+            Route::get('/suppliers', [SupplierController::class, 'index'])
+                ->middleware('can:tracking.view');
+            Route::post('/suppliers', [SupplierController::class, 'store'])
+                ->middleware('can:tracking.act');
+            Route::patch('/suppliers/{supplier}', [SupplierController::class, 'update'])
+                ->middleware('can:tracking.act');
             Route::get('/purchase-orders/{po}/preview', [PurchaseOrderController::class, 'preview']);
             Route::post('/purchase-orders/{po}/generate', [PurchaseOrderController::class, 'generate']);
             Route::get('/purchase-orders/lookup/{po_number}', [InventoryController::class, 'lookup'])
