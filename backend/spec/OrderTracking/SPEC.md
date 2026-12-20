@@ -49,11 +49,11 @@
 | Per-stage CoR checks, per-stage status, append-only history | Bitrix24 columns outside this workflow (RMA, Sales & Tech Fee, etc.) |
 | Automatic read-only import from Bitrix24 | Bitrix24 write-back and PO document layout/what "generate" outputs (deferred; stage movement comes first) |
 | Role/stage-based access, including Sales read-only progress view | Admin editor for lookup lists (later; fixed defaults ship first) |
-| Dashboards per stage (Inventory, Delivery, Collection) | Where the Python ETL runs long term (lead dev decision; see Section 9) |
+| Dashboards per stage (Inventory, Delivery, Collection) | Bulk file imports (handled by the Module Registry importer) |
 
 ### Architecture Decisions (settled)
 
-- **Per-stage CoR runs in the application layer (Laravel)** when a user submits a stage form. It is **not** part of the ETL. The ETL (`etl/SPEC.md`) stays for bulk file imports and migrations, and "Laravel remains the source of truth".
+- **Per-stage CoR runs in the application layer (Laravel)** when a user submits a stage form. It is **not** part of the ETL. The Module Registry importer (`backend/spec/ModuleRegistry/SPEC.md`) handles bulk file imports and migrations, and "Laravel remains the source of truth".
 - **Unit tracked:** `deal_number` identifies a deal and everything attached to it (PO, RR, DR, SI, payments). Inventory records received-item serials in `item_serials`. Whether that table can represent a newly assembled unit's serial is open (Section 9).
 - **Per-stage status:** every stage keeps its own status. The deal's overall status is **derived** from the stage statuses (not a single "current stage"). Technical is optional; a skipped stage is `not_required` (team assumption, Section 9).
 - **Append-only history:** history rows are never edited or deleted. A correction is a new event. Stage history, including `check.failed`, is written synchronously in the same database transaction as the action.
@@ -865,7 +865,7 @@ Build incrementally by layer, in this order of value (20/80): first make a deal 
 
 **Laravel mapping notes**
 - Per-stage checks live in the application layer, **not** in the ETL.
-- Whether the ETL stays a separate Python service or moves into Laravel is a lead dev decision and does not block this module.
+- File imports are cleaned in Laravel by the Module Registry importer. The separate Python ETL was removed.
 - The Module Registry (`aggregate_record`) is not used for this workflow. Order Tracking is one built-in feature with the deal number as its aggregate identifier (confirm with the lead dev).
 
 ---
@@ -1163,7 +1163,7 @@ Not blockers. The full question list for iFixz (split by stage and by employee/h
 | 14 | **Resolved:** walk-in and pick-up handling | Delivery is used only if the client wants it; this is rare | iFixz |
 | 15 | **Partly resolved:** payment terms and modes are confirmed; withholding rules and rounding remain pending | Seed cash, GCash, card, installment, COD and PDC; terms 7/15/30/45/60 and COD; keep withholding/rates pending | iFixz |
 | 16 | **Resolved for v1.14:** Bitrix24 inbound trigger, polling interval and overlap | Poll every 5 minutes using stage history, overlap the previous window by 5 minutes, use `BITRIX24_IMPORT_FROM`, and retry manually through `DealSource`; one retry at a time. `BITRIX24_WEBHOOK_URL` is stored only in `.env` and never logged or committed. | Lead dev |
-| 17 | Python ETL vs Laravel for the ETL | No dependency from Order Tracking | Lead dev |
+| 17 | **Resolved:** Python ETL vs Laravel for the ETL | Laravel. The Python ETL was removed; Order Tracking never depended on it | Lead dev |
 | 18 | **Resolved:** the Bitrix24 "PO #" field | It is the company's PO to its supplier; supplier POs continue to use "Supplier PO Number" fields | iFixz |
 | 19 | Is the rule one PO per supplier, or one PO per group of items? iFixz pointed to Deal #52837 (four PO numbers) rather than stating a rule | Allow several POs per deal and enforce no rule beyond `DuplicatePo` | iFixz |
 | 20 | For Technical, which Bitrix24 sales PO / Zentra purchasing PO fields are compared and whether a mismatch blocks | Do not implement `SalesPoMatch` until fields and blocking behavior are confirmed; do not assume a resolution workflow | iFixz |
