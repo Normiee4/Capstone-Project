@@ -62,10 +62,6 @@ interface WorkspaceContextValue {
   role: (typeof ROLES)[RoleId]
   can: (perm: keyof RolePermissions) => boolean
   activeModules: WorkspaceModule[]
-  staleModules: WorkspaceModule[]
-  totalRecordCount: number
-  setRole: (roleId: RoleId) => void
-  resetDemoData: () => void
   toggleRule: (moduleId: string, ruleId: string, enabled: boolean) => void
   addRule: (
     moduleId: string,
@@ -171,55 +167,6 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     () => state.modules.filter((m) => m.status === "active"),
     [state.modules]
   )
-
-  const staleModules = React.useMemo(
-    () => activeModules.filter((m) => m.source.state === "down"),
-    [activeModules]
-  )
-
-  const totalRecordCount = React.useMemo(
-    () => state.modules.reduce((acc, m) => acc + m.records.length, 0),
-    [state.modules]
-  )
-
-  const setRole = React.useCallback(
-    (roleId: RoleId) => {
-      const next = ROLES[roleId]
-      if (!next) return
-      setState((prev) => ({
-        ...prev,
-        role: roleId,
-        activity: prependActivity(prev.activity, {
-          at: new Date().toISOString(),
-          actor: next.person.name,
-          action: "Role switched",
-          detail: `${next.person.name} signed in as ${next.label}`,
-          icon: "user",
-        }),
-      }))
-      pushToast({
-        tone: "info",
-        title: `Switched to ${next.label}`,
-        detail: next.person.name,
-      })
-    },
-    [pushToast]
-  )
-
-  const resetDemoData = React.useCallback(() => {
-    const fresh = createInitialState()
-    setState(fresh)
-    try {
-      window.localStorage.removeItem(STORAGE_KEY)
-    } catch {
-      // Ignore
-    }
-    pushToast({
-      tone: "ok",
-      title: "Sample data restored",
-      detail: "Workspace reset to seeded V2 state",
-    })
-  }, [pushToast])
 
   const toggleRule = React.useCallback(
     (moduleId: string, ruleId: string, enabled: boolean) => {
@@ -868,10 +815,6 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     role,
     can,
     activeModules,
-    staleModules,
-    totalRecordCount,
-    setRole,
-    resetDemoData,
     toggleRule,
     addRule,
     removeRule,

@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
-// Not RefreshDatabase: SQLite cannot disable foreign keys inside its wrapping transaction.
+// Not RefreshDatabase: its wrapping transaction would hide whether a restore commits its own.
 class BackupTest extends TestCase
 {
     private User $admin;

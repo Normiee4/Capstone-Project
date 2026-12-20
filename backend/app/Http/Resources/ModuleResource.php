@@ -20,7 +20,7 @@ class ModuleResource extends JsonResource
             'type' => $this->type,
             'status' => $this->status,
             'connection_status' => $this->connection_status,
-            'connection_config' => $this->connection_config,
+            'connection_config' => $this->maskedConnectionConfig(),
             'fields' => $this->whenLoaded('fields', fn () => $this->fields->map(fn ($f) => [
                 'field_id' => $f->field_id,
                 'field_name' => $f->field_name,

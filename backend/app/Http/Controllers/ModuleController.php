@@ -126,15 +126,18 @@ class ModuleController extends Controller
             ? $this->pipeline->parseCsv($request->file('import_file'))
             : $request->validated('records', []);
 
-        $result = $this->recordService->import($module, $rows, 'import');
+        $result = $this->recordService->import($module, $rows, 'import', skipInvalid: true);
 
         if ($request->hasFile('import_file')) {
-            $this->recordService->keepUpload($module, $request->file('import_file'));
+            $this->recordService->keepFiles($module, $request->file('import_file'), $result);
         }
 
         return response()->json([
             'data' => [
                 'imported_count' => $result['imported_count'],
+                'rejected_count' => $result['rejected_count'],
+                'duplicate_count' => $result['duplicate_count'],
+                'errors' => $result['errors'],
             ],
         ], 201);
     }

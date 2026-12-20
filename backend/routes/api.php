@@ -3,6 +3,7 @@
 use App\Http\Controllers\ActivityController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\BackupController;
 use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\ModuleController;
@@ -14,9 +15,7 @@ use App\Http\Controllers\OrderTracking\ImportFailureController;
 use App\Http\Controllers\OrderTracking\InventoryController;
 use App\Http\Controllers\OrderTracking\InvoiceController;
 use App\Http\Controllers\OrderTracking\LookupController;
-use App\Http\Controllers\OrderTracking\ProductController;
 use App\Http\Controllers\OrderTracking\PurchaseOrderController;
-use App\Http\Controllers\OrderTracking\SupplierController;
 use App\Http\Controllers\OrderTracking\TechnicalController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\RoleController;

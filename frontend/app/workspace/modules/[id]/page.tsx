@@ -28,6 +28,7 @@ import { Label } from "@/components/ui/label"
 import { Select } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { ModuleDashboard } from "@/components/modules/module-dashboard"
+import { RecordDetails } from "@/components/modules/record-details"
 import { ApiError } from "@/lib/api/client"
 import { modulesApi } from "@/lib/api/modules"
 import { useAuth } from "@/lib/auth"
@@ -278,7 +279,17 @@ export default function ModuleDetailPage() {
       const res = await modulesApi.importRecords(moduleId, {
         importFile,
       })
-      setNotice(`Imported ${res.imported_count} record(s).`)
+      setNotice(
+        `Imported ${res.imported_count} record(s). Rejected ${res.rejected_count}, duplicates removed ${res.duplicate_count}.`
+      )
+      if (res.rejected_count > 0) {
+        setError(
+          res.errors
+            .map((e) => `Row ${e.row}: ${e.errors?.join(" ")}`)
+            .slice(0, 5)
+            .join(" ")
+        )
+      }
       setImportFile(null)
       await loadRecords()
     } catch (err) {
@@ -538,7 +549,15 @@ export default function ModuleDetailPage() {
                       value={endpoint}
                       onChange={(e) => setEndpoint(e.target.value)}
                       disabled={!canManage}
+                      aria-describedby="edit-endpoint-hint"
                     />
+                    <p
+                      id="edit-endpoint-hint"
+                      className="text-xs text-muted-foreground"
+                    >
+                      Hidden parts show as ********. Leave them to keep the
+                      saved URL, or enter a full new one.
+                    </p>
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="edit-protocol">Protocol</Label>
@@ -1021,7 +1040,7 @@ export default function ModuleDetailPage() {
                         <th className="px-4 py-2.5">Aggregate key</th>
                         <th className="px-4 py-2.5">Status</th>
                         <th className="px-4 py-2.5">Source</th>
-                        <th className="px-4 py-2.5">Payload</th>
+                        <th className="px-4 py-2.5">Details</th>
                         <th className="px-4 py-2.5 text-right">Actions</th>
                       </tr>
                     </thead>
@@ -1040,8 +1059,11 @@ export default function ModuleDetailPage() {
                           <td className="px-4 py-2.5 text-xs text-muted-foreground">
                             {rec.source ?? "manual"}
                           </td>
-                          <td className="max-w-sm truncate px-4 py-2.5 font-mono text-xs text-muted-foreground">
-                            {JSON.stringify(rec.payload)}
+                          <td className="max-w-sm min-w-72 px-4 py-2.5">
+                            <RecordDetails
+                              record={rec}
+                              fields={mod.fields ?? []}
+                            />
                           </td>
                           <td className="px-4 py-2.5 text-right">
                             {canArchiveRecords && rec.status !== "archived" ? (

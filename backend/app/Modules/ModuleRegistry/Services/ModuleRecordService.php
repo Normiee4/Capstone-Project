@@ -9,6 +9,7 @@ use App\Modules\IAM\Services\AuditService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -20,21 +21,29 @@ class ModuleRecordService
     ) {}
 
     /**
-     * Validate and bulk-import records into a module.
+     * Clean, validate and bulk-import records into a module.
+     *
+     * With $skipInvalid the good rows are saved and the bad ones returned.
+     * Otherwise one bad row stops the import.
      *
      * @param  list<array<string, mixed>>  $rows
-     * @return array{imported_count: int, records: list<ModuleRecord>}
+     * @return array{imported_count: int, records: list<ModuleRecord>, valid_rows: list<array<string, mixed>>, rejected_count: int, duplicate_count: int, errors: list<array<string, mixed>>}
      */
-    public function import(Module $module, array $rows, string $source = 'import', ?int $assignedTo = null): array
+    public function import(Module $module, array $rows, string $source = 'import', ?int $assignedTo = null, bool $skipInvalid = false): array
     {
         $validation = $this->pipeline->validateBatch($module, $rows);
 
-        if ($validation['invalid_count'] > 0) {
+        if ($validation['invalid_count'] > 0 && (! $skipInvalid || $validation['valid_count'] === 0)) {
             throw ValidationException::withMessages([
                 'records' => ['One or more rows failed schema or pipeline validation.'],
-                'row_errors' => $validation['errors'],
+                'row_errors' => array_map(
+                    static fn (array $error) => "Row {$error['row']}: ".implode(' ', $error['errors']),
+                    $validation['errors'],
+                ),
             ]);
         }
+
+        $rows = $validation['valid_rows'];
 
         $firstField = $module->fields()->first()?->field_name;
         $created = DB::transaction(function () use ($module, $rows, $source, $assignedTo, $firstField): array {
@@ -64,28 +73,69 @@ class ModuleRecordService
 
         $this->audit->log('records.imported', $module, [
             'count' => count($created),
+            'rejected' => $validation['invalid_count'],
+            'duplicates' => $validation['duplicate_count'],
             'source' => $source,
         ]);
 
         return [
             'imported_count' => count($created),
             'records' => $created,
+            'valid_rows' => $rows,
+            'rejected_count' => $validation['invalid_count'],
+            'duplicate_count' => $validation['duplicate_count'],
+            'errors' => $validation['errors'],
         ];
     }
 
-    /** Keep the original import file on the default disk, under imports/{module}. */
-    public function keepUpload(Module $module, UploadedFile $file): void
+    /**
+     * Keep the original file under imports/{module}, with the cleaned and rejected
+     * rows in subfolders under the same name. All go to the default disk.
+     *
+     * @param  array{valid_rows: list<array<string, mixed>>, errors: list<array<string, mixed>>}  $result
+     */
+    public function keepFiles(Module $module, UploadedFile $file, array $result): void
     {
-        $name = Str::slug(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME)) ?: 'import';
-        $path = $file->storeAs(
-            "imports/{$module->module_id}",
-            now()->format('Ymd-His').'_'.Str::lower(Str::random(6)).'_'.Str::limit($name, 80, '').'.csv',
+        $directory = "imports/{$module->module_id}";
+        $original = Str::slug(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME)) ?: 'import';
+        $name = now()->format('Ymd-His').'_'.Str::lower(Str::random(6)).'_'.Str::limit($original, 80, '').'.csv';
+
+        $rejected = array_map(
+            static fn (array $error) => $error['data'] + ['rejected_because' => implode(' ', $error['errors'])],
+            $result['errors'],
         );
 
+        $stored = $file->storeAs($directory, $name) !== false
+            && $this->storeCsv("{$directory}/cleaned/{$name}", $result['valid_rows'])
+            && ($rejected === [] || $this->storeCsv("{$directory}/rejected/{$name}", $rejected));
+
         // The records are already saved, so a storage failure must not fail the import.
-        if ($path === false) {
-            Log::warning('Import file could not be stored.', ['module_id' => $module->module_id]);
+        if (! $stored) {
+            Log::warning('Import files could not be stored.', ['module_id' => $module->module_id]);
         }
+    }
+
+    /** @param  list<array<string, mixed>>  $rows  rows from one CSV, so they share the same columns */
+    private function storeCsv(string $path, array $rows): bool
+    {
+        $handle = fopen('php://temp', 'w+b');
+
+        if ($rows !== []) {
+            fputcsv($handle, array_keys($rows[0]), escape: '');
+        }
+
+        foreach ($rows as $row) {
+            fputcsv($handle, $row, escape: '');
+        }
+
+        rewind($handle);
+        $stored = Storage::put($path, $handle);
+
+        if (is_resource($handle)) {
+            fclose($handle);
+        }
+
+        return $stored !== false;
     }
 
     /**

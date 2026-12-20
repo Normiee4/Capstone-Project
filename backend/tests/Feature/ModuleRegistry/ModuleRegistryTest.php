@@ -278,4 +278,41 @@ class ModuleRegistryTest extends TestCase
             ->assertJsonPath('data.tasks.completed', 1)
             ->assertJsonStructure(['data' => ['bandwidth', 'performance']]);
     }
+
+    public function test_connection_urls_are_hidden_and_survive_being_saved_back(): void
+    {
+        $admin = $this->actor('super_admin');
+        $secretUrl = 'https://crm.example.test/rest/999/fake-token/';
+        $hiddenUrl = 'https://crm.example.test/********';
+        $module = Module::factory()->create([
+            'department_id' => $this->sales->department_id,
+            'type' => 'external',
+            'connection_status' => 'connected',
+            'connection_config' => ['endpoint' => $secretUrl, 'sync_interval' => '5m'],
+        ]);
+        $url = "/api/v1/modules/{$module->module_id}";
+
+        foreach ([$admin, $this->actor('dept_head', $this->sales), $this->actor('employee', $this->sales)] as $user) {
+            foreach (['/api/v1/modules', $url] as $path) {
+                $response = $this->actingAs($user, 'sanctum')->getJson($path)->assertOk();
+                $this->assertStringNotContainsString('fake-token', $response->getContent());
+                $this->assertStringContainsString('crm.example.test', $response->getContent());
+            }
+        }
+
+        $this->actingAs($admin, 'sanctum')
+            ->putJson($url, ['connection_config' => ['endpoint' => $hiddenUrl, 'sync_interval' => '15m']])
+            ->assertOk()
+            ->assertJsonPath('data.connection_config.endpoint', $hiddenUrl);
+        $this->assertSame(['endpoint' => $secretUrl, 'sync_interval' => '15m'], $module->fresh()->connection_config);
+
+        $this->putJson($url, ['connection_config' => ['endpoint' => 'https://other.example.test/********']])
+            ->assertUnprocessable();
+        $this->assertSame($secretUrl, $module->fresh()->connection_config['endpoint']);
+
+        $this->putJson($url, ['connection_config' => ['endpoint' => 'https://new.example.test/hook?key=new-secret']])
+            ->assertOk()
+            ->assertJsonPath('data.connection_config.endpoint', 'https://new.example.test/********');
+        $this->assertSame('https://new.example.test/hook?key=new-secret', $module->fresh()->connection_config['endpoint']);
+    }
 }

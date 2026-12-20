@@ -2,11 +2,14 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
+import { useQueryClient } from "@tanstack/react-query"
 import { authApi } from "@/lib/api/auth"
 import {
+  ApiError,
   clearStoredTokens,
   getAccessToken,
   getRefreshToken,
+  refreshAccessToken,
   setStoredTokens,
 } from "@/lib/api/client"
 import type { User } from "@/lib/types"
@@ -25,6 +28,7 @@ const AuthContext = React.createContext<AuthContextValue | null>(null)
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter()
+  const queryClient = useQueryClient()
   const [user, setUser] = React.useState<User | null>(null)
   const [isLoading, setIsLoading] = React.useState(true)
 
@@ -88,19 +92,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const logout = React.useCallback(async () => {
-    const refreshToken = getRefreshToken()
     try {
       if (getAccessToken()) {
-        await authApi.logout(refreshToken)
+        try {
+          await authApi.logout(getRefreshToken())
+        } catch (error) {
+          // The access token expired, but the server still holds the 30-day
+          // refresh token. Renew once so logout can revoke the session.
+          if (!(error instanceof ApiError) || error.status !== 401) throw error
+          if (await refreshAccessToken()) {
+            await authApi.logout(getRefreshToken())
+          }
+        }
       }
     } catch {
-      // Clear local session even if the backend token already expired.
+      // Log out of this browser even if the server cannot be reached.
     } finally {
       clearStoredTokens()
+      queryClient.clear()
       setUser(null)
       router.push("/login")
     }
-  }, [router])
+  }, [router, queryClient])
 
   const hasAction = React.useCallback(
     (action: string) => {
