@@ -278,7 +278,17 @@ export default function ModuleDetailPage() {
       const res = await modulesApi.importRecords(moduleId, {
         importFile,
       })
-      setNotice(`Imported ${res.imported_count} record(s).`)
+      setNotice(
+        `Imported ${res.imported_count} record(s). Rejected ${res.rejected_count}, duplicates removed ${res.duplicate_count}.`
+      )
+      if (res.rejected_count > 0) {
+        setError(
+          res.errors
+            .map((e) => `Row ${e.row}: ${e.errors?.join(" ")}`)
+            .slice(0, 5)
+            .join(" ")
+        )
+      }
       setImportFile(null)
       await loadRecords()
     } catch (err) {

@@ -2,6 +2,7 @@ import { apiRequest, type RequestOptions } from "./client"
 import type {
   ConnectionConfig,
   ConnectionStatus,
+  ImportResult,
   ModuleField,
   ModuleItem,
   ModuleOverview,
@@ -148,7 +149,7 @@ export const modulesApi = {
       body = { records: input.records ?? [] }
     }
 
-    const res = await apiRequest<{ data: { imported_count: number } }>(
+    const res = await apiRequest<{ data: ImportResult }>(
       `/modules/${moduleId}/import`,
       {
         method: "POST",
@@ -158,11 +159,7 @@ export const modulesApi = {
     return res.data
   },
 
-  listRecords(
-    moduleId: number | string,
-    page = 1,
-    options?: RequestOptions
-  ) {
+  listRecords(moduleId: number | string, page = 1, options?: RequestOptions) {
     return apiRequest<PaginatedResponse<ModuleRecord>>(
       `/modules/${moduleId}/records?page=${page}`,
       options

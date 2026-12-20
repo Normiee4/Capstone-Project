@@ -32,6 +32,8 @@ No new tables. Files on the default disk are the source of truth, so the list su
 | `backups/backup_<UTC time>_<trigger>_<records>_<random>.jsonl.gz` | One backup. Trigger is `manual`, `scheduled` or `pre-restore` |
 | `backups/settings.json` | Schedule: frequency, time, timezone, retention |
 | `imports/<module_id>/<UTC time>_<random>_<name>.csv` | Original import file |
+| `imports/<module_id>/cleaned/<same name>` | Rows saved, after cleaning |
+| `imports/<module_id>/rejected/<same name>` | Rejected rows with the reason, if any |
 
 Laravel creates the folders on first use. They are ignored by Git.
 
@@ -75,7 +77,7 @@ All paths start with `/api/v1/backups` and use `auth:sanctum`, `user.active` and
 
 ## 6. Implementation Plan
 
-1. **Application Layer:** `BackupService`, `ModuleRecordService::keepUpload()`.
+1. **Application Layer:** `BackupService`, `ModuleRecordService::keepFiles()`.
 2. **Scheduling:** `php artisan backups:run`, started by the Laravel scheduler when due.
 3. **HTTP Layer:** `BackupController` and Next.js proxy routes.
 4. **Client:** `/backups` page. The browser-only demo code was removed.
