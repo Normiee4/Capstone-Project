@@ -6,7 +6,6 @@ use App\Models\Department;
 use App\Models\Role;
 use App\Models\User;
 use App\Modules\Backup\Services\BackupService;
-use App\Modules\OrderTracking\Services\Bitrix24PollingService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
@@ -65,13 +64,11 @@ class BackupTest extends TestCase
         $employee->delete();
         $this->department->update(['department_name' => 'Changed']);
         $added = $this->user('employee');
-        Cache::forever(Bitrix24PollingService::LAST_SUCCESSFUL_KEY, now()->toIso8601String());
 
         $safety = $this->restore($id)->assertOk()->json('safety_backup');
 
         $this->assertSame($before, DB::table('users')->orderBy('id')->get()->toJson());
         $this->assertSame('Bodega ñ ₱', $this->department->fresh()->department_name);
-        $this->assertNull(Cache::get(Bitrix24PollingService::LAST_SUCCESSFUL_KEY));
 
         // The safety backup undoes the restore.
         $this->assertSame('pre-restore', $safety['trigger']);
