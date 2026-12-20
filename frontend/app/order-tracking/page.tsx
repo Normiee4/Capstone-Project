@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { Lock } from "lucide-react"
+import { useAuth } from "@/lib/auth"
 import { useDealsList } from "@/lib/order-tracking/hooks/use-deals-list"
 import {
   Banner,
@@ -11,6 +12,7 @@ import {
 } from "@/components/ui/workspace-ui"
 import { DealFilters } from "@/components/order-tracking/deal-filters"
 import { DealsTable } from "@/components/order-tracking/deals-table"
+import { ImportFailures } from "@/components/order-tracking/import-failures"
 
 function ListSkeleton() {
   return (
@@ -27,6 +29,7 @@ function ListSkeleton() {
 
 export default function OrderTrackingListPage() {
   const list = useDealsList()
+  const { hasAction } = useAuth()
 
   if (list.authLoading) return <ListSkeleton />
 
@@ -77,21 +80,24 @@ export default function OrderTrackingListPage() {
   }
 
   return (
-    <Panel>
-      <DealFilters
-        status={list.status}
-        search={list.search}
-        onStatus={list.onStatus}
-        onSearch={list.onSearch}
-      />
-      <DealsTable
-        data={list.deals.data}
-        isLoading={list.deals.isPending}
-        page={list.page}
-        onPage={list.setPage}
-        filtered={list.filtered}
-        onClear={list.onClear}
-      />
-    </Panel>
+    <div className="space-y-6">
+      {hasAction("tracking.import.retry") ? <ImportFailures /> : null}
+      <Panel>
+        <DealFilters
+          status={list.status}
+          search={list.search}
+          onStatus={list.onStatus}
+          onSearch={list.onSearch}
+        />
+        <DealsTable
+          data={list.deals.data}
+          isLoading={list.deals.isPending}
+          page={list.page}
+          onPage={list.setPage}
+          filtered={list.filtered}
+          onClear={list.onClear}
+        />
+      </Panel>
+    </div>
   )
 }

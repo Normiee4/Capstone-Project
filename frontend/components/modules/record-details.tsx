@@ -3,6 +3,7 @@
 import * as React from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
+import { itemLines } from "@/lib/module-items"
 import type { ModuleField, ModuleFieldType, ModuleRecord } from "@/lib/types"
 import { dateFull } from "@/lib/workspace/format"
 
@@ -30,6 +31,8 @@ function isEmpty(value: unknown): boolean {
 
 function fieldText(value: unknown, type?: ModuleFieldType): string {
   if (typeof value === "boolean") return value ? "Yes" : "No"
+  const lines = itemLines(value)
+  if (lines) return lines.join("; ")
   if (Array.isArray(value)) return value.map((v) => fieldText(v)).join(", ")
   if (typeof value === "object") return JSON.stringify(value)
   if (type === "amount" && Number.isFinite(Number(value))) {
@@ -52,6 +55,10 @@ function FieldValue({
   type?: ModuleFieldType
 }) {
   const text = fieldText(value, type)
+  // A field of type text holds the same list joined with "; ".
+  const lines =
+    itemLines(value) ??
+    (name === "items" && text.includes("; ") ? text.split("; ") : null)
 
   if (/^https?:\/\/\S+$/.test(text)) {
     return (
@@ -65,11 +72,10 @@ function FieldValue({
       </a>
     )
   }
-  // The Bitrix24 sync joins a deal's products with "; ".
-  if (name === "items" && text.includes("; ")) {
+  if (lines) {
     return (
       <ul className="space-y-1">
-        {text.split("; ").map((item, index) => (
+        {lines.map((item, index) => (
           <li key={index}>{item}</li>
         ))}
       </ul>

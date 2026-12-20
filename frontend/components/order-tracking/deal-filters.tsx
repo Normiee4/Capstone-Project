@@ -31,7 +31,7 @@ export function DealFilters({
         <input
           type="search"
           aria-label="Search deal number"
-          placeholder="Search deal number"
+          placeholder="Search deal number or client"
           value={search}
           onChange={(event) => onSearch(event.target.value)}
           className="h-10 w-full rounded-lg border border-border bg-background pr-4 pl-9 text-sm text-foreground"

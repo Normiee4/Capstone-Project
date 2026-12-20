@@ -29,6 +29,7 @@ import { Select } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { ModuleDashboard } from "@/components/modules/module-dashboard"
 import { RecordDetails } from "@/components/modules/record-details"
+import { SyncHistory } from "@/components/modules/sync-history"
 import { ApiError } from "@/lib/api/client"
 import { modulesApi } from "@/lib/api/modules"
 import { useAuth } from "@/lib/auth"
@@ -73,6 +74,7 @@ export default function ModuleDetailPage() {
   const [connectionStatus, setConnectionStatus] =
     React.useState<ConnectionStatus>("n/a")
   const [endpoint, setEndpoint] = React.useState("")
+  const [createsDeals, setCreatesDeals] = React.useState(false)
   const [protocol, setProtocol] = React.useState("REST")
   const [syncInterval, setSyncInterval] = React.useState("15m")
   const [fields, setFields] = React.useState<ModuleField[]>([])
@@ -107,6 +109,7 @@ export default function ModuleDetailPage() {
     setEndpoint(String(item.connection_config?.endpoint ?? ""))
     setProtocol(String(item.connection_config?.protocol ?? "REST"))
     setSyncInterval(String(item.connection_config?.sync_interval ?? "15m"))
+    setCreatesDeals(item.creates_deals)
     setFields(item.fields ?? [])
     setRules(item.pipeline_rules ?? [])
   }, [])
@@ -180,6 +183,7 @@ export default function ModuleDetailPage() {
                 sync_interval: syncInterval.trim() || undefined,
               }
             : null,
+        creates_deals: createsDeals,
         fields: fields
           .filter((f) => f.field_name.trim().length > 0)
           .map((f, index) => ({
@@ -593,6 +597,25 @@ export default function ModuleDetailPage() {
                 />
               </div>
 
+              <label className="flex items-start gap-2.5 text-sm">
+                <input
+                  type="checkbox"
+                  checked={createsDeals}
+                  onChange={(e) => setCreatesDeals(e.target.checked)}
+                  disabled={!canManage}
+                  className="mt-0.5 size-4 rounded border-input"
+                />
+                <span>
+                  <span className="font-medium">
+                    Create Order Tracking deals from these records
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    A record with the stage Deal won becomes a deal. Saving adds
+                    the fields a deal needs.
+                  </span>
+                </span>
+              </label>
+
               {type === "external" ? (
                 <div className="grid gap-4 rounded-md border border-border bg-muted/30 p-4 sm:grid-cols-3">
                   <div className="space-y-1.5 sm:col-span-2">
@@ -712,6 +735,7 @@ export default function ModuleDetailPage() {
                       <option value="amount">amount</option>
                       <option value="date">date</option>
                       <option value="status">status</option>
+                      <option value="items">items</option>
                     </Select>
                     <label className="flex items-center gap-1.5 px-2 text-xs text-muted-foreground">
                       <input
@@ -791,6 +815,10 @@ export default function ModuleDetailPage() {
             </CardContent>
           </Card>
         </form>
+      ) : null}
+
+      {tab === "schema" && canManage && mod.type === "external" ? (
+        <SyncHistory moduleId={mod.module_id} />
       ) : null}
 
       {tab === "pipeline" ? (

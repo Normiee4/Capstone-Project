@@ -21,7 +21,8 @@ export interface AuthTokenResponse {
 export type ModuleType = "native" | "external"
 export type ModuleStatus = "active" | "inactive"
 export type ConnectionStatus = "connected" | "disconnected" | "pending" | "n/a"
-export type ModuleFieldType = "int" | "amount" | "text" | "date" | "status"
+export type ModuleFieldType =
+  "int" | "amount" | "text" | "date" | "status" | "items"
 export type PipelineRuleType = "required" | "min" | "max" | "regex" | "in"
 
 export interface ModuleField {
@@ -64,10 +65,23 @@ export interface ModuleItem {
   status: ModuleStatus
   connection_status: ConnectionStatus
   connection_config: ConnectionConfig | null
+  creates_deals: boolean
   fields?: ModuleField[]
   pipeline_rules?: ModulePipelineRule[]
   created_at: string | null
   updated_at: string | null
+}
+
+export interface ModuleSyncRun {
+  sync_run_id: number
+  status: "success" | "partial" | "failed"
+  found_count: number
+  added_count: number
+  updated_count: number
+  rejected_count: number
+  message: string | null
+  started_at: string
+  finished_at: string | null
 }
 
 export interface ModuleRecord {

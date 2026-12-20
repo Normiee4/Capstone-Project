@@ -22,6 +22,7 @@ import type {
   HoldResponse,
   InvoicePreview,
   InvoiceSelections,
+  ImportFailureList,
   IssueInvoicePayload,
   IssueInvoiceResponse,
   LookupItem,
@@ -45,6 +46,7 @@ import type {
 export const otKeys = {
   all: ["order-tracking"] as const,
   deals: (p: DealListParams) => [...otKeys.all, "deals", p] as const,
+  importFailures: () => [...otKeys.all, "import-failures"] as const,
   deal: (id: string) => [...otKeys.all, "deal", id] as const,
   timeline: (id: string) => [...otKeys.all, "timeline", id] as const,
   myStages: () => [...otKeys.all, "my-stages"] as const,
@@ -78,6 +80,23 @@ export function useDeals(params: DealListParams) {
     queryKey: otKeys.deals(params),
     queryFn: () => orderTrackingApi.list(params),
     placeholderData: keepPreviousData,
+  })
+}
+
+export function useImportFailures() {
+  return useQuery<ImportFailureList, ApiError>({
+    queryKey: otKeys.importFailures(),
+    queryFn: () => orderTrackingApi.importFailures(),
+  })
+}
+
+export function useRetryImport() {
+  const queryClient = useQueryClient()
+  return useMutation<unknown, ApiError, number>({
+    mutationFn: (failureId) => orderTrackingApi.retryImport(failureId),
+    retry: false,
+    // Success adds a deal, and a failed check changes the reason.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: otKeys.all }),
   })
 }
 

@@ -93,6 +93,11 @@ function DealRow({ deal }: { deal: DealListItem }) {
         >
           {deal.deal_number}
         </Link>
+        {deal.client_name ? (
+          <span className="mt-0.5 block text-xs wrap-anywhere text-foreground-2">
+            {deal.client_name}
+          </span>
+        ) : null}
         <span className="mt-0.5 block text-xs text-muted-foreground">
           {dateFull(deal.imported_at ?? undefined)}
         </span>

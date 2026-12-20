@@ -22,7 +22,7 @@ export function ProductPicker({
 }: {
   itemName: string
   supplierId: number | null
-  product: Product | null
+  product: Pick<Product, "product_id" | "item_code" | "description"> | null
   onChange: (product: Product | null, warning?: string) => void
   disabled: boolean
 }) {

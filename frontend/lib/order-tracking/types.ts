@@ -31,6 +31,7 @@ export interface StageDetail extends StageSummary {
 export interface DealListItem {
   id: number
   deal_number: string
+  client_name: string | null
   bitrix_deal_id: string | null
   status: DealStatus
   imported_at: string | null
@@ -61,6 +62,26 @@ export interface DealItemLine {
   product_name: string
   quantity: number
   unit_price: string // decimal string, 2dp
+  // A catalog product with the same name or used for it before.
+  suggested_product: Pick<
+    Product,
+    "product_id" | "item_code" | "description"
+  > | null
+}
+
+export interface ImportFailure {
+  import_failure_id: number
+  bitrix_deal_id: string
+  deal_number: string | null
+  failed_check: string
+  reason: string
+  attempts: number
+  last_attempt_at: string
+}
+
+export interface ImportFailureList {
+  data: ImportFailure[]
+  total: number
 }
 
 export interface AccountingReview {
@@ -139,6 +160,14 @@ export interface DealDetail {
   deal_number: string
   bitrix_deal_id: string | null
   bitrix_client_ref: string
+  client: {
+    name: string | null
+    contact: string | null
+    phone: string | null
+    email: string | null
+    address: string | null
+  }
+  sales_agent: string | null
   status: DealStatus
   overall_status: DealStatus
   imported_at: string | null

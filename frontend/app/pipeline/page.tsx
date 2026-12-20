@@ -30,6 +30,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { ApiError } from "@/lib/api/client"
 import { modulesApi } from "@/lib/api/modules"
 import { useAuth } from "@/lib/auth"
+import { itemLines } from "@/lib/module-items"
 import { useWorkspace } from "@/lib/workspace/store"
 import type {
   ModuleItem,
@@ -74,7 +75,8 @@ function CleanedRows({
                 <tr key={index}>
                   {fields.map((field) => (
                     <td key={field} className="px-2 py-1.5 whitespace-nowrap">
-                      {String(values[field] ?? "—")}
+                      {itemLines(values[field])?.join("; ") ??
+                        String(values[field] ?? "—")}
                     </td>
                   ))}
                 </tr>

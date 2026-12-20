@@ -22,9 +22,14 @@ import { SupplierPicker } from "./supplier-picker"
 // Items already covered by an active PO cannot be drafted again (DuplicatePo).
 const ACTIVE_PO_STATUSES = ["generated", "partially_received", "received"]
 
+type RowProduct = Pick<
+  Product,
+  "product_id" | "item_code" | "description" | "suggested_unit_cost"
+>
+
 interface RowState {
   included: boolean
-  product: Product | null
+  product: RowProduct | null
   warning: string | null
   unitCost: string
 }
@@ -35,7 +40,7 @@ function initialRows(items: DealItemLine[]): Record<number, RowState> {
       item.deal_item_id,
       {
         included: true,
-        product: null,
+        product: item.suggested_product,
         warning: null,
         unitCost: "",
       },
@@ -108,7 +113,7 @@ function CreatePoForm({
 
   const [poNumber, setPoNumber] = React.useState("")
   const [supplier, setSupplier] = React.useState<Supplier | null>(null)
-  const [salesperson, setSalesperson] = React.useState("")
+  const [salesperson, setSalesperson] = React.useState(deal.sales_agent ?? "")
   const [remark, setRemark] = React.useState("")
   const [paymentTermId, setPaymentTermId] = React.useState("")
   const [ewt, setEwt] = React.useState(false)
@@ -499,6 +504,12 @@ function ItemRow({
               }
               disabled={busy}
             />
+            {item.suggested_product &&
+            row.product?.product_id === item.suggested_product.product_id ? (
+              <p className="text-[11px] text-muted-foreground">
+                Suggested from the product name. Check that it is the right one.
+              </p>
+            ) : null}
             {row.warning ? (
               <p role="status" className="text-[11px] text-warn-text">
                 {row.warning} The new product was saved. Check that it is not a
