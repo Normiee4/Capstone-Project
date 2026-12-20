@@ -16,6 +16,8 @@ use Illuminate\Support\Facades\DB;
 
 class DeliveryService
 {
+    public function __construct(private readonly StockService $stockService) {}
+
     public function schedule(Deal $deal, User $actor, array $data): array
     {
         return DB::transaction(function () use ($deal, $actor, $data): array {
@@ -151,6 +153,8 @@ class DeliveryService
             $delivery->delivered_at = $deliveredAt;
             $delivery->cod_collected_amount = $codAmount;
             $delivery->save();
+
+            $this->stockService->removeForDeal($deal);
 
             $deliveryStage->status = 'done';
             $deliveryStage->completed_at = now();

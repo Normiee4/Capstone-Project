@@ -25,6 +25,14 @@ class CatalogAccess
     }
 
     /**
+     * Receiving a restock PO.
+     */
+    public static function canReceive(User $user): bool
+    {
+        return $user->hasAction(Action::TRACKING_ACT, new DealStage(['stage' => 'inventory']));
+    }
+
+    /**
      * Only managers (super admin and department head) hold tracking.approve_process.
      */
     public static function canRestock(User $user): bool

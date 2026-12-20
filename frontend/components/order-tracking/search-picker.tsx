@@ -11,6 +11,7 @@ export interface PickerOption {
   id: number
   code: string
   name: string
+  note?: string
 }
 
 // A search box with a result list. The list sits in the page flow because the
@@ -161,6 +162,11 @@ export function SearchPicker({
                   {option.code}
                 </span>{" "}
                 {option.name}
+                {option.note ? (
+                  <span className="block text-xs text-muted-foreground">
+                    {option.note}
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>

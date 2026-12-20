@@ -62,6 +62,10 @@ export function ProductPicker({
         id: item.product_id,
         code: item.item_code,
         name: item.description,
+        note:
+          item.quantity_available > 0
+            ? `${item.quantity_available} available in stock`
+            : undefined,
       }))}
       isLoading={search.isFetching}
       isError={search.isError}
