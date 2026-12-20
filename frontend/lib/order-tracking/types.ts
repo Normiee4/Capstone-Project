@@ -160,7 +160,9 @@ export type TimelineEventType =
   | "po.drafted"
   | "po.terms_updated"
   | "po.generated"
+  | "rr.started"
   | "rr.generated"
+  | "rr.cost_mismatch"
 
 export interface TimelineEvent {
   event_id: number
@@ -356,6 +358,7 @@ export interface Product {
   reorder_limit: number
   default_selling_price: string | null
   quantity_on_hand: number
+  quantity_available: number // on hand, minus units held for other deals
   suggested_unit_cost?: string | null // only when searched with supplier_id
 }
 
@@ -371,10 +374,12 @@ export interface CreateProductResponse {
   warnings: ValidationWarning[]
 }
 
-// GET /purchase-orders/lookup/{po_number} — costs are never returned.
 export interface PoLookupItem {
   po_item_id: number
+  item_code: string | null
+  is_serialized: boolean
   product_name: string
+  unit_cost: string
   quantity_ordered: number
   quantity_received: number
   quantity_open: number
@@ -383,37 +388,54 @@ export interface PoLookupItem {
 export interface PurchaseOrderLookup {
   po_id: number
   po_number: string
-  deal_id: number
-  deal_number: string
+  deal_id: number | null // null on restock POs
+  deal_number: string | null
   source_type: PoSourceType
   supplier_name: string | null
   status: PoStatus
+  active_report: ReceivingReport | null // saved but not posted yet
   items: PoLookupItem[]
 }
 
 export interface ReceivePayload {
-  po_number: string
-  dr_number?: string | null
-  items: { po_item_id: number; quantity: number; serials?: string[] }[]
+  dr_number: string | null
+  supplier_invoice_number: string | null
+  items: {
+    po_item_id: number
+    quantity: number
+    unit_cost: string
+    serials: string[]
+  }[]
 }
 
-export interface ReceiveReportItem {
+export type ReceivingReportStatus = "active" | "partial" | "posted"
+
+export interface ReceivingReportItem {
   rr_item_id: number
   po_item_id: number
   product_name: string
   quantity_received: number
+  unit_cost: string
+  total: string
   serials: string[]
 }
 
-export interface ReceiveResponse {
+export interface ReceivingReport {
   rr_id: number
   rr_number: string
   po_id: number
   po_number: string
-  deal_id: number
+  deal_id: number | null
   dr_number: string | null
-  status: "complete" | "partial"
-  items: ReceiveReportItem[]
+  supplier_invoice_number: string | null
+  status: ReceivingReportStatus
+  posted_by: number | null
+  posted_at: string | null
+  items: ReceivingReportItem[]
+}
+
+export interface ReceiveResponse extends ReceivingReport {
   po_status: PoStatus
-  stages: { inventory: StageStatus }
+  stages: { inventory: StageStatus } | null // null on restock POs
+  warnings: ValidationWarning[]
 }

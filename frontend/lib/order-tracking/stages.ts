@@ -5,6 +5,7 @@ import type {
   DealStatus,
   PoSourceType,
   PoStatus,
+  ReceivingReportStatus,
   StageKey,
   StageStatus,
   StageSummary,
@@ -63,6 +64,15 @@ export const PO_STATUS_META: Record<PoStatus, { tone: Tone; label: string }> = {
   cancelled: { tone: "danger", label: "Cancelled" },
 }
 
+export const RR_STATUS_META: Record<
+  ReceivingReportStatus,
+  { tone: Tone; label: string }
+> = {
+  active: { tone: "signal", label: "Active" },
+  partial: { tone: "warn", label: "Partial" },
+  posted: { tone: "ok", label: "Posted" },
+}
+
 export const PO_SOURCE_LABELS: Record<PoSourceType, string> = {
   customer_order: "Customer order",
   restock: "Restock",
@@ -79,7 +89,9 @@ export const EVENT_LABELS: Record<TimelineEventType, string> = {
   "po.drafted": "PO drafted",
   "po.terms_updated": "PO terms changed",
   "po.generated": "PO generated",
-  "rr.generated": "Receiving report generated",
+  "rr.started": "Receiving report saved",
+  "rr.generated": "Receiving report posted",
+  "rr.cost_mismatch": "Supplier cost differs from PO",
 }
 
 // Statuses that keep a stage "open" (drives focusStage).
