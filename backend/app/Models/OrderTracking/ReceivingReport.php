@@ -12,19 +12,28 @@ class ReceivingReport extends Model
     use HasFactory;
 
     protected $primaryKey = 'rr_id';
+
     protected $keyType = 'int';
+
     public $incrementing = true;
 
     protected $fillable = [
         'rr_number',
         'po_id',
         'dr_number',
+        'supplier_invoice_number',
         'status',
+        'posted_by',
+        'posted_at',
     ];
 
     protected function casts(): array
     {
-        return ['po_id' => 'integer'];
+        return [
+            'po_id' => 'integer',
+            'posted_by' => 'integer',
+            'posted_at' => 'datetime',
+        ];
     }
 
     public function purchaseOrder(): BelongsTo

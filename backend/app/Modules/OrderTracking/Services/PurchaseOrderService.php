@@ -393,6 +393,28 @@ class PurchaseOrderService
         });
     }
 
+    /**
+     * A restock PO has no deal items to check and no stage to move.
+     */
+    public function generateRestock(PurchaseOrder $po): array
+    {
+        return DB::transaction(function () use ($po): array {
+            $lockedPo = PurchaseOrder::query()
+                ->where('po_id', $po->po_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedPo->status !== 'draft') {
+                return $this->lockedFailure();
+            }
+
+            $lockedPo->status = 'generated';
+            $lockedPo->save();
+
+            return [...$this->previewShape($lockedPo), 'stages' => null];
+        });
+    }
+
     private function recordCreateFailure(Deal $deal, User $actor, array $failure): array
     {
         StageEvent::create([

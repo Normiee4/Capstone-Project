@@ -77,6 +77,8 @@ Route::prefix('v1')->group(function () {
                 ->middleware('can:tracking.view');
             Route::post('/products', [ProductController::class, 'store'])
                 ->middleware('can:tracking.act');
+            Route::get('/products/{product}/units', [ProductController::class, 'units'])
+                ->middleware('can:tracking.view');
             Route::patch('/products/{product}', [ProductController::class, 'update'])
                 ->middleware('can:tracking.act');
             Route::get('/suppliers', [SupplierController::class, 'index'])
@@ -91,6 +93,12 @@ Route::prefix('v1')->group(function () {
                 ->middleware('can:tracking.act');
             Route::post('/receiving-reports', [InventoryController::class, 'receive'])
                 ->middleware('can:tracking.act');
+            Route::patch('/receiving-reports/{rr}', [InventoryController::class, 'update'])
+                ->middleware('can:tracking.act');
+            Route::post('/receiving-reports/{rr}/post', [InventoryController::class, 'post'])
+                ->middleware('can:tracking.act');
+            Route::get('/deals/{deal}/receiving-reports', [InventoryController::class, 'index'])
+                ->middleware('can:tracking.view,deal');
             Route::post('/deals/{deal}/inventory/route', [TechnicalController::class, 'route'])
                 ->middleware('can:tracking.act');
             Route::post('/deals/{deal}/technical/approve', [TechnicalController::class, 'approve'])
