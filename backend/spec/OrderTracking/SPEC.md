@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v2.0` (modified, breaking: catalog, suppliers and Purchasing rework; see Revision History)
+- **Version:** `v2.1` (modified: clarified restock approval and catalog limits; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -13,6 +13,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v2.1 | **Modified (2026-12-20).** Clarified v2.0 before building it: a restock PO is approved by the manager who creates it (team default, Open Item 60), the stock visibility notice is sent when restocked items are received and not when the PO is created, and amounts too large to store are refused. | 3A, 4, 5, 9 |
 | v2.0 | **Modified (2026-12-20). Breaking.** Catalog, suppliers and Purchasing rework. Added `brands`, `categories`, `products` and `suppliers`, server-generated item and supplier codes, the catalog endpoints, restock PO fields, editable supplier terms and EWT per PO, the PREPAID supplier term, and stock allocation as a concept separate from PO types. **Breaking changes:** (1) `source_type` is only `customer_order` or `restock`; `reserved` is removed; (2) `supplier_id` replaces the free-text `supplier_name` on purchase orders and is required for both PO types; (3) PO items reference a product (`product_id`), and `product_name`, `quantity` and `line_total` become `description`, `quantity_ordered` and `total`; (4) creating a customer-order PO requires `salesperson_name` and `deal_remark`; (5) the PO preview shape changes. `ItemQuantity` and `DuplicatePo` are unchanged. Open Item 19 is resolved; Open Items 50-59 are added. | 1, 2, 3, 3A, 4, 5, 6, 7, 8, 9 |
 | v1.19 | **Modified (2026-12-15).** Specified the first Delivery slice: schedule and confirm, one full delivery per deal, the `deliveries` table, the COD amount check, server-recorded delivery time, activation of Collection, events and acceptance criteria. Partial delivery, release documents (DR and warranty certificate), serial matching and the Delivery dashboard are deferred (Open Items 48 and 49). | 3, 3A, 5, 8, 9 |
 | v1.18 | **Modified (2026-12-14).** Specified the first Invoicing slice: invoice preview and issue, the `sales_invoices` table, one sales invoice per deal, amounts copied from the approved Accounting review, four ordered checks, activation of Delivery, and acceptance criteria. Requiring an invoice before Delivery is a team assumption (Open Item 47). | 3, 3A, 4, 5, 8, 9 |
@@ -547,13 +548,14 @@ This block replaces the v1.10 and v1.15 contracts below wherever they differ. Co
 
 - A restock PO has no deal, so it writes no `stage_events` row and changes no deal stage. `encoded_by` and the timestamps record who created it and when.
 - A restock PO is created as `draft`. The Open Stock tag is shown for every PO with `source_type = restock`; it is not a separate column. Previewing one uses the catalog guard (read) in Section 4, because there is no deal to check.
-- Generating and receiving a restock PO stay deferred to the Inventory rework (Open Item 43).
+- Manager approval means that a manager creates the restock PO: a `super_admin` or `dept_head`. There is no separate approval step (Open Item 60). `encoded_by` is the approving manager.
+- Generating and receiving a restock PO stay deferred to the Inventory rework (Open Item 43). Employees are told about the new stock when it is received, so creating the PO sends no notice.
 
 *Create a customer-order PO*
 - Request: `po_number` (required, unique, maximum 100), `source_type`, `supplier_id`, `salesperson_name` (required, maximum 255), `deal_remark` (required), optional `payment_term_id`, `ewt`, `request_date`, `delivery_days` and `ship_to`, and `items[]` with `deal_item_id`, `product_id`, `quantity_ordered` and `unit_cost`.
 - A missing or blank `salesperson_name` or `deal_remark`, an unknown `supplier_id` or `product_id`, and a `payment_term_id` that is not an active supplier term are structural errors: Laravel's default `422`, nothing written.
 - When `payment_term_id` or `ewt` is absent from the request, it is copied from the supplier's default. When it is sent, the sent value is used, including an explicit `null` term. Changing the supplier's defaults later never changes an existing PO.
-- `description` is copied from the product, `encoded_by` is the authenticated user, and `total` is computed. None of them is accepted from the request.
+- `description` is copied from the product, `encoded_by` is the authenticated user, and `total` is computed. None of them is accepted from the request. An item or PO total above `9999999999999.99` is a structural error: `422`, nothing written.
 - `ItemQuantity` and `DuplicatePo` behave exactly as before. The service passes `quantity_ordered` to the existing `ItemQuantity` handler.
 
 *Edit terms and EWT on a PO*
@@ -892,7 +894,7 @@ Super Admin, Department Head and Department Employee (the three platform roles).
 - **Specific-target authorization:** every endpoint operating on a deal or stage must authorize against the resolved deal and relevant stage, not only the route-level permission or an unbound action. List endpoints must filter each result by the same deal/stage rules. Assignment endpoints must check the target employee and requested stage(s). An unauthorized request is refused (`403`); tests must prove a user authorized for one deal/stage cannot access or act on another.
 
 - **Catalog guard (v2.0):** products and suppliers belong to no deal, so there is no deal target or stage-status guard. Creating or editing them requires `tracking.act` for the Purchasing stage: a `super_admin` or `dept_head`, or an `employee` with a `purchasing` row in `stage_assignments`. Reading them requires `tracking.view` and either a head/admin role or at least one stage assignment, so Sales employees cannot see supplier records or costs. Controllers must check this themselves, because route middleware without a bound model passes any granted scope.
-- **Restock guard (v2.0):** a restock PO requires the catalog guard's Purchasing permission plus manager approval (v1.11). There is no deal stage to check.
+- **Restock guard (v2.0):** a restock PO requires the catalog guard's Purchasing permission plus manager approval (v1.11): the caller must be a `super_admin` or `dept_head`. There is no deal stage to check.
 - **Manual import in this slice:** `POST /api/v1/order-tracking/deals` requires `tracking.import.retry`; this permission is provisional pending iFixz confirmation.
 
 ---
@@ -917,7 +919,7 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `GET` | `/purchase-orders/{po}/preview` | `can:tracking.view` | | `200` the preview shape defined in Stage 3; `403` without deal-view authorization |
 | `POST` | `/purchase-orders/{po}/generate` | `can:tracking.act` + stage guard | | `200` preview shape plus Purchasing/Inventory stages; PO `generated` and locked; `422` `PoLocked` for a generated PO or other generate-time check failure; `403` permission or Purchasing stage guard |
 | `POST` | `/purchase-orders/{po}/re-po` | `can:tracking.act` + stage guard | | **Deferred (not in the v1.10 slice).** Existing contract retained: `201` new draft PO copying the items, with `replaces_po_id` set; `422` if the PO is not `generated` |
-| `POST` | `/purchase-orders/restock` | `can:tracking.act` + manager approval | `po_number` (required, unique, max 100), `supplier_id`, optional `payment_term_id`, `ewt`, `request_date`, `delivery_days`, `ship_to`, `items[]` `{product_id, quantity_ordered, unit_cost}` | `201` restock PO (PO preview shape) tagged `Open Stock`; stock visibility notification is sent to employees; `403` without Purchasing permission or manager approval; structural `422` |
+| `POST` | `/purchase-orders/restock` | `can:tracking.act` + manager approval | `po_number` (required, unique, max 100), `supplier_id`, optional `payment_term_id`, `ewt`, `request_date`, `delivery_days`, `ship_to`, `items[]` `{product_id, quantity_ordered, unit_cost}` | `201` restock PO (PO preview shape) tagged `Open Stock`; `403` without Purchasing permission or manager approval; structural `422` |
 | `GET` | `/products` | Catalog guard (read) | Query: `q` (item code or description), `brand_id`, `category_id`, `supplier_id`, `page` | `200` paginated products; with `supplier_id`, each product also has `suggested_unit_cost` (two-decimal string or `null`) |
 | `POST` | `/products` | Catalog guard | `brand_id`, `category_id`, `description`, nullable `cost_type`, `is_serialized`, `is_bundle`, `reorder_limit`, nullable `default_selling_price` | `201` `{ "product", "warnings": [{ "code", "message" }] }`; structural `422` |
 | `PATCH` | `/products/{product}` | Catalog guard | `description`, `cost_type`, `is_serialized`, `reorder_limit`, `default_selling_price` | `200` the product; `item_code`, `brand_id`, `category_id`, `is_bundle` and `quantity_on_hand` cannot be changed |
@@ -1368,3 +1370,4 @@ Not blockers. The full question list for iFixz (split by stage and by employee/h
 | 57 | Should the system block a second active PO for the same deal and supplier? | **Team default:** v2.0 states the rule but adds no check; `DuplicatePo` still looks at items only | iFixz / Lead dev |
 | 58 | The official brand and category code lists, and the allowed `cost_type` values | Seed brands and categories from the list iFixz provides; do not invent codes. `cost_type` is optional free text until confirmed | iFixz |
 | 59 | Bundle item codes: are three digits after the `B` and a separate count correct? Only one example was seen (`BDLACC-B004`) | **Team default:** `BBBCCC-BNNN`, counted separately from normal items of the same pair | iFixz |
+| 60 | How does a manager approve a restock PO: by creating it, or by approving a request made by Purchasing? | **Team default:** only a `super_admin` or `dept_head` can create one, and creating it is the approval | iFixz |
