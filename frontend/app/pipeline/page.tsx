@@ -39,6 +39,58 @@ import type {
 
 const RULE_TYPES: PipelineRuleType[] = ["required", "min", "max", "regex", "in"]
 
+const PREVIEW_LIMIT = 50
+
+function CleanedRows({
+  rows,
+  fields,
+}: {
+  rows: Record<string, unknown>[]
+  fields: string[]
+}) {
+  return (
+    <div className="space-y-1">
+      <div
+        className="max-h-72 overflow-auto rounded-md border"
+        role="region"
+        aria-label="Cleaned rows"
+        tabIndex={0}
+      >
+        <table className="w-full text-left text-xs">
+          <thead className="bg-muted">
+            <tr>
+              {fields.map((field) => (
+                <th key={field} scope="col" className="px-2 py-1.5 font-medium">
+                  {field}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {rows.slice(0, PREVIEW_LIMIT).map((row, index) => {
+              const values = (row.payload ?? row) as Record<string, unknown>
+              return (
+                <tr key={index}>
+                  {fields.map((field) => (
+                    <td key={field} className="px-2 py-1.5 whitespace-nowrap">
+                      {String(values[field] ?? "—")}
+                    </td>
+                  ))}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      {rows.length > PREVIEW_LIMIT && (
+        <p className="text-xs text-muted-foreground">
+          Showing the first {PREVIEW_LIMIT} of {rows.length} rows.
+        </p>
+      )}
+    </div>
+  )
+}
+
 export default function PipelinePage() {
   const { hasAction } = useAuth()
   const canManage = hasAction("modules.manage")
@@ -92,11 +144,13 @@ export default function PipelinePage() {
   }, [])
 
   React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- existing load pattern
     void loadModules()
   }, [loadModules])
 
   React.useEffect(() => {
     if (!selectedId) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- existing load pattern
       setSelectedMod(null)
       setRules([])
       return
@@ -249,8 +303,14 @@ export default function PipelinePage() {
         payload
       )
       setNotice(
-        `Imported ${result.imported_count} record(s) into ${selectedMod.name}.`
+        `Imported ${result.imported_count} record(s) into ${selectedMod.name}. Rejected ${result.rejected_count}, duplicates removed ${result.duplicate_count}.`
       )
+      setValidationResult({
+        valid_count: result.imported_count,
+        invalid_count: result.rejected_count,
+        duplicate_count: result.duplicate_count,
+        errors: result.errors,
+      })
       setImportFile(null)
       setJsonInput("")
     } catch (err) {
@@ -369,10 +429,10 @@ export default function PipelinePage() {
               Validate &amp; import records
             </CardTitle>
             <CardDescription>
-              Upload a CSV file or paste JSON records to validate against{" "}
-              {selectedMod?.name ?? "the selected module"}&apos;s schema and
-              active pipeline rules, or import directly into{" "}
-              <code>module_records</code>.
+              Upload a CSV file or paste JSON records. The preview cleans and
+              checks them without saving. Import saves the valid rows to{" "}
+              {selectedMod?.name ?? "the selected module"} and lists the
+              rejected ones. Dates like 05/03/2026 are read day first.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -422,7 +482,7 @@ export default function PipelinePage() {
                 ) : (
                   <Play className="mr-1.5 size-4" />
                 )}
-                Dry-run validate
+                Preview cleaned data
               </Button>
               <Button
                 onClick={() => void handleImport()}
@@ -450,9 +510,19 @@ export default function PipelinePage() {
                         : "secondary"
                     }
                   >
-                    Invalid: {validationResult.invalid_count ?? 0}
+                    Rejected: {validationResult.invalid_count ?? 0}
+                  </Badge>
+                  <Badge variant="secondary">
+                    Duplicates removed: {validationResult.duplicate_count ?? 0}
                   </Badge>
                 </div>
+                {validationResult.valid_rows &&
+                  validationResult.valid_rows.length > 0 && (
+                    <CleanedRows
+                      rows={validationResult.valid_rows}
+                      fields={fields.map((f) => f.field_name)}
+                    />
+                  )}
                 {Array.isArray(validationResult.errors) &&
                   validationResult.errors.length > 0 && (
                     <ul className="max-h-48 space-y-1 overflow-y-auto text-xs text-destructive">
@@ -464,7 +534,7 @@ export default function PipelinePage() {
                           {errItem.field ? `${errItem.field} — ` : ""}
                           {errItem.message ??
                             (errItem.errors
-                              ? JSON.stringify(errItem.errors)
+                              ? errItem.errors.join(" ")
                               : "Validation error")}
                         </li>
                       ))}

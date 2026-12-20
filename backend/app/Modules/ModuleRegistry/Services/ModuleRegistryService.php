@@ -50,11 +50,11 @@ class ModuleRegistryService
             : ($data['records'] ?? []);
 
         if ($rows !== []) {
-            $this->recordService->import($module, $rows, 'import');
-        }
+            $result = $this->recordService->import($module, $rows, 'import');
 
-        if ($importFile !== null) {
-            $this->recordService->keepUpload($module, $importFile);
+            if ($importFile !== null) {
+                $this->recordService->keepFiles($module, $importFile, $result);
+            }
         }
 
         $this->audit->log('module.created', $module);

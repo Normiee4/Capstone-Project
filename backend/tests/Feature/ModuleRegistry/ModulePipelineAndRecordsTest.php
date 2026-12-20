@@ -8,6 +8,7 @@ use App\Models\ModuleField;
 use App\Models\ModuleRecord;
 use App\Models\Role;
 use App\Models\User;
+use App\Modules\ModuleRegistry\Services\RecordCleaningService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -163,6 +164,73 @@ class ModulePipelineAndRecordsTest extends TestCase
             ->assertJsonStructure(['errors']);
 
         $this->assertDatabaseCount('module_records', 0);
+    }
+
+    public function test_dirty_csv_is_cleaned_in_the_preview_then_good_rows_are_imported(): void
+    {
+        Storage::fake();
+        $admin = $this->actor('super_admin');
+        $module = $this->createPurchasingModule();
+        foreach (['quantity' => 'int', 'ordered_on' => 'date'] as $name => $type) {
+            ModuleField::factory()->create([
+                'module_id' => $module->module_id, 'field_name' => $name, 'field_type' => $type, 'is_required' => false,
+            ]);
+        }
+
+        $csv = "\xEF\xBB\xBFpo_number,amount,status,quantity,ordered_on\n"
+            ."  PO-1 ,\"₱38,000.50\",DRAFT,\"1,200\",05/03/2026\n"
+            ."PO-1,PHP 38000.50,draft,1200,\"Mar 5, 2026\"\n"   // same as row 1 once cleaned
+            ."PO-2,500,aproved,N/A,5-Mar-26\n"
+            ."PO-3,null,draft,1,2026-03-05\n"
+            ."PO-4,abc,draft,1,2026-03-05\n"
+            ."PO-5,\"1,50\",draft,1,12/25/2026\n"
+            .",,,,\n";
+        $upload = fn () => ['import_file' => UploadedFile::fake()->createWithContent('dirty.csv', $csv)];
+        $url = "/api/v1/modules/{$module->module_id}";
+        $this->actingAs($admin, 'sanctum');
+
+        $preview = $this->post("{$url}/pipeline/validate", $upload(), ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('data.valid_count', 2)
+            ->assertJsonPath('data.duplicate_count', 1)
+            ->assertJsonPath('data.valid_rows.0', [
+                'po_number' => 'PO-1', 'amount' => 38000.5, 'status' => 'draft', 'quantity' => 1200, 'ordered_on' => '2026-03-05',
+            ])
+            ->assertJsonPath('data.valid_rows.1.status', 'approved')
+            ->assertJsonPath('data.valid_rows.1.quantity', null)
+            ->assertJsonPath('data.valid_rows.1.ordered_on', '2026-03-05');
+
+        $this->assertSame([4, 5, 6, 7], array_column($preview->json('data.errors'), 'row'));
+        $this->assertSame(["Field 'amount' is required."], $preview->json('data.errors.0.errors'));
+        $this->assertCount(2, $preview->json('data.errors.2.errors'));
+        $this->assertDatabaseCount('module_records', 0);
+        $this->assertSame([], Storage::allFiles());
+
+        $this->post("{$url}/import", $upload(), ['Accept' => 'application/json'])
+            ->assertCreated()
+            ->assertJsonPath('data.imported_count', 2)
+            ->assertJsonPath('data.rejected_count', 4);
+
+        $this->assertDatabaseCount('module_records', 2);
+        $this->assertSame(38000.5, ModuleRecord::where('aggregate_key', 'PO-1')->sole()->payload['amount']);
+
+        $folder = "imports/{$module->module_id}";
+        $this->assertSame($csv, Storage::get(Storage::files($folder)[0]));
+        $this->assertStringContainsString('PO-1,38000.5,draft,1200,2026-03-05', Storage::get(Storage::files("{$folder}/cleaned")[0]));
+        $this->assertStringContainsString('rejected_because', Storage::get(Storage::files("{$folder}/rejected")[0]));
+    }
+
+    public function test_status_typos_are_fixed_without_changing_the_meaning(): void
+    {
+        $module = $this->createPurchasingModule();
+        $module->fields()->where('field_name', 'status')->update(['enum_options' => ['Paid', 'Check', 'Net 30', 'N/A']]);
+        $clean = fn (string $status) => app(RecordCleaningService::class)->clean($module->fresh('fields'), ['status' => $status])['status'];
+
+        $this->assertSame('Check', $clean('Cehck'));
+        $this->assertSame('Net 30', $clean('net30'));
+        $this->assertSame('N/A', $clean('N/A'));
+        $this->assertSame('Unpaid', $clean('Unpaid'));
+        $this->assertSame('Net 60', $clean('Net 60'));
     }
 
     public function test_module_records_respect_super_admin_dept_head_and_employee_scopes(): void

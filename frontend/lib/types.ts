@@ -147,16 +147,25 @@ export interface PaginatedResponse<T> {
   }
 }
 
+export interface ImportResult {
+  imported_count: number
+  rejected_count: number
+  duplicate_count: number
+  errors: NonNullable<PipelineValidationResult["errors"]>
+}
+
 export interface PipelineValidationResult {
   valid_count?: number
   invalid_count?: number
-  total_count?: number
+  duplicate_count?: number
+  /** Rows as they will be saved, after cleaning. */
   valid_rows?: Record<string, unknown>[]
   errors?: Array<{
     row?: number
     field?: string
     message?: string
-    errors?: Record<string, string[]>
+    errors?: string[]
+    data?: Record<string, unknown>
   }>
   [key: string]: unknown
 }

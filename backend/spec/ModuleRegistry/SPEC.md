@@ -122,8 +122,18 @@
 | Method | Endpoint | Authorization | Purpose |
 | --- | --- | --- | --- |
 | `PUT` | `/api/v1/modules/{module}/pipeline-rules` | `can:modules.manage` | Define/replace pipeline validation rules for a module |
-| `POST` | `/api/v1/modules/{module}/pipeline/validate` | `can:pipeline.run` + dept check | Validate a batch of `records` against module field types & active pipeline rules without persisting (`200` with `valid_count`, `invalid_count`, `errors`) |
-| `POST` | `/api/v1/modules/{module}/import` | `can:modules.manage` or (`can:records.create` + dept check) | Import `records` JSON array or CSV `import_file` through schema + pipeline validation into `module_records` (`201` on success, `422` with row-level errors if invalid) |
+| `POST` | `/api/v1/modules/{module}/pipeline/validate` | `can:pipeline.run` + dept check | Clean and validate a batch of `records` or a CSV `import_file` without persisting (`200` with `valid_count`, `invalid_count`, `duplicate_count`, `valid_rows`, `errors`) |
+| `POST` | `/api/v1/modules/{module}/import` | `can:modules.manage` or (`can:records.create` + dept check) | Import `records` JSON array or CSV `import_file` through cleaning, schema and pipeline validation into `module_records`. Valid rows are saved and rejected rows returned (`201` with `imported_count`, `rejected_count`, `duplicate_count`, `errors`; `422` if no row is valid) |
+
+#### Cleaning rules
+The Laravel importer cleans values by field type before validating. A value it cannot repair with certainty is rejected with a reason.
+
+- **All strings:** trim, collapse spaces, convert Excel's Windows-1252 text to UTF-8. `N/A`, `NA`, `null`, `none`, `nan`, `-` and `--` become empty.
+- **`int`, `amount`:** remove thousands commas, and `₱`, `PHP` or `P` from amounts.
+- **`date`:** saved as `YYYY-MM-DD`. Slash dates are read day first; `12/25/2026` is rejected.
+- **`status`:** fix casing, spacing, one wrong letter or swapped letters, only when exactly one option matches.
+- **Duplicates:** rows identical after cleaning are removed within one file. Existing records are not compared, so importing a file twice saves it twice.
+- Registering a module with data is stricter: one bad row stops its import.
 
 ### Module Records Management
 | Method | Endpoint | Authorization | Purpose |
