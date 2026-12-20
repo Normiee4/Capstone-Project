@@ -1050,8 +1050,26 @@ export default function ModuleDetailPage() {
                           <td className="px-4 py-2.5 text-xs text-muted-foreground">
                             {rec.source ?? "manual"}
                           </td>
-                          <td className="max-w-sm truncate px-4 py-2.5 font-mono text-xs text-muted-foreground">
-                            {JSON.stringify(rec.payload)}
+                          <td className="max-w-sm px-4 py-2.5 text-xs text-muted-foreground">
+                            <details>
+                              <summary className="cursor-pointer truncate font-mono">
+                                {JSON.stringify(rec.payload)}
+                              </summary>
+                              <dl className="mt-2 space-y-1.5">
+                                {Object.entries(rec.payload).map(
+                                  ([name, value]) => (
+                                    <div key={name}>
+                                      <dt className="font-medium">{name}</dt>
+                                      <dd className="break-words text-foreground">
+                                        {value === null || value === ""
+                                          ? "None"
+                                          : String(value)}
+                                      </dd>
+                                    </div>
+                                  )
+                                )}
+                              </dl>
+                            </details>
                           </td>
                           <td className="px-4 py-2.5 text-right">
                             {canArchiveRecords && rec.status !== "archived" ? (
