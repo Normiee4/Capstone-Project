@@ -2,9 +2,11 @@
 
 namespace Tests\Feature\ModuleRegistry;
 
+use App\Models\AuditLog;
 use App\Models\Module;
 use App\Models\OrderTracking\Deal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -25,7 +27,7 @@ class ModuleSyncTest extends TestCase
     /** @param  array<string, mixed>  $deal  Bitrix24 values for deal 101 */
     private function fakeBitrix(array $deal = [], bool $canReadUsers = true): void
     {
-        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::swap(new Factory);
         Http::preventStrayRequests();
         Http::fake([
             '*/crm.deal.fields*' => Http::response(['result' => [
@@ -139,7 +141,7 @@ class ModuleSyncTest extends TestCase
         $this->assertSame('Call first', $record->payload['notes']);
         $this->assertSame('in_progress', $record->status);
         $this->assertDatabaseCount('module_records', 1);
-        $this->assertSame(1, \App\Models\AuditLog::where('event', 'record.updated')->count());
+        $this->assertSame(1, AuditLog::where('event', 'record.updated')->count());
     }
 
     public function test_failed_bitrix_read_changes_nothing(): void
