@@ -13,7 +13,6 @@ import {
   Menu,
   X,
   ChevronDown,
-  Check,
   RotateCcw,
   AlertTriangle,
   ChevronRight,
@@ -77,16 +76,18 @@ const PRIMARY_NAV: NavItem[] = [
 ]
 
 // Guards direct URL access to the same tabs the sidebar hides.
-const RESTRICTED_ROUTES: { matches: (pathname: string) => boolean; roles: Set<string> }[]
-  = [
-    { matches: (p) => p.startsWith("/pipeline"), roles: MANAGEMENT_ROLES },
-    { matches: (p) => p === "/workspace/modules", roles: MANAGEMENT_ROLES },
-    {
-      matches: (p) => p.startsWith("/workspace/integrations"),
-      roles: MANAGEMENT_ROLES,
-    },
-    { matches: (p) => p.startsWith("/backups"), roles: ADMIN_ROLES },
-  ]
+const RESTRICTED_ROUTES: {
+  matches: (pathname: string) => boolean
+  roles: Set<string>
+}[] = [
+  { matches: (p) => p.startsWith("/pipeline"), roles: MANAGEMENT_ROLES },
+  { matches: (p) => p === "/workspace/modules", roles: MANAGEMENT_ROLES },
+  {
+    matches: (p) => p.startsWith("/workspace/integrations"),
+    roles: MANAGEMENT_ROLES,
+  },
+  { matches: (p) => p.startsWith("/backups"), roles: ADMIN_ROLES },
+]
 
 function canAccessPath(pathname: string, role: string | null | undefined) {
   const rule = RESTRICTED_ROUTES.find((item) => item.matches(pathname))
@@ -176,7 +177,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     role,
     staleModules,
     totalRecordCount,
-    setRole,
     resetDemoData,
     toasts,
     dismissToast,
@@ -581,45 +581,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </p>
                   </div>
                   <div className="p-1.5">
-                    <p className="px-2.5 py-1.5 font-mono text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
-                      Switch role perspective
-                    </p>
-                    {(Object.keys(ROLES) as RoleId[]).map((id) => {
-                      const item = ROLES[id]
-                      const active = id === role.id
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={active}
-                          onClick={() => {
-                            setRole(id)
-                            setMenuOpen(false)
-                          }}
-                          className={cn(
-                            "flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors",
-                            active
-                              ? "bg-signal-soft text-signal"
-                              : "text-foreground-2 hover:bg-surface-warm"
-                          )}
-                        >
-                          <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center">
-                            {active ? <Check className="size-3.5" /> : null}
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-xs font-semibold">
-                              {item.label}
-                            </span>
-                            <span className="block text-[11px] text-muted-foreground">
-                              {item.blurb}
-                            </span>
-                          </span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                  <div className="border-t border-border-soft p-1.5">
                     <button
                       type="button"
                       onClick={() => {
@@ -641,7 +602,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-foreground-2 transition-colors hover:bg-surface-warm"
                       >
                         <LogOut className="size-3.5 text-muted-foreground" />
-                        <span>Sign out</span>
+                        <span>Log out</span>
                       </button>
                     ) : (
                       <Link
