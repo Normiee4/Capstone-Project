@@ -135,6 +135,7 @@ Route::prefix('v1')->group(function () {
         Route::put('/modules/{module}', [ModuleController::class, 'update'])->middleware('can:modules.manage');
         Route::patch('/modules/{module}/status', [ModuleController::class, 'updateStatus'])->middleware('can:modules.manage');
         Route::delete('/modules/{module}', [ModuleController::class, 'destroy'])->middleware('can:modules.manage');
+        Route::get('/modules/{module}/sync-runs', [ModuleController::class, 'syncRuns'])->middleware('can:modules.manage');
 
         Route::put('/modules/{module}/pipeline-rules', [ModuleController::class, 'updatePipelineRules'])->middleware('can:modules.manage');
         Route::post('/modules/{module}/pipeline/validate', [ModuleController::class, 'validatePipeline'])->middleware('can:pipeline.run,module');

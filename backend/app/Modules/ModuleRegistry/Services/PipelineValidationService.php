@@ -78,6 +78,10 @@ class PipelineValidationService
         $errors = [];
         $seen = [];
         $duplicates = 0;
+        $dealRows = [];
+        $archivedDeals = $module->creates_deals
+            ? $module->records()->where('status', 'archived')->whereNotNull('external_id')->pluck('external_id')->flip()
+            : collect();
 
         foreach (array_values($rows) as $index => $row) {
             $isWrapped = isset($row['payload']) && is_array($row['payload']);
@@ -105,6 +109,22 @@ class PipelineValidationService
             }
 
             $seen[$fingerprint] = true;
+
+            $dealId = $module->dealId($payload);
+            if ($dealId !== null) {
+                $repeated = match (true) {
+                    isset($dealRows[$dealId]) => "Deal id {$dealId} is already on row {$dealRows[$dealId]}.",
+                    $archivedDeals->has($dealId) => "Deal id {$dealId} is archived in this module.",
+                    default => null,
+                };
+                if ($repeated !== null) {
+                    $errors[] = ['row' => $index + 1, 'errors' => [$repeated], 'data' => $original];
+
+                    continue;
+                }
+                $dealRows[$dealId] = $index + 1;
+            }
+
             $validRows[] = $cleaned;
         }
 
@@ -147,7 +167,7 @@ class PipelineValidationService
 
         foreach ($module->fields as $field) {
             $value = $payload[$field->field_name] ?? null;
-            $isEmpty = $value === null || $value === '';
+            $isEmpty = $value === null || $value === '' || $value === [];
 
             if ($field->is_required && $isEmpty) {
                 $errors[] = "Field '{$field->field_name}' is required.";
@@ -163,6 +183,10 @@ class PipelineValidationService
             if ($typeError !== null) {
                 $errors[] = $typeError;
             }
+        }
+
+        if (mb_strlen((string) $module->dealId($payload)) > 50) {
+            $errors[] = 'The deal id is longer than 50 characters.';
         }
 
         foreach ($module->pipelineRules->where('is_active', true) as $rule) {
@@ -190,6 +214,9 @@ class PipelineValidationService
             'status' => in_array((string) $value, array_map('strval', $field->enum_options ?? []), true)
                 ? null
                 : "Field '{$field->field_name}' must be one of: ".implode(', ', $field->enum_options ?? []).'.',
+            'items' => ItemList::isValid($value)
+                ? null
+                : "Field '{$field->field_name}' must list items like: 2 x Product name @ 150.25; 1 x Other product @ 10",
             default => is_scalar($value)
                 ? null
                 : "Field '{$field->field_name}' must be text.",
@@ -198,6 +225,10 @@ class PipelineValidationService
 
     private function validateRule(ModulePipelineRule $rule, mixed $value): ?string
     {
+        // Rules on an item list check it as text, the way a CSV shows it.
+        if (is_array($value)) {
+            $value = ItemList::isValid($value) ? ItemList::text($value) : json_encode($value);
+        }
         $isEmpty = $value === null || $value === '';
 
         if ($rule->rule_type === 'required') {

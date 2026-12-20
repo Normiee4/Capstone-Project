@@ -15,6 +15,7 @@ class ModuleRegistryService
     public function __construct(
         private PipelineValidationService $pipeline,
         private ModuleRecordService $recordService,
+        private DealModuleService $dealModules,
         private AuditService $audit,
     ) {}
 
@@ -38,10 +39,14 @@ class ModuleRegistryService
                     ? ($data['connection_status'] ?? 'pending')
                     : 'n/a',
                 'connection_config' => $type === 'external' ? $this->connectionConfig($data['connection_config'] ?? null) : null,
+                'creates_deals' => $data['creates_deals'] ?? false,
                 'created_by' => $actor->id,
             ]);
 
             $this->syncFields($module, $data['fields'] ?? []);
+            if ($module->creates_deals) {
+                $this->dealModules->prepare($module);
+            }
 
             return $module;
         });
@@ -84,11 +89,15 @@ class ModuleRegistryService
                 'connection_config' => $type === 'external'
                     ? ($this->connectionConfig($data['connection_config'] ?? null, $module) ?? $module->connection_config)
                     : null,
+                'creates_deals' => $data['creates_deals'] ?? $module->creates_deals,
             ]);
 
             if (array_key_exists('fields', $data)) {
                 $module->fields()->delete();
                 $this->syncFields($module, $data['fields'] ?? []);
+            }
+            if ($module->creates_deals) {
+                $this->dealModules->prepare($module);
             }
         });
 

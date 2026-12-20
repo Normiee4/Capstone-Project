@@ -41,6 +41,7 @@ class RecordCleaningService
                     'amount' => $this->amount($value),
                     'date' => $this->date($value),
                     'status' => $this->option($value, $options),
+                    'items' => ItemList::parse($value) ?? $value,
                     default => $value,
                 },
             };
