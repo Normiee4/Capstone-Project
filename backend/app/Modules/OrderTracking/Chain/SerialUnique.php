@@ -12,7 +12,7 @@ class SerialUnique implements Handler
 
         foreach (($payload['items'] ?? []) as $item) {
             $serials = $item['serials'] ?? [];
-            if (!is_array($serials)) {
+            if (! is_array($serials)) {
                 continue;
             }
 
@@ -32,7 +32,12 @@ class SerialUnique implements Handler
 
                 $requestSerials[$serial] = true;
 
-                if (ItemSerial::query()->where('serial_number', $serial)->exists()) {
+                $usedElsewhere = ItemSerial::query()
+                    ->where('serial_number', $serial)
+                    ->when($payload['rr_id'] ?? null, fn ($query, $rrId) => $query
+                        ->whereHas('receivingReportItem', fn ($row) => $row->where('rr_id', '!=', $rrId)))
+                    ->exists();
+                if ($usedElsewhere) {
                     return new CheckFailure('SerialUnique', 'The serial number already exists.');
                 }
             }

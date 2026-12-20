@@ -27,6 +27,7 @@ import type {
 } from "@/lib/order-tracking/types"
 import { cn } from "@/lib/utils"
 import { useWorkspace } from "@/lib/workspace/store"
+import { ReceivingReports } from "./receiving-reports"
 
 const FIELD_CLASS =
   "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
@@ -38,9 +39,10 @@ interface Props {
   stagePending: boolean
 }
 
+// Barcode scanners press Enter after each scan, so a new line also separates.
 function parseSerials(raw: string): string[] {
   return raw
-    .split(",")
+    .split(/[,\n]/)
     .map((serial) => serial.trim())
     .filter((serial) => serial.length > 0)
 }
@@ -66,31 +68,50 @@ export function InventoryPanel({
   } | null>(null)
   const [quantities, setQuantities] = React.useState<Record<number, string>>({})
   const [serials, setSerials] = React.useState<Record<number, string>>({})
+  const [costs, setCosts] = React.useState<Record<number, string>>({})
   const [drNumber, setDrNumber] = React.useState("")
+  const [supplierInvoice, setSupplierInvoice] = React.useState("")
   const [result, setResult] = React.useState<ReceiveResponse | null>(null)
 
   const po = lookup.data ?? null
   const lookupEnabled = canReceive && !stagePending && !lookup.isPending
 
-  function runLookup(event: React.FormEvent) {
+  function submitLookup(event: React.FormEvent) {
     event.preventDefault()
-    const value = poNumberInput.trim()
+    runLookup(poNumberInput.trim())
+  }
+
+  function runLookup(value: string) {
     if (!value || !lookupEnabled) return
+    setPoNumberInput(value)
     setFailure(null)
     setResult(null)
     lookup.mutate(value, {
       onSuccess: (data) => {
-        // Default every open line to its full open quantity — partials are an edit away.
+        // A saved report brings back what was entered. Otherwise every line
+        // starts at its full open quantity.
+        const saved = data.active_report
+        const savedItem = (id: number) =>
+          saved?.items.find((item) => item.po_item_id === id)
         setQuantities(
           Object.fromEntries(
             data.items.map((item) => [
               item.po_item_id,
-              item.quantity_open > 0 ? String(item.quantity_open) : "0",
+              String(
+                saved
+                  ? (savedItem(item.po_item_id)?.quantity_received ?? 0)
+                  : item.quantity_open
+              ),
             ])
           )
         )
         setSerials(
-          Object.fromEntries(data.items.map((item) => [item.po_item_id, ""]))
+          Object.fromEntries(
+            data.items.map((item) => [
+              item.po_item_id,
+              savedItem(item.po_item_id)?.serials.join("\n") ?? "",
+            ])
+          )
         )
         setDrNumber("")
         pushToast({
@@ -107,6 +128,16 @@ export function InventoryPanel({
           title: nextFailure.title,
           detail: nextFailure.description,
         })
+        setCosts(
+          Object.fromEntries(
+            data.items.map((item) => [
+              item.po_item_id,
+              savedItem(item.po_item_id)?.unit_cost ?? item.unit_cost,
+            ])
+          )
+        )
+        setDrNumber(saved?.dr_number ?? "")
+        setSupplierInvoice(saved?.supplier_invoice_number ?? "")
       },
     })
   }
@@ -118,18 +149,25 @@ export function InventoryPanel({
     const serialList = parseSerials(serials[item.po_item_id] ?? "")
     const qtyValid =
       Number.isInteger(open) && open >= 0 && open <= item.quantity_open
-    return { item, open, serialList, qtyValid }
+    const cost = (costs[item.po_item_id] ?? item.unit_cost).trim()
+    const costValid = /^\d+(\.\d{1,2})?$/.test(cost) && Number(cost) > 0
+    const costDiffers = costValid && Number(cost) !== Number(item.unit_cost)
+    return { item, open, serialList, qtyValid, cost, costValid, costDiffers }
   })
   const payloadRows = rows.filter((row) => row.open > 0)
   const serialsValid = rows.every((row) => row.serialList.length <= row.open)
+  const costsValid = payloadRows.every((row) => row.costValid)
+  // A restock PO belongs to no deal, so this deal's stage does not matter.
+  const openForReceiving = stageOpen || (po !== null && po.deal_id === null)
   const canReceiveItems =
     Boolean(po) &&
     canReceive &&
-    stageOpen &&
+    openForReceiving &&
     !stagePending &&
     payloadRows.length > 0 &&
     rows.every((row) => row.qtyValid) &&
     serialsValid &&
+    costsValid &&
     !receive.isPending
 
   const receiveTitle = !po
@@ -138,7 +176,7 @@ export function InventoryPanel({
       ? "Checking your Inventory stage assignment…"
       : !canReceive
         ? "You can't receive stock for this deal"
-        : !stageOpen
+        : !openForReceiving
           ? "Inventory must be in progress"
           : payloadRows.length === 0
             ? "Enter a quantity above zero for at least one item"
@@ -146,17 +184,20 @@ export function InventoryPanel({
               ? "Quantities must be whole numbers within the open amount"
               : !serialsValid
                 ? "Serial count can't exceed the received quantity"
-                : undefined
+                : !costsValid
+                  ? "Unit costs must be above zero, with at most two decimals"
+                  : undefined
 
-  function runReceive() {
+  function runReceive(post: boolean) {
     if (!po || !canReceiveItems) return
     const payload: ReceivePayload = {
-      po_number: po.po_number,
       dr_number: drNumber.trim() || null,
+      supplier_invoice_number: supplierInvoice.trim() || null,
       items: payloadRows.map((row) => ({
         po_item_id: row.item.po_item_id,
         quantity: row.open,
-        ...(row.serialList.length > 0 ? { serials: row.serialList } : {}),
+        unit_cost: row.cost,
+        serials: row.serialList,
       })),
     }
     setFailure(null)
@@ -179,6 +220,26 @@ export function InventoryPanel({
         })
       },
     })
+    receive.mutate(
+      {
+        poNumber: po.po_number,
+        rrId: po.active_report?.rr_id ?? null,
+        post,
+        payload,
+      },
+      {
+        onSuccess: (response) => {
+          if (post) {
+            setResult(response)
+            return
+          }
+          pushToast({ tone: "ok", title: `${response.rr_number} saved` })
+          // Reload the PO so the next save updates this report.
+          runLookup(po.po_number)
+        },
+        onError: (error) => setFailure(checkFailure(error)),
+      }
+    )
   }
 
   function reset() {
@@ -196,13 +257,14 @@ export function InventoryPanel({
       <PanelHeader
         title="Receiving"
         subtitle={po ? `PO ${po.po_number}` : "Look up a PO to receive stock"}
+        subtitle={po ? po.po_number : "Look up a PO to receive stock"}
         actions={
           <StatusChip dot tone={stageMeta.tone} label={stageMeta.label} />
         }
       />
 
       <form
-        onSubmit={runLookup}
+        onSubmit={submitLookup}
         className="flex flex-wrap items-end gap-3 border-b border-border-soft px-6 py-4"
       >
         <label className="min-w-40 flex-1 space-y-1.5">
@@ -249,13 +311,19 @@ export function InventoryPanel({
           <div className="space-y-4">
             <Banner
               tone="ok"
-              title={`Receiving report ${result.rr_number} created`}
-              description={`PO ${result.po_number} is now ${PO_STATUS_META[
+              title={`Receiving report ${result.rr_number} posted`}
+              description={`${result.po_number} is now ${PO_STATUS_META[
                 result.po_status
-              ].label.toLowerCase()} · Inventory ${STAGE_STATUS_META[
-                result.stages.inventory
-              ].label.toLowerCase()}.`}
+              ].label.toLowerCase()}. The items were added to stock.`}
             />
+            {result.warnings.map((warning) => (
+              <Banner
+                key={warning.code}
+                tone="warn"
+                title="Supplier cost differs from the PO"
+                description={`${warning.message}${result.deal_id === null ? "" : " Purchasing can see this in the order activity."}`}
+              />
+            ))}
             <ul className="space-y-1.5">
               {result.items.map((item) => (
                 <li
@@ -311,19 +379,13 @@ export function InventoryPanel({
               />
             </div>
 
-            <label className="block max-w-xs space-y-1.5">
-              <span className="text-xs font-medium text-foreground-2">
-                DR number
-              </span>
-              <input
-                value={drNumber}
-                disabled={receive.isPending}
-                maxLength={100}
-                onChange={(event) => setDrNumber(event.target.value)}
-                placeholder="Delivery receipt (optional)"
-                className={FIELD_CLASS}
+            {po.active_report ? (
+              <Banner
+                tone="info"
+                title={`Continuing ${po.active_report.rr_number}`}
+                description="This report is saved but not posted, so its items are not in stock yet."
               />
-            </label>
+            ) : null}
 
             <div className="overflow-x-auto rounded-xl border border-border-soft">
               <table className="w-full text-left text-xs">
@@ -372,6 +434,59 @@ export function InventoryPanel({
                           {item.quantity_open}
                         </td>
                         <td className="px-3 py-3 text-right">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-foreground-2">
+                  Supplier invoice number
+                </span>
+                <input
+                  value={supplierInvoice}
+                  disabled={receive.isPending}
+                  maxLength={100}
+                  onChange={(event) => setSupplierInvoice(event.target.value)}
+                  className={FIELD_CLASS}
+                />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-foreground-2">
+                  DR number
+                </span>
+                <input
+                  value={drNumber}
+                  disabled={receive.isPending}
+                  maxLength={100}
+                  onChange={(event) => setDrNumber(event.target.value)}
+                  className={FIELD_CLASS}
+                />
+              </label>
+            </div>
+
+            <ul className="divide-y divide-border-soft rounded-xl border border-border-soft">
+              {rows.map(({ item, open, qtyValid, costValid, costDiffers }) => {
+                const disabled = receive.isPending || item.quantity_open === 0
+                return (
+                  <li key={item.po_item_id} className="space-y-3 px-4 py-4">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                      <p className="min-w-0 text-sm font-medium break-words text-foreground">
+                        {item.product_name}
+                        {item.item_code ? (
+                          <span className="block font-mono text-xs font-normal text-muted-foreground">
+                            {item.item_code}
+                          </span>
+                        ) : null}
+                      </p>
+                      <p className="text-xs text-muted-foreground tabular-nums">
+                        {item.quantity_open === 0
+                          ? `All ${item.quantity_ordered} received`
+                          : `${item.quantity_received} of ${item.quantity_ordered} received`}
+                      </p>
+                    </div>
+                    {item.quantity_open > 0 ? (
+                      <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-[6rem_8rem_minmax(0,1fr)]">
+                        <label className="block space-y-1.5">
+                          <span className="text-xs text-muted-foreground">
+                            Quantity
+                          </span>
                           <input
                             type="number"
                             min={0}
@@ -392,13 +507,45 @@ export function InventoryPanel({
                             }
                             className={cn(
                               FIELD_CLASS,
-                              "w-20 text-right font-mono tabular-nums",
+                              "text-right font-mono tabular-nums",
                               !qtyValid && "border-danger"
                             )}
                           />
-                        </td>
-                        <td className="py-3 pr-4 pl-3">
+                        </label>
+                        <label className="block space-y-1.5">
+                          <span className="text-xs text-muted-foreground">
+                            Unit cost
+                          </span>
                           <input
+                            inputMode="decimal"
+                            value={costs[item.po_item_id] ?? item.unit_cost}
+                            disabled={disabled || open === 0}
+                            maxLength={16}
+                            aria-label={`Unit cost for ${item.product_name}`}
+                            onChange={(event) =>
+                              setCosts((current) => ({
+                                ...current,
+                                [item.po_item_id]: event.target.value,
+                              }))
+                            }
+                            className={cn(
+                              FIELD_CLASS,
+                              "text-right font-mono tabular-nums",
+                              open > 0 && !costValid && "border-danger"
+                            )}
+                          />
+                          {costDiffers && open > 0 ? (
+                            <span className="block text-right text-xs text-warn-text">
+                              PO cost {item.unit_cost}
+                            </span>
+                          ) : null}
+                        </label>
+                        <label className="col-span-2 block space-y-1.5 sm:col-span-1">
+                          <span className="text-xs text-muted-foreground">
+                            Serial numbers, one per line
+                          </span>
+                          <textarea
+                            rows={2}
                             value={serials[item.po_item_id] ?? ""}
                             disabled={disabled || open === 0}
                             onChange={(event) =>
@@ -407,36 +554,62 @@ export function InventoryPanel({
                                 [item.po_item_id]: event.target.value,
                               }))
                             }
-                            placeholder="Comma-separated"
+                            placeholder={
+                              item.is_serialized ? "Scan or type" : "Optional"
+                            }
                             aria-label={`Serial numbers for ${item.product_name}`}
-                            className={FIELD_CLASS}
+                            className={cn(FIELD_CLASS, "resize-y font-mono")}
                           />
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        </label>
+                      </div>
+                    ) : null}
+                  </li>
+                )
+              })}
+            </ul>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-[11px] text-muted-foreground">
-                Partial receiving is allowed. Leave a line at zero to keep it
-                open.
+                Posting adds the items to stock. Set a line to zero if it has
+                not arrived.
               </p>
-              <PillButton
-                type="button"
-                size="sm"
-                disabled={!canReceiveItems}
-                title={receiveTitle}
-                onClick={runReceive}
-              >
-                {receive.isPending ? "Receiving…" : "Receive items"}
-              </PillButton>
+              <div className="flex flex-wrap gap-2">
+                <PillButton
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={!canReceiveItems}
+                  title={receiveTitle}
+                  onClick={() => runReceive(false)}
+                >
+                  Save for later
+                </PillButton>
+                <PillButton
+                  type="button"
+                  size="sm"
+                  disabled={!canReceiveItems}
+                  title={receiveTitle}
+                  onClick={() => runReceive(true)}
+                >
+                  {receive.isPending ? "Saving…" : "Post report"}
+                </PillButton>
+              </div>
             </div>
           </div>
         )}
       </div>
+
+      <ReceivingReports
+        dealId={dealId}
+        onContinue={
+          canReceive
+            ? (poNumber) => {
+                setResult(null)
+                runLookup(poNumber)
+              }
+            : undefined
+        }
+      />
     </Panel>
   )
 }

@@ -21,6 +21,7 @@ import type {
   PurchaseOrderPreview,
   ReceivePayload,
   ReceiveResponse,
+  ReceivingReport,
   ReasonPayload,
   ReturnResponse,
   StageKey,
@@ -196,11 +197,35 @@ export const orderTrackingApi = {
     )
   },
 
-  receiveReport(payload: ReceivePayload) {
+  async receivingReports(dealId: string) {
+    const res = await apiRequest<{ data: ReceivingReport[] }>(
+      `/order-tracking/deals/${dealId}/receiving-reports`
+    )
+    return res.data
+  },
+
+  // "post: false" saves the report without counting the items as received.
+  receiveReport(
+    payload: ReceivePayload & { po_number: string; post: boolean }
+  ) {
     return apiRequest<ReceiveResponse>(`/order-tracking/receiving-reports`, {
       method: "POST",
       body: payload,
     })
+  },
+
+  updateReceivingReport(rrId: number, payload: ReceivePayload) {
+    return apiRequest<ReceiveResponse>(
+      `/order-tracking/receiving-reports/${rrId}`,
+      { method: "PATCH", body: payload }
+    )
+  },
+
+  postReceivingReport(rrId: number) {
+    return apiRequest<ReceiveResponse>(
+      `/order-tracking/receiving-reports/${rrId}/post`,
+      { method: "POST" }
+    )
   },
 
   // A POST, but it only computes: the server writes nothing.

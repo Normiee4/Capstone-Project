@@ -125,16 +125,21 @@ class PurchaseOrderController extends Controller
 
     public function generate(Request $request, PurchaseOrder $po): JsonResponse
     {
-        $deal = $po->deal()->firstOrFail();
-        $purchasingStage = $deal->stages()
-            ->where('stage', 'purchasing')
-            ->firstOrFail();
-
         $actor = $request->user();
         abort_unless($actor instanceof User, 401);
-        abort_unless($actor->hasAction(Action::TRACKING_ACT, $purchasingStage), 403);
 
-        $result = $this->purchaseOrderService->generate($po, $deal, $actor);
+        $deal = $po->deal;
+        $allowed = $deal === null
+            ? CatalogAccess::canRestock($actor)
+            : $actor->hasAction(
+                Action::TRACKING_ACT,
+                $deal->stages()->where('stage', 'purchasing')->firstOrFail(),
+            );
+        abort_unless($allowed, 403);
+
+        $result = $deal === null
+            ? $this->purchaseOrderService->generateRestock($po)
+            : $this->purchaseOrderService->generate($po, $deal, $actor);
         if (array_key_exists('failure', $result)) {
             return response()->json($result['failure'], 422);
         }

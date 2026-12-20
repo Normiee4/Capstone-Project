@@ -29,7 +29,9 @@ import type {
   Product,
   PurchaseOrderLookup,
   PurchaseOrderPreview,
+  ReceivePayload,
   ReceiveResponse,
+  ReceivingReport,
   ReasonPayload,
   ReturnResponse,
   Supplier,
@@ -52,6 +54,8 @@ export const otKeys = {
     ["invoice-preview", id, selections] as const,
   purchaseOrders: (dealId: string) =>
     [...otKeys.all, "purchase-orders", dealId] as const,
+  receivingReports: (dealId: string) =>
+    [...otKeys.all, "receiving-reports", dealId] as const,
   poPreview: (poId: number) => [...otKeys.all, "po-preview", poId] as const,
   suppliers: (q: string) => [...otKeys.all, "suppliers", q] as const,
   products: (q: string, supplierId: number | null) =>
@@ -326,14 +330,34 @@ export function useLookupPurchaseOrder() {
   })
 }
 
+interface ReceiveVariables {
+  poNumber: string
+  rrId: number | null // the saved report being continued, if any
+  post: boolean
+  payload: ReceivePayload
+}
+
+export function useReceivingReports(dealId: string) {
+  return useQuery<ReceivingReport[], ApiError>({
+    queryKey: otKeys.receivingReports(dealId),
+    queryFn: () => orderTrackingApi.receivingReports(dealId),
+  })
+}
+
 export function useReceiveReport(dealId: string) {
   const queryClient = useQueryClient()
-  return useMutation<
-    ReceiveResponse,
-    ApiError,
-    Parameters<typeof orderTrackingApi.receiveReport>[0]
-  >({
-    mutationFn: (payload) => orderTrackingApi.receiveReport(payload),
+  return useMutation<ReceiveResponse, ApiError, ReceiveVariables>({
+    mutationFn: async ({ poNumber, rrId, post, payload }) => {
+      if (rrId === null) {
+        return orderTrackingApi.receiveReport({
+          ...payload,
+          po_number: poNumber,
+          post,
+        })
+      }
+      const saved = await orderTrackingApi.updateReceivingReport(rrId, payload)
+      return post ? orderTrackingApi.postReceivingReport(rrId) : saved
+    },
     retry: false,
     onSuccess: () => invalidateDeal(queryClient, dealId),
     onError: (error) => {

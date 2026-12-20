@@ -183,7 +183,9 @@ class DealController extends Controller
                 'po.drafted',
                 'po.terms_updated',
                 'po.generated',
+                'rr.started',
                 'rr.generated',
+                'rr.cost_mismatch',
             ])
             ->orderBy('created_at')
             ->orderBy('event_id')

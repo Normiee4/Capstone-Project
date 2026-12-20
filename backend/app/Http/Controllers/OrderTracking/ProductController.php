@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\OrderTracking;
 
 use App\Http\Controllers\Controller;
+use App\Models\OrderTracking\ItemSerial;
 use App\Models\OrderTracking\Product;
 use App\Modules\OrderTracking\Services\CatalogAccess;
 use App\Modules\OrderTracking\Services\ProductService;
+use App\Modules\OrderTracking\Services\StockService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -14,7 +16,10 @@ class ProductController extends Controller
 {
     use PaginatesJson;
 
-    public function __construct(private readonly ProductService $productService) {}
+    public function __construct(
+        private readonly ProductService $productService,
+        private readonly StockService $stockService,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -30,6 +35,7 @@ class ProductController extends Controller
         ]);
 
         $products = $this->productService->search($filters);
+        $held = $this->stockService->heldForDeals(collect($products->items())->pluck('product_id')->all());
 
         $costs = isset($filters['supplier_id'])
             ? $this->productService->suggestedUnitCosts(
@@ -39,7 +45,7 @@ class ProductController extends Controller
             : null;
 
         return $this->paginated($products, fn (Product $product): array => [
-            ...$this->shape($product),
+            ...$this->shape($product, $held),
             ...($costs === null ? [] : ['suggested_unit_cost' => $costs[$product->product_id] ?? null]),
         ]);
     }
@@ -59,7 +65,7 @@ class ProductController extends Controller
         $result = $this->productService->create($data);
 
         return response()->json([
-            'product' => $this->shape($result['product']),
+            'product' => $this->shape($result['product'], []),
             'warnings' => $result['warnings'],
         ], 201);
     }
@@ -73,7 +79,44 @@ class ProductController extends Controller
             ...$this->optionalRules(),
         ]));
 
-        return response()->json($this->shape($product));
+        return response()->json($this->shape(
+            $product,
+            $this->stockService->heldForDeals([$product->product_id]),
+        ));
+    }
+
+    public function units(Request $request, Product $product): JsonResponse
+    {
+        abort_unless(CatalogAccess::canRead($request->user()), 403);
+
+        $filters = $request->validate([
+            'page' => ['sometimes', 'integer', 'min:1'],
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
+        ]);
+
+        $units = ItemSerial::query()
+            ->with(['receivingReportItem.receivingReport', 'purchaseOrder', 'deal.stages'])
+            ->whereHas('receivingReportItem', fn ($item) => $item
+                ->final()
+                ->whereHas('purchaseOrderItem', fn ($poItem) => $poItem->where('product_id', $product->product_id)))
+            ->orderByDesc('serial_id')
+            ->paginate((int) ($filters['per_page'] ?? 15));
+
+        return $this->paginated($units, static function (ItemSerial $unit): array {
+            $report = $unit->receivingReportItem->receivingReport;
+            $delivered = $unit->deal?->stages->firstWhere('stage', 'delivery')?->status === 'done';
+
+            return [
+                'serial_id' => $unit->serial_id,
+                'serial_number' => $unit->serial_number,
+                'rr_number' => $report->rr_number,
+                'po_number' => $unit->purchaseOrder->po_number,
+                'deal_id' => $unit->deal_id,
+                'deal_number' => $unit->deal?->deal_number,
+                'received_at' => $report->posted_at?->toISOString(),
+                'status' => $delivered ? 'delivered' : 'in_stock',
+            ];
+        });
     }
 
     private function optionalRules(): array
@@ -86,7 +129,10 @@ class ProductController extends Controller
         ];
     }
 
-    private function shape(Product $product): array
+    /**
+     * @param  array<int, int>  $held  units held for deals, by product_id
+     */
+    private function shape(Product $product, array $held): array
     {
         return [
             'product_id' => $product->product_id,
@@ -100,6 +146,7 @@ class ProductController extends Controller
             'reorder_limit' => $product->reorder_limit,
             'default_selling_price' => $product->default_selling_price,
             'quantity_on_hand' => $product->quantity_on_hand,
+            'quantity_available' => max(0, $product->quantity_on_hand - ($held[$product->product_id] ?? 0)),
         ];
     }
 }
