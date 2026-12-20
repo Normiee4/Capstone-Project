@@ -22,7 +22,7 @@ class ProductCatalogTest extends TestCase
 
     private const PRODUCT_KEYS = [
         'product_id', 'item_code', 'brand_id', 'category_id', 'description', 'cost_type', 'is_serialized',
-        'is_bundle', 'reorder_limit', 'default_selling_price', 'quantity_on_hand',
+        'is_bundle', 'reorder_limit', 'default_selling_price', 'quantity_on_hand', 'quantity_available',
     ];
 
     protected function setUp(): void

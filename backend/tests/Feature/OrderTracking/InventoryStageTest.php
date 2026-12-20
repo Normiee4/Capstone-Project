@@ -32,7 +32,7 @@ class InventoryStageTest extends TestCase
         $this->seed(OrderTrackingLookupSeeder::class);
     }
 
-    public function test_ac97_lookup_returns_active_pos_without_costs_or_history(): void
+    public function test_ac97_lookup_returns_active_pos_with_costs_and_no_history(): void
     {
         $this->assertInventorySchemaExists();
         $actor = $this->inventoryActor();
@@ -49,14 +49,15 @@ class InventoryStageTest extends TestCase
                 ->assertOk();
 
             $this->assertSame(
-                ['po_id', 'po_number', 'deal_id', 'deal_number', 'source_type', 'supplier_name', 'status', 'items'],
+                ['po_id', 'po_number', 'deal_id', 'deal_number', 'source_type', 'supplier_name', 'status', 'active_report', 'items'],
                 array_keys($response->json()),
             );
             $this->assertSame(
-                ['po_item_id', 'product_name', 'quantity_ordered', 'quantity_received', 'quantity_open'],
+                ['po_item_id', 'item_code', 'is_serialized', 'product_name', 'unit_cost', 'quantity_ordered', 'quantity_received', 'quantity_open'],
                 array_keys($response->json('items.0')),
             );
-            $this->assertArrayNotHasKey('unit_cost', $response->json('items.0'));
+            $this->assertSame('50.00', $response->json('items.0.unit_cost'));
+            $this->assertNull($response->json('active_report'));
             $this->assertSame($po->status, $response->json('status'));
             $expectedReceived = $po->po_id === $partial->po_id ? 1 : 0;
             $this->assertSame($item->quantity, $response->json('items.0.quantity_ordered'));
@@ -478,7 +479,7 @@ class InventoryStageTest extends TestCase
             ])
             ->assertCreated();
 
-        $this->assertSame('complete', $response->json('status'));
+        $this->assertSame('posted', $response->json('status'));
         $this->assertSame('received', $response->json('po_status'));
         $this->assertSame('done', $response->json('stages.inventory'));
         $this->assertSame('received', DB::table('purchase_orders')->where('po_id', $po->po_id)->value('status'));
@@ -617,11 +618,11 @@ class InventoryStageTest extends TestCase
                 ->assertCreated();
 
             $this->assertSame(
-                ['rr_id', 'rr_number', 'po_id', 'po_number', 'deal_id', 'dr_number', 'status', 'items', 'po_status', 'stages'],
+                ['rr_id', 'rr_number', 'po_id', 'po_number', 'deal_id', 'dr_number', 'supplier_invoice_number', 'status', 'posted_by', 'posted_at', 'items', 'po_status', 'stages', 'warnings'],
                 array_keys($response->json()),
             );
             $this->assertSame(
-                ['rr_item_id', 'po_item_id', 'product_name', 'quantity_received', 'serials'],
+                ['rr_item_id', 'po_item_id', 'product_name', 'quantity_received', 'unit_cost', 'total', 'serials'],
                 array_keys($response->json('items.0')),
             );
             $this->assertSame($drNumber, $response->json('dr_number'));
@@ -954,7 +955,7 @@ class InventoryStageTest extends TestCase
             'rr_number' => 'RR-'.uniqid(),
             'po_id' => $po->po_id,
             'dr_number' => null,
-            'status' => $quantity >= $poItem->quantity_ordered ? 'complete' : 'partial',
+            'status' => $quantity >= $poItem->quantity_ordered ? 'posted' : 'partial',
             'created_at' => now(),
             'updated_at' => now(),
         ], 'rr_id');
