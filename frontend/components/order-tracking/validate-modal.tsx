@@ -1,85 +1,48 @@
 "use client"
 
-import { fmtDec } from "@/lib/workspace/format"
-import {
-  Banner,
-  Modal,
-  PillButton,
-  StatusChip,
-} from "@/components/ui/workspace-ui"
-import { useValidateForm } from "@/lib/order-tracking/hooks/use-validate-form"
-import { ValidateFields } from "./validate-fields"
-import type { AccountingReview } from "@/lib/order-tracking/types"
+import * as React from "react"
+import { Banner, Modal, PillButton } from "@/components/ui/workspace-ui"
+import { checkFailure } from "@/lib/order-tracking/failures"
+import { useValidateDeal } from "@/lib/order-tracking/queries"
+import { useWorkspace } from "@/lib/workspace/store"
+import { FIELD_CLASS } from "./search-picker"
 
-export function ValidateModal({
-  open,
-  dealId,
-  initial,
-  onClose,
-}: {
-  open: boolean
+interface Props {
   dealId: string
-  initial: AccountingReview | null
+  remarks: string | null
+  unpaidCount: number
   onClose: () => void
-}) {
-  // Unmounting on close resets form, error, and success state for free.
-  if (!open) return null
-  return <ValidateForm dealId={dealId} initial={initial} onClose={onClose} />
 }
 
-function ValidateForm({
-  dealId,
-  initial,
-  onClose,
-}: {
-  dealId: string
-  initial: AccountingReview | null
-  onClose: () => void
-}) {
-  const form = useValidateForm(dealId, initial)
+export function ValidateModal({ open, ...props }: Props & { open: boolean }) {
+  // Unmounting on close resets the form and error state for free.
+  return open ? <ValidateForm {...props} /> : null
+}
 
-  if (form.result) {
-    const review = form.result.review
-    return (
-      <Modal
-        open
-        onClose={onClose}
-        title="Validation complete"
-        subtitle="Recorded against this deal's Accounting review."
-        footer={
-          <PillButton size="sm" onClick={onClose}>
-            Done
-          </PillButton>
+function ValidateForm({ dealId, remarks, unpaidCount, onClose }: Props) {
+  const validate = useValidateDeal(dealId)
+  const { pushToast } = useWorkspace()
+  const [value, setValue] = React.useState(remarks ?? "")
+
+  const failure = !validate.error
+    ? null
+    : validate.error.status === 409
+      ? {
+          title: "Cannot validate",
+          description: "This deal is already approved or on hold.",
         }
-      >
-        <div className="space-y-4">
-          <div className="flex items-center gap-3">
-            <StatusChip dot tone="ok" label="Validated" />
-            <p className="text-sm text-foreground-2">
-              Validation recorded for this deal.
-            </p>
-          </div>
-          {form.result.warnings.map((warning) => (
-            <Banner
-              key={warning.code}
-              tone="warn"
-              title={`Warning · ${warning.code}`}
-              description={warning.message}
-            />
-          ))}
-          {form.result.warnings.length > 0 ? (
-            <p className="text-[11px] text-muted-foreground">
-              Warnings do not block approval.
-            </p>
-          ) : null}
-          <div className="rounded-xl border border-border-soft bg-background px-4 py-3 font-mono text-[11px] leading-relaxed text-foreground-2">
-            Subtotal ₱{fmtDec(review.subtotal, 2)} · VAT ₱
-            {fmtDec(review.vat_amount, 2)} · Withholding ₱
-            {fmtDec(review.withholding_amount, 2)} · Amount due ₱
-            {fmtDec(review.total, 2)}
-          </div>
-        </div>
-      </Modal>
+      : checkFailure(validate.error)
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault()
+    validate.mutate(
+      { remarks: value.trim() || null },
+      {
+        onSuccess: () => {
+          pushToast({ tone: "ok", title: "Deal validated" })
+          onClose()
+        },
+      }
     )
   }
 
@@ -88,14 +51,14 @@ function ValidateForm({
       open
       onClose={onClose}
       title="Validate deal"
-      subtitle="Record payment terms and tax treatment for this deal."
+      subtitle="Checks the client, items and prices, and records that you reviewed the deal."
       footer={
         <>
           <PillButton
             type="button"
             variant="ghost"
             size="sm"
-            disabled={form.isPending}
+            disabled={validate.isPending}
             onClick={onClose}
           >
             Cancel
@@ -104,30 +67,35 @@ function ValidateForm({
             type="submit"
             form="validate-deal-form"
             size="sm"
-            disabled={!form.canSubmit}
+            disabled={validate.isPending}
           >
-            {form.isPending ? "Validating…" : "Validate deal"}
+            {validate.isPending ? "Validating…" : "Validate deal"}
           </PillButton>
         </>
       }
     >
-      <form
-        id="validate-deal-form"
-        onSubmit={form.submit}
-        className="space-y-4"
-      >
-        {form.failure ? (
+      <form id="validate-deal-form" onSubmit={submit} className="space-y-4">
+        {failure ? <Banner tone="danger" {...failure} /> : null}
+        {unpaidCount > 0 ? (
           <Banner
-            tone="danger"
-            title={form.failure.title}
-            description={form.failure.description}
+            tone="warn"
+            title={`The client has ${unpaidCount} unpaid deal${unpaidCount === 1 ? "" : "s"}`}
+            description="You can still validate. Put the deal on hold if it has to wait for payment."
           />
         ) : null}
-        <ValidateFields
-          values={form.values}
-          onChange={form.setValues}
-          busy={form.isPending}
-        />
+        <label className="block space-y-1.5">
+          <span className="text-xs font-medium text-foreground-2">Remarks</span>
+          <textarea
+            autoFocus
+            value={value}
+            maxLength={1000}
+            rows={4}
+            disabled={validate.isPending}
+            onChange={(event) => setValue(event.target.value)}
+            placeholder="Payment status, or GP for a TPC deal"
+            className={FIELD_CLASS}
+          />
+        </label>
       </form>
     </Modal>
   )

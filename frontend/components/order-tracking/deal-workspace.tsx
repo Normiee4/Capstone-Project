@@ -25,6 +25,7 @@ import { dateFull } from "@/lib/workspace/format"
 import { AccountingPanel } from "./accounting-panel"
 import { DealItemsTable } from "./deal-items-table"
 import { InventoryPanel } from "./inventory-panel"
+import { InvoicePanel } from "./invoice-panel"
 import { OrderTimeline } from "./order-timeline"
 import { PurchasingPanel } from "./purchasing-panel"
 import { StageTrack } from "./stage-track"
@@ -35,6 +36,7 @@ const STAGES_WITH_CONTENT: StageKey[] = [
   "accounting",
   "purchasing",
   "inventory",
+  "invoice",
 ]
 
 export function DealWorkspace({
@@ -115,6 +117,14 @@ export function DealWorkspace({
         />
       ) : null}
 
+      {isOpen && deal.accounting_review?.held_at ? (
+        <Banner
+          tone="warn"
+          title="This deal is on hold"
+          description={`Reason: ${deal.accounting_review.hold_reason}`}
+        />
+      ) : null}
+
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         {/* Panels stay mounted so typed receiving quantities survive a step change. */}
         <div className="flex min-w-0 flex-col gap-6">
@@ -142,6 +152,15 @@ export function DealWorkspace({
               dealId={detail.dealId}
               inventoryStage={detail.inventoryStage}
               canReceive={detail.canReceive}
+              stagePending={detail.stagePending}
+            />
+          </div>
+          <div hidden={selected !== "invoice"}>
+            <InvoicePanel
+              dealId={detail.dealId}
+              deal={deal}
+              invoiceStage={detail.invoiceStage}
+              canInvoice={detail.canInvoice}
               stagePending={detail.stagePending}
             />
           </div>

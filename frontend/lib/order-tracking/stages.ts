@@ -74,6 +74,8 @@ export const EVENT_LABELS: Record<TimelineEventType, string> = {
   "review.validated": "Deal validated",
   "review.approved": "Deal approved",
   "review.returned": "Deal returned",
+  "review.held": "Deal put on hold",
+  "review.released": "Hold released",
   "po.drafted": "PO drafted",
   "po.terms_updated": "PO terms changed",
   "po.generated": "PO generated",
@@ -117,6 +119,13 @@ export function accountingState(
       label: "Approved",
       tone: "ok",
       subtitle: `Approved ${dateTime(review.approved_at)}`,
+    }
+  }
+  if (review?.held_at) {
+    return {
+      label: "On hold",
+      tone: "warn",
+      subtitle: `On hold since ${dateTime(review.held_at)}`,
     }
   }
   if (status === "returned") {
