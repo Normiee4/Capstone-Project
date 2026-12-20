@@ -17,10 +17,12 @@ import { ThemeToggle } from "@/components/theme-toggle"
 import { PillButton } from "@/components/ui/workspace-ui"
 import { authApi } from "@/lib/api/auth"
 import { ApiError } from "@/lib/api/client"
+import { useWorkspace } from "@/lib/workspace/store"
 
 function ResetPasswordContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
+  const { pushToast } = useWorkspace()
 
   const [email, setEmail] = React.useState(searchParams.get("email") ?? "")
   const [token, setToken] = React.useState(searchParams.get("token") ?? "")
@@ -52,6 +54,7 @@ function ResetPasswordContent() {
 
     if (password !== confirmPassword) {
       setError("Passwords do not match.")
+      pushToast({ tone: "warn", title: "Passwords do not match" })
       return
     }
 
@@ -64,13 +67,23 @@ function ResetPasswordContent() {
         password_confirmation: confirmPassword,
       })
       setSuccessMessage(response.message)
+      pushToast({
+        tone: "ok",
+        title: "Password updated",
+        detail: response.message,
+      })
       redirectTimerRef.current = setTimeout(() => {
         router.push("/login")
       }, 1400)
     } catch (err) {
-      setError(
+      const message =
         err instanceof ApiError ? err.message : "Unable to reset password."
-      )
+      setError(message)
+      pushToast({
+        tone: "danger",
+        title: "Couldn't reset password",
+        detail: message,
+      })
     } finally {
       setSubmitting(false)
     }

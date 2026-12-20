@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { useLookup, useValidateDeal } from "@/lib/order-tracking/queries"
+import { useWorkspace } from "@/lib/workspace/store"
 import {
   toFailure,
   valuesFromReview,
@@ -18,6 +19,7 @@ export function useValidateForm(
   initial: AccountingReview | null
 ) {
   const validate = useValidateDeal(dealId)
+  const { pushToast } = useWorkspace()
   // Shared with ValidateFields through the query cache — no extra requests.
   const modes = useLookup("payment-modes")
   const terms = useLookup("payment-terms", { kind: "client" })
@@ -56,8 +58,19 @@ export function useValidateForm(
     }
     setFailure(null)
     validate.mutate(payload, {
-      onSuccess: (response) => setResult(response),
-      onError: (error) => setFailure(toFailure(error)),
+      onSuccess: (response) => {
+        setResult(response)
+        pushToast({ tone: "ok", title: "Deal validated" })
+      },
+      onError: (error) => {
+        const nextFailure = toFailure(error)
+        setFailure(nextFailure)
+        pushToast({
+          tone: "danger",
+          title: nextFailure.title,
+          detail: nextFailure.description,
+        })
+      },
     })
   }
 

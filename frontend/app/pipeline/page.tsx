@@ -30,6 +30,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { ApiError } from "@/lib/api/client"
 import { modulesApi } from "@/lib/api/modules"
 import { useAuth } from "@/lib/auth"
+import { useWorkspace } from "@/lib/workspace/store"
 import type {
   ModuleItem,
   ModulePipelineRule,
@@ -93,6 +94,7 @@ function CleanedRows({
 
 export default function PipelinePage() {
   const { hasAction } = useAuth()
+  const { pushToast } = useWorkspace()
   const canManage = hasAction("modules.manage")
   const canRunPipeline = hasAction("pipeline.run")
   const canImport = canManage || hasAction("records.create")
@@ -201,18 +203,34 @@ export default function PipelinePage() {
     setNewValue("")
     setNewMessage("")
     setNotice(null)
+    pushToast({
+      tone: "info",
+      title: "Rule added",
+      detail: "Save rules to apply changes.",
+    })
   }
 
   function handleToggleRule(index: number) {
+    const nextActive = !rules[index]?.is_active
     setRules((prev) =>
       prev.map((r, i) => (i === index ? { ...r, is_active: !r.is_active } : r))
     )
     setNotice(null)
+    pushToast({
+      tone: "info",
+      title: nextActive ? "Rule enabled" : "Rule disabled",
+      detail: "Save rules to apply changes.",
+    })
   }
 
   function handleRemoveRule(index: number) {
     setRules((prev) => prev.filter((_, i) => i !== index))
     setNotice(null)
+    pushToast({
+      tone: "info",
+      title: "Rule removed",
+      detail: "Save rules to apply changes.",
+    })
   }
 
   async function handleSaveRules() {
@@ -228,10 +246,16 @@ export default function PipelinePage() {
       setSelectedMod(updated)
       setRules(updated.pipeline_rules ?? [])
       setNotice("Pipeline rules saved.")
+      pushToast({ tone: "ok", title: "Pipeline rules saved" })
     } catch (err) {
-      setError(
+      const message =
         err instanceof ApiError ? err.message : "Failed to save pipeline rules."
-      )
+      setError(message)
+      pushToast({
+        tone: "danger",
+        title: "Couldn't save pipeline rules",
+        detail: message,
+      })
     } finally {
       setSavingRules(false)
     }
@@ -264,7 +288,9 @@ export default function PipelinePage() {
     try {
       payload = buildPayload()
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Invalid input.")
+      const message = err instanceof Error ? err.message : "Invalid input."
+      setError(message)
+      pushToast({ tone: "danger", title: "Validation failed", detail: message })
       return
     }
 
@@ -275,10 +301,16 @@ export default function PipelinePage() {
         payload
       )
       setValidationResult(result)
+      pushToast({
+        tone: (result.invalid_count ?? 0) > 0 ? "warn" : "ok",
+        title: "Validation complete",
+        detail: `${result.valid_count ?? 0} valid · ${result.invalid_count ?? 0} invalid`,
+      })
     } catch (err) {
-      setError(
+      const message =
         err instanceof ApiError ? err.message : "Pipeline validation failed."
-      )
+      setError(message)
+      pushToast({ tone: "danger", title: "Validation failed", detail: message })
     } finally {
       setRunning(false)
     }
@@ -292,7 +324,9 @@ export default function PipelinePage() {
     try {
       payload = buildPayload()
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Invalid input.")
+      const message = err instanceof Error ? err.message : "Invalid input."
+      setError(message)
+      pushToast({ tone: "danger", title: "Import failed", detail: message })
       return
     }
 
@@ -305,6 +339,11 @@ export default function PipelinePage() {
       setNotice(
         `Imported ${result.imported_count} record(s) into ${selectedMod.name}. Rejected ${result.rejected_count}, duplicates removed ${result.duplicate_count}.`
       )
+      pushToast({
+        tone: result.rejected_count > 0 ? "warn" : "ok",
+        title: "Records imported",
+        detail: `${result.imported_count} imported · ${result.rejected_count} rejected · ${result.duplicate_count} duplicates`,
+      })
       setValidationResult({
         valid_count: result.imported_count,
         invalid_count: result.rejected_count,
@@ -329,7 +368,9 @@ export default function PipelinePage() {
           })
         }
       }
-      setError(err instanceof ApiError ? err.message : "Import failed.")
+      const message = err instanceof ApiError ? err.message : "Import failed."
+      setError(message)
+      pushToast({ tone: "danger", title: "Import failed", detail: message })
     } finally {
       setImporting(false)
     }

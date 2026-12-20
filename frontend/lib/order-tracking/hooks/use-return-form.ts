@@ -36,7 +36,15 @@ export function useReturnForm(dealId: string, onClose: () => void) {
           pushToast({ tone: "ok", title: "Deal returned" })
           onClose()
         },
-        onError: (apiError) => setError(returnErrorMessage(apiError)),
+        onError: (apiError) => {
+          const message = returnErrorMessage(apiError)
+          setError(message)
+          pushToast({
+            tone: "danger",
+            title: "Couldn't return deal",
+            detail: message,
+          })
+        },
       }
     )
   }

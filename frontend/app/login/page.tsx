@@ -16,11 +16,13 @@ import { ThemeToggle } from "@/components/theme-toggle"
 import { PillButton } from "@/components/ui/workspace-ui"
 import { ApiError } from "@/lib/api/client"
 import { useAuth } from "@/lib/auth"
+import { useWorkspace } from "@/lib/workspace/store"
 
 function LoginContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const { login } = useAuth()
+  const { pushToast } = useWorkspace()
 
   const [email, setEmail] = React.useState("")
   const [password, setPassword] = React.useState("")
@@ -42,15 +44,21 @@ function LoginContent() {
     setError(null)
     setSubmitting(true)
     try {
-      await login(email.trim(), password)
+      const user = await login(email.trim(), password)
+      pushToast({
+        tone: "ok",
+        title: "Signed in",
+        detail: `Welcome back, ${user.name}`,
+      })
       router.push(safeNext)
       router.refresh()
     } catch (err) {
-      setError(
+      const message =
         err instanceof ApiError
           ? err.message
           : "Unable to reach the authentication server."
-      )
+      setError(message)
+      pushToast({ tone: "danger", title: "Sign in failed", detail: message })
     } finally {
       setSubmitting(false)
     }

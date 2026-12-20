@@ -10,6 +10,7 @@ import {
   useSupplierSearch,
 } from "@/lib/order-tracking/queries"
 import type { Supplier } from "@/lib/order-tracking/types"
+import { useWorkspace } from "@/lib/workspace/store"
 import { FIELD_CLASS, SearchPicker } from "./search-picker"
 
 export function SupplierPicker({
@@ -94,6 +95,7 @@ function NewSupplier({
   onCreated: (supplier: Supplier) => void
 }) {
   const create = useCreateSupplier()
+  const { pushToast } = useWorkspace()
   const terms = useLookup("payment-terms", { kind: "supplier" })
   const [name, setName] = React.useState(initialName)
   const [text, setText] = React.useState<Record<TextKey, string>>({
@@ -120,7 +122,24 @@ function NewSupplier({
         default_payment_term_id: termId ? Number(termId) : null,
         default_ewt: ewt,
       },
-      { onSuccess: onCreated }
+      {
+        onSuccess: (created) => {
+          pushToast({
+            tone: "ok",
+            title: "Supplier added",
+            detail: created.name,
+          })
+          onCreated(created)
+        },
+        onError: (error) => {
+          const nextFailure = checkFailure(error)
+          pushToast({
+            tone: "danger",
+            title: nextFailure.title,
+            detail: nextFailure.description,
+          })
+        },
+      }
     )
   }
 

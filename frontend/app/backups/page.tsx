@@ -63,6 +63,12 @@ function ScheduleForm({ settings }: { settings: BackupSettings | null }) {
       void queryClient.invalidateQueries({ queryKey: ["backups"] })
       pushToast({ tone: "ok", title: "Backup schedule saved" })
     },
+    onError: (error) =>
+      pushToast({
+        tone: "danger",
+        title: "Couldn't save the schedule",
+        detail: error.message,
+      }),
   })
 
   return (
@@ -156,6 +162,12 @@ function RestoreModal({
       })
       onClose()
     },
+    onError: (error) =>
+      pushToast({
+        tone: "danger",
+        title: "Restore failed",
+        detail: error.message,
+      }),
   })
   const close = () => {
     if (!restore.isPending) onClose()
@@ -231,9 +243,13 @@ export default function BackupsPage() {
   const backups = useQuery({ queryKey: ["backups"], queryFn: backupsApi.list })
   const create = useMutation({
     mutationFn: backupsApi.create,
-    onSuccess: () => {
+    onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: ["backups"] })
-      pushToast({ tone: "ok", title: "Backup created" })
+      pushToast({
+        tone: "ok",
+        title: "Backup created",
+        detail: `${fmtInt(res.data.records)} records saved`,
+      })
     },
     onError: (error) =>
       pushToast({

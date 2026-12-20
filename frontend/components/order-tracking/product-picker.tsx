@@ -10,6 +10,7 @@ import {
   useProductSearch,
 } from "@/lib/order-tracking/queries"
 import type { Product } from "@/lib/order-tracking/types"
+import { useWorkspace } from "@/lib/workspace/store"
 import { FIELD_CLASS, SearchPicker } from "./search-picker"
 
 export function ProductPicker({
@@ -92,6 +93,7 @@ function NewProduct({
   onCreated: (product: Product, warning?: string) => void
 }) {
   const create = useCreateProduct()
+  const { pushToast } = useWorkspace()
   const brands = useLookup("brands")
   const categories = useLookup("categories")
   const [brandId, setBrandId] = React.useState("")
@@ -119,8 +121,22 @@ function NewProduct({
         is_serialized: serialized,
       },
       {
-        onSuccess: ({ product, warnings }) =>
-          onCreated(product, warnings[0]?.message),
+        onSuccess: ({ product, warnings }) => {
+          pushToast({
+            tone: warnings[0] ? "warn" : "ok",
+            title: "Product added",
+            detail: warnings[0]?.message ?? product.description,
+          })
+          onCreated(product, warnings[0]?.message)
+        },
+        onError: (error) => {
+          const nextFailure = checkFailure(error)
+          pushToast({
+            tone: "danger",
+            title: nextFailure.title,
+            detail: nextFailure.description,
+          })
+        },
       }
     )
   }

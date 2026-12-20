@@ -26,7 +26,15 @@ export function useApproveConfirm(dealId: string, onClose: () => void) {
         pushToast({ tone: "ok", title: "Deal approved" })
         onClose()
       },
-      onError: (apiError) => setError(approveErrorMessage(apiError)),
+      onError: (apiError) => {
+        const message = approveErrorMessage(apiError)
+        setError(message)
+        pushToast({
+          tone: "danger",
+          title: "Couldn't approve deal",
+          detail: message,
+        })
+      },
     })
   }
 

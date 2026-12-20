@@ -13,8 +13,10 @@ import { ThemeToggle } from "@/components/theme-toggle"
 import { PillButton } from "@/components/ui/workspace-ui"
 import { authApi } from "@/lib/api/auth"
 import { ApiError } from "@/lib/api/client"
+import { useWorkspace } from "@/lib/workspace/store"
 
 export default function ForgotPasswordPage() {
+  const { pushToast } = useWorkspace()
   const [email, setEmail] = React.useState("")
   const [error, setError] = React.useState<string | null>(null)
   const [successMessage, setSuccessMessage] = React.useState<string | null>(
@@ -30,12 +32,22 @@ export default function ForgotPasswordPage() {
     try {
       const response = await authApi.requestPasswordReset(email.trim())
       setSuccessMessage(response.message)
+      pushToast({
+        tone: "ok",
+        title: "Reset request sent",
+        detail: response.message,
+      })
     } catch (err) {
-      setError(
+      const message =
         err instanceof ApiError
           ? err.message
           : "Unable to send password reset request."
-      )
+      setError(message)
+      pushToast({
+        tone: "danger",
+        title: "Couldn't send reset request",
+        detail: message,
+      })
     } finally {
       setSubmitting(false)
     }

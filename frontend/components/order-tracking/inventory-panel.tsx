@@ -26,6 +26,7 @@ import type {
   StageDetail,
 } from "@/lib/order-tracking/types"
 import { cn } from "@/lib/utils"
+import { useWorkspace } from "@/lib/workspace/store"
 
 const FIELD_CLASS =
   "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
@@ -52,6 +53,7 @@ export function InventoryPanel({
 }: Props) {
   const lookup = useLookupPurchaseOrder()
   const receive = useReceiveReport(dealId)
+  const { pushToast } = useWorkspace()
 
   const status = inventoryStage?.status ?? "not_started"
   const stageMeta = STAGE_STATUS_META[status]
@@ -91,8 +93,21 @@ export function InventoryPanel({
           Object.fromEntries(data.items.map((item) => [item.po_item_id, ""]))
         )
         setDrNumber("")
+        pushToast({
+          tone: "ok",
+          title: "Purchase order found",
+          detail: `PO ${data.po_number}`,
+        })
       },
-      onError: (error) => setFailure(checkFailure(error)),
+      onError: (error) => {
+        const nextFailure = checkFailure(error)
+        setFailure(nextFailure)
+        pushToast({
+          tone: "danger",
+          title: nextFailure.title,
+          detail: nextFailure.description,
+        })
+      },
     })
   }
 
@@ -106,9 +121,7 @@ export function InventoryPanel({
     return { item, open, serialList, qtyValid }
   })
   const payloadRows = rows.filter((row) => row.open > 0)
-  const serialsValid = rows.every(
-    (row) => row.serialList.length <= row.open
-  )
+  const serialsValid = rows.every((row) => row.serialList.length <= row.open)
   const canReceiveItems =
     Boolean(po) &&
     canReceive &&
@@ -148,8 +161,23 @@ export function InventoryPanel({
     }
     setFailure(null)
     receive.mutate(payload, {
-      onSuccess: (response) => setResult(response),
-      onError: (error) => setFailure(checkFailure(error)),
+      onSuccess: (response) => {
+        setResult(response)
+        pushToast({
+          tone: "ok",
+          title: "Items received",
+          detail: `RR ${response.rr_number} created`,
+        })
+      },
+      onError: (error) => {
+        const nextFailure = checkFailure(error)
+        setFailure(nextFailure)
+        pushToast({
+          tone: "danger",
+          title: nextFailure.title,
+          detail: nextFailure.description,
+        })
+      },
     })
   }
 
@@ -167,9 +195,7 @@ export function InventoryPanel({
     <Panel>
       <PanelHeader
         title="Receiving"
-        subtitle={
-          po ? `PO ${po.po_number}` : "Look up a PO to receive stock"
-        }
+        subtitle={po ? `PO ${po.po_number}` : "Look up a PO to receive stock"}
         actions={
           <StatusChip dot tone={stageMeta.tone} label={stageMeta.label} />
         }
@@ -277,8 +303,12 @@ export function InventoryPanel({
                 tone={poStatus?.tone ?? "neutral"}
                 dot
               />
-              {po.supplier_name ? <StatusChip label={po.supplier_name} /> : null}
-              <StatusChip label={PO_SOURCE_LABELS[po.source_type] ?? po.source_type} />
+              {po.supplier_name ? (
+                <StatusChip label={po.supplier_name} />
+              ) : null}
+              <StatusChip
+                label={PO_SOURCE_LABELS[po.source_type] ?? po.source_type}
+              />
             </div>
 
             <label className="block max-w-xs space-y-1.5">
@@ -317,9 +347,13 @@ export function InventoryPanel({
                 </thead>
                 <tbody className="divide-y divide-border-soft">
                   {rows.map(({ item, open, qtyValid }) => {
-                    const disabled = receive.isPending || item.quantity_open === 0
+                    const disabled =
+                      receive.isPending || item.quantity_open === 0
                     return (
-                      <tr key={item.po_item_id} className="hover:bg-background/40">
+                      <tr
+                        key={item.po_item_id}
+                        className="hover:bg-background/40"
+                      >
                         <td className="py-3 pr-3 pl-4 font-medium text-foreground">
                           {item.product_name}
                           {item.quantity_open === 0 ? (
