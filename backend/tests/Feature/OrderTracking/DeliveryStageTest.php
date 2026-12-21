@@ -251,7 +251,7 @@ class DeliveryStageTest extends TestCase
         $this->assertEquals($inactiveConfirm, $this->deliverySnapshot($confirmDeal));
     }
 
-    public function test_ac165_confirm_non_cod_delivery_activates_collection(): void
+    public function test_ac165_confirm_non_cod_delivery_makes_delivery_ready(): void
     {
         $this->assertDeliveriesSchemaExists();
         $actor = $this->deliveryActor();
@@ -281,8 +281,8 @@ class DeliveryStageTest extends TestCase
         $this->assertSame('2026-12-15 11:15:30', $response->json('delivered_at'));
         $this->assertSame('delivered', $response->json('status'));
         $this->assertSame(['delivery', 'collection'], array_keys($response->json('stages')));
-        $this->assertSame('done', $response->json('stages.delivery'));
-        $this->assertSame('in_progress', $response->json('stages.collection'));
+        $this->assertSame('ready', $response->json('stages.delivery'));
+        $this->assertSame('not_started', $response->json('stages.collection'));
 
         $deliveryRow = DB::table('deliveries')->where('delivery_id', $delivery->delivery_id)->first();
         $this->assertSame($invoice->invoice_id, $deliveryRow->invoice_id);
@@ -292,11 +292,11 @@ class DeliveryStageTest extends TestCase
 
         $deliveryStage = $deal->stages()->where('stage', 'delivery')->firstOrFail();
         $collectionStage = $deal->stages()->where('stage', 'collection')->firstOrFail();
-        $this->assertSame('done', $deliveryStage->status);
+        $this->assertSame('ready', $deliveryStage->status);
         $this->assertTrue($deliveryStage->started_at->equalTo(Carbon::parse('2026-12-14 09:00:00')));
-        $this->assertTrue($deliveryStage->completed_at->equalTo(Carbon::getTestNow()));
-        $this->assertSame('in_progress', $collectionStage->status);
-        $this->assertTrue($collectionStage->started_at->equalTo(Carbon::getTestNow()));
+        $this->assertNull($deliveryStage->completed_at);
+        $this->assertSame('not_started', $collectionStage->status);
+        $this->assertNull($collectionStage->started_at);
         $this->assertNull($collectionStage->completed_at);
 
         $event = StageEvent::query()
@@ -310,16 +310,10 @@ class DeliveryStageTest extends TestCase
         $this->assertNull($event->payload['cod_collected_amount']);
 
         Event::assertDispatchedTimes(TrackingActionCompleted::class, 1);
-        Event::assertDispatchedTimes(DealStageCompleted::class, 1);
+        Event::assertNotDispatched(DealStageCompleted::class);
         Event::assertDispatched(TrackingActionCompleted::class, function (TrackingActionCompleted $event) use ($deal, $actor): bool {
             return $event->deal?->deal_id === $deal->deal_id
                 && $event->stage === 'delivery'
-                && $event->actor?->id === $actor->id
-                && $event->eventType === 'delivery.confirmed';
-        });
-        Event::assertDispatched(DealStageCompleted::class, function (DealStageCompleted $event) use ($deal, $actor): bool {
-            return $event->deal->deal_id === $deal->deal_id
-                && $event->stage->stage === 'delivery'
                 && $event->actor?->id === $actor->id
                 && $event->eventType === 'delivery.confirmed';
         });
@@ -436,21 +430,23 @@ class DeliveryStageTest extends TestCase
             'status' => 'delivered',
             'delivered_at' => '2026-12-15 10:00:00',
         ]);
-        $deal->stages()->where('stage', 'delivery')->update([
-            'status' => 'done',
-            'completed_at' => '2026-12-15 10:00:00',
-        ]);
-        $deal->stages()->where('stage', 'collection')->update([
-            'status' => 'in_progress',
-            'started_at' => '2026-12-15 10:00:00',
-        ]);
 
-        $before = $this->deliverySnapshot($deal);
-        $this->actingAs($actor, 'sanctum')
-            ->postJson("/api/v1/order-tracking/deliveries/{$delivery->delivery_id}/confirm", [])
-            ->assertForbidden();
+        foreach (['ready', 'done'] as $status) {
+            $deal->stages()->where('stage', 'delivery')->update([
+                'status' => $status,
+                'completed_at' => $status === 'done' ? '2026-12-15 10:00:00' : null,
+            ]);
+            $deal->stages()->where('stage', 'collection')->update($status === 'done'
+                ? ['status' => 'in_progress', 'started_at' => '2026-12-15 10:00:00']
+                : ['status' => 'not_started', 'started_at' => null]);
 
-        $this->assertEquals($before, $this->deliverySnapshot($deal));
+            $before = $this->deliverySnapshot($deal);
+            $this->actingAs($actor, 'sanctum')
+                ->postJson("/api/v1/order-tracking/deliveries/{$delivery->delivery_id}/confirm", [])
+                ->assertForbidden();
+
+            $this->assertEquals($before, $this->deliverySnapshot($deal));
+        }
         $row = DB::table('deliveries')->where('delivery_id', $delivery->delivery_id)->first();
         $this->assertSame('delivered', $row->status);
     }

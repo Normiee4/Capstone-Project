@@ -169,8 +169,7 @@ class AccountingValidationTest extends TestCase
         $validator = $this->actor('super_admin');
         $deal = $this->dealWithItem('112.00');
         $this->approvedReview($deal, $validator->id);
-        $deal->stages()->where('stage', 'accounting')->update(['status' => 'done']);
-        $deal->stages()->where('stage', 'purchasing')->update(['status' => 'in_progress']);
+        $deal->stages()->where('stage', 'accounting')->update(['status' => 'ready']);
         $beforeReview = DB::table('deal_reviews')->where('deal_id', $deal->deal_id)->first();
         $beforeStages = $this->stageSnapshot($deal);
         $beforeEvents = $this->eventSnapshot($deal);

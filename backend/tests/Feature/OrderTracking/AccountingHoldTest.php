@@ -211,7 +211,7 @@ class AccountingHoldTest extends TestCase
     {
         $actor = $this->accountingActor();
 
-        foreach (['returned', 'done'] as $status) {
+        foreach (['returned', 'ready', 'done'] as $status) {
             $deal = $this->deal('client-a', $status);
             $before = $this->snapshot($deal);
             $this->actingAs($actor, 'sanctum')

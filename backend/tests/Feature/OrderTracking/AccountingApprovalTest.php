@@ -116,14 +116,14 @@ class AccountingApprovalTest extends TestCase
                 'deal_id',
                 'approved_by',
                 'approved_at',
-                'stages' => ['accounting', 'purchasing'],
+                'stages' => ['accounting'],
             ])
             ->assertJsonPath('deal_review_id', $review->deal_review_id)
             ->assertJsonPath('deal_id', $deal->deal_id)
             ->assertJsonPath('approved_by', $approver->id)
-            ->assertJsonPath('stages.accounting', 'done')
-            ->assertJsonPath('stages.purchasing', 'in_progress');
+            ->assertJsonPath('stages.accounting', 'ready');
 
+        $this->assertSame(['accounting' => 'ready'], $response->json('stages'));
         $this->assertSame(
             ['deal_review_id', 'deal_id', 'approved_by', 'approved_at', 'stages'],
             array_keys($response->json()),
@@ -136,8 +136,9 @@ class AccountingApprovalTest extends TestCase
         $this->assertNotNull(DB::table('deal_reviews')
             ->where('deal_review_id', $review->deal_review_id)
             ->value('approved_at'));
-        $this->assertSame('done', $deal->stages()->where('stage', 'accounting')->value('status'));
-        $this->assertSame('in_progress', $deal->stages()->where('stage', 'purchasing')->value('status'));
+        $this->assertSame('ready', $deal->stages()->where('stage', 'accounting')->value('status'));
+        $this->assertNull($deal->stages()->where('stage', 'accounting')->value('completed_at'));
+        $this->assertSame('not_started', $deal->stages()->where('stage', 'purchasing')->value('status'));
 
         $event = StageEvent::query()
             ->where('deal_id', $deal->deal_id)
@@ -247,7 +248,7 @@ class AccountingApprovalTest extends TestCase
 
         $failed = false;
         DB::beforeExecuting(function (string $query, array $bindings) use (&$failed): void {
-            if (! $failed && str_starts_with($query, 'update `deal_stages`') && in_array('done', $bindings, true)) {
+            if (! $failed && str_starts_with($query, 'update `deal_stages`') && in_array('ready', $bindings, true)) {
                 $failed = true;
 
                 throw new RuntimeException('Simulated DealStage update failure.');
@@ -271,7 +272,7 @@ class AccountingApprovalTest extends TestCase
         $this->assertEquals($beforeEvents, $this->eventSnapshot($deal));
     }
 
-    public function test_ac200_service_only_approval_skips_to_invoicing(): void
+    public function test_ac200_service_only_approval_skips_to_invoicing_when_accounting_is_moved(): void
     {
         $approver = $this->actor('super_admin');
         $deal = $this->deal();
@@ -282,13 +283,16 @@ class AccountingApprovalTest extends TestCase
             ->postJson($this->approveUrl($deal), ['service_only' => true])
             ->assertOk();
 
-        $this->assertSame([
-            'accounting' => 'done',
-            'purchasing' => 'not_required',
-            'inventory' => 'not_required',
-            'technical' => 'not_required',
-            'invoice' => 'in_progress',
-        ], $response->json('stages'));
+        $this->assertSame(['accounting' => 'ready'], $response->json('stages'));
+        foreach (['purchasing', 'inventory', 'technical', 'invoice'] as $stage) {
+            $this->assertSame('not_started', $deal->stages()->where('stage', $stage)->value('status'));
+        }
+
+        $this->actingAs($approver, 'sanctum')
+            ->postJson($this->moveUrl($deal))
+            ->assertOk();
+
+        $this->assertSame('done', $deal->stages()->where('stage', 'accounting')->value('status'));
         $stages = $deal->stages()->get()->keyBy('stage');
         foreach (['purchasing', 'inventory', 'technical'] as $stage) {
             $this->assertSame('not_required', $stages[$stage]->status);
@@ -302,7 +306,7 @@ class AccountingApprovalTest extends TestCase
         $this->assertTrue($event->payload['service_only']);
     }
 
-    public function test_ac202_normal_approval_leaves_the_later_stages_alone(): void
+    public function test_ac202_normal_approval_starts_purchasing_only_when_accounting_is_moved(): void
     {
         $approver = $this->actor('super_admin');
 
@@ -315,7 +319,14 @@ class AccountingApprovalTest extends TestCase
                 ->postJson($this->approveUrl($deal), $body)
                 ->assertOk();
 
-            $this->assertSame(['accounting' => 'done', 'purchasing' => 'in_progress'], $response->json('stages'));
+            $this->assertSame(['accounting' => 'ready'], $response->json('stages'));
+            $this->assertSame('not_started', $deal->stages()->where('stage', 'purchasing')->value('status'));
+
+            $this->actingAs($approver, 'sanctum')
+                ->postJson($this->moveUrl($deal))
+                ->assertOk();
+
+            $this->assertSame('in_progress', $deal->stages()->where('stage', 'purchasing')->value('status'));
             foreach (['inventory', 'technical', 'invoice'] as $stage) {
                 $this->assertSame('not_started', $deal->stages()->where('stage', $stage)->value('status'));
             }
@@ -400,6 +411,11 @@ class AccountingApprovalTest extends TestCase
     private function approveUrl(Deal $deal): string
     {
         return "/api/v1/order-tracking/deals/{$deal->deal_id}/accounting/approve";
+    }
+
+    private function moveUrl(Deal $deal): string
+    {
+        return "/api/v1/order-tracking/deals/{$deal->deal_id}/stages/accounting/move";
     }
 
     private function stageSnapshot(Deal $deal): array

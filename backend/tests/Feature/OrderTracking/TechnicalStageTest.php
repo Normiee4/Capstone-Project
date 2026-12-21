@@ -200,7 +200,7 @@ class TechnicalStageTest extends TestCase
         $this->assertEquals($before, $this->technicalSnapshot($deal));
     }
 
-    public function test_ac146_technical_approval_completes_technical_and_starts_invoice(): void
+    public function test_ac146_technical_approval_makes_technical_ready_and_the_move_starts_invoice(): void
     {
         $actor = $this->technicalActor();
         $deal = $this->deal('done');
@@ -228,16 +228,16 @@ class TechnicalStageTest extends TestCase
             ['technical', 'invoice'],
             array_keys($response->json('stages')),
         );
-        $this->assertSame('done', $response->json('stages.technical'));
-        $this->assertSame('in_progress', $response->json('stages.invoice'));
+        $this->assertSame('ready', $response->json('stages.technical'));
+        $this->assertSame('not_started', $response->json('stages.invoice'));
 
         $technical->refresh();
         $invoice = $deal->stages()->where('stage', 'invoice')->firstOrFail();
-        $this->assertSame('done', $technical->status);
+        $this->assertSame('ready', $technical->status);
         $this->assertTrue($technical->started_at->equalTo(Carbon::parse('2026-12-14 10:00:00')));
-        $this->assertTrue($technical->completed_at->equalTo(Carbon::getTestNow()));
-        $this->assertSame('in_progress', $invoice->status);
-        $this->assertTrue($invoice->started_at->equalTo(Carbon::getTestNow()));
+        $this->assertNull($technical->completed_at);
+        $this->assertSame('not_started', $invoice->status);
+        $this->assertNull($invoice->started_at);
         $this->assertNull($invoice->completed_at);
 
         $approvedAt = Carbon::parse($response->json('approved_at'));
@@ -253,31 +253,38 @@ class TechnicalStageTest extends TestCase
         $this->assertTrue(Carbon::parse($event->payload['approved_at'])->equalTo(Carbon::getTestNow()));
 
         Event::assertDispatchedTimes(TrackingActionCompleted::class, 1);
-        Event::assertDispatchedTimes(DealStageCompleted::class, 1);
+        Event::assertNotDispatched(DealStageCompleted::class);
         Event::assertDispatched(TrackingActionCompleted::class, function (TrackingActionCompleted $event) use ($deal, $actor): bool {
             return $event->deal?->deal_id === $deal->deal_id
                 && $event->stage === 'technical'
                 && $event->actor?->id === $actor->id
                 && $event->eventType === 'technical.approved';
         });
-        Event::assertDispatched(DealStageCompleted::class, function (DealStageCompleted $event) use ($deal, $actor): bool {
-            return $event->deal->deal_id === $deal->deal_id
-                && $event->stage->stage === 'technical'
-                && $event->actor?->id === $actor->id
-                && $event->eventType === 'technical.approved';
-        });
+
+        Carbon::setTestNow(Carbon::parse('2026-12-14 10:50:00'));
+        $this->actingAs($actor, 'sanctum')
+            ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/stages/technical/move")
+            ->assertOk();
+
+        $technical->refresh();
+        $invoice->refresh();
+        $this->assertSame('done', $technical->status);
+        $this->assertTrue($technical->completed_at->equalTo(Carbon::getTestNow()));
+        $this->assertSame('in_progress', $invoice->status);
+        $this->assertTrue($invoice->started_at->equalTo(Carbon::getTestNow()));
+        Event::assertDispatchedTimes(DealStageCompleted::class, 1);
 
         Carbon::setTestNow();
     }
 
-    public function test_ac147_done_not_started_and_not_required_approval_statuses(): void
+    public function test_ac147_ready_done_not_started_and_not_required_approval_statuses(): void
     {
-        foreach (['done', 'not_started', 'not_required'] as $status) {
+        foreach (['ready', 'done', 'not_started', 'not_required'] as $status) {
             $actor = $this->technicalActor();
             $deal = $this->deal('done');
             $deal->stages()->where('stage', 'technical')->update([
                 'status' => $status,
-                'started_at' => $status === 'done' ? Carbon::parse('2026-12-14 09:00:00') : null,
+                'started_at' => in_array($status, ['ready', 'done'], true) ? Carbon::parse('2026-12-14 09:00:00') : null,
                 'completed_at' => $status === 'done' ? Carbon::parse('2026-12-14 09:30:00') : null,
             ]);
             $before = $this->technicalSnapshot($deal);
@@ -285,7 +292,7 @@ class TechnicalStageTest extends TestCase
             $response = $this->actingAs($actor, 'sanctum')
                 ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/technical/approve");
 
-            if ($status === 'done') {
+            if (in_array($status, ['ready', 'done'], true)) {
                 $response->assertConflict();
             } else {
                 $response->assertForbidden();
