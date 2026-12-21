@@ -11,7 +11,7 @@
 - [ ] Accounting `validate` persists the review and sets `validated_by` / `validated_at` only after all blocking checks pass. A blocking failure writes no review data; re-validation before approval overwrites the review; validation after approval returns `409`.
 - [ ] Accounting validation returns the unpaid-balance warning separately; it is non-blocking and not persisted. Invoicing checks the client term; its fit with the payment mode is not enforced.
 - [ ] Accounting `approve` takes only an optional `service_only`; it returns `422` if never validated and `409` on repeat approval. One transaction writes Accounting `ready`, `approved_by`, `approved_at`, and `review.approved`; the move then writes Accounting `done` and Purchasing `in_progress` (or the service-only route) (v6.0).
-- [ ] "Move to next stage" (v6.0) moves a deal only from a `ready` stage, answers anything else with `StageReady`, `409` or `404`, and is the only action besides the import that makes a stage `done`.
+- [ ] "Move to next stage" (v6.0) moves a deal only from a `ready` stage, answers anything else with `StageReady`, `409` or `404`, and is the only action besides the import and the Bitrix24 stage mirror (v7.1) that makes a stage `done`.
 - [ ] Accounting `return` requires `tracking.stage.approve` against the deal's Accounting stage, validates `reason` as required string max 1000, and permits it only from `in_progress`. Non-`in_progress` authorized calls return `409` with no changes; missing permission returns `403`.
 - [ ] A successful Accounting return is one transaction that sets the stage `returned`, updates only an existing review's `return_reason`/validation fields, writes `review.returned` with nullable `deal_review_id`, leaves Purchasing unchanged, and dispatches `TrackingActionCompleted` after commit.
 - [ ] `validate` is allowed on a returned Accounting stage. Success sets it `in_progress` and clears `return_reason`; blocking failure leaves it `returned` and makes no review change. `approve` on a returned stage before re-validation returns `422`, not `403`.
@@ -326,6 +326,22 @@
 | AC-295 | A caller without Purchasing access for the deal, or a non-manager for a restock PO | A cheque is made | `403`; nothing written |
 | AC-296 | A cheque of 12,345.50 | It is printed | `200`; `amount_in_words` is `TWELVE THOUSAND THREE HUNDRED FORTY-FIVE PESOS AND 50/100 ONLY`; 1,000,000.00 reads `ONE MILLION PESOS AND 00/100 ONLY` |
 | AC-297 | A database with POs | The v7.0 migrations for comments and cheques run on MySQL and SQLite, and are rolled back | No existing row is lost |
+| AC-298 | `BITRIX24_APP_TOKEN` set | `POST /bitrix24/events` arrives with no token, a wrong token, or while `BITRIX24_APP_TOKEN` is empty | `401`; no job queued; the token is not logged |
+| AC-299 | A valid token | `ONCRMDEALUPDATE` with deal ID `123`; then `ONCRMDEALADD`; then deal ID `abc` | `200` `{queued: true}` and one `MirrorBitrix24Deal` job for `123`; `200` and no job; `422` |
+| AC-300 | A valid token | 61 requests from one IP within a minute | The 61st returns `429` |
+| AC-301 | A Bitrix24 deal ID Zentra never imported, or a Bitrix24 deal in category `0` | The job runs | Logged; no Zentra change, no event |
+| AC-302 | A deal at Accounting `in_progress` (Accounting held, no review), Bitrix24 at `C1:UC_40MQEY` | The job runs | Accounting and Purchasing `done`, Inventory `in_progress`; no CoR check runs and no `check.failed`; one `stage.mirrored` on `inventory` with `{bitrix_stage_id: "C1:UC_40MQEY", from_stage: "accounting", to_stage: "inventory", skipped_stages: ["accounting", "purchasing"]}` and `actor_user_id` null; `TrackingActionCompleted` once and `DealStageCompleted` twice, after commit, with `source: "bitrix24"` |
+| AC-303 | The deal of AC-302 | The job runs again for the same Bitrix24 stage | No change, no event (idempotent) |
+| AC-304 | A deal at Delivery in Zentra | Bitrix24 is at `C1:NEW` (Purchasing), or an older event for Inventory arrives after the deal reached Delivery in Bitrix24 | No change; the job reads the current Bitrix24 stage, not the event order, and never moves backwards |
+| AC-305 | A deal at Inventory with Technical `not_started` | Bitrix24 is at `C1:UC_F9TDRJ` (Invoicing) | Inventory `done`, Technical `not_required`, Invoicing `in_progress`; with Technical already `in_progress` it becomes `done` instead |
+| AC-306 | A deal at Delivery with an issued invoice and no payments | Bitrix24 is at `C1:WON` | Delivery and Collection `done`, deal `completed`; `stage.mirrored` on `collection` with `to_stage: "done"`; no payment is created |
+| AC-307 | A deal at Delivery | Bitrix24 is at `C1:UC_5WR1O5` | Delivery `done`, Collection `in_progress`; the invoice status still follows the recorded payments |
+| AC-308 | A deal at Purchasing with one `generated` PO with nothing received and one `received` PO | The Bitrix24 title becomes `Deal # 52837 - CANCELLED` (any stage, also an ignored one) | Deal `cancelled`; the first PO `cancelled`, the second unchanged; stage statuses unchanged; `deal.cancelled` with `{source: "bitrix24", bitrix_stage_id}`; later events for this deal change nothing |
+| AC-309 | Bitrix24 at `C1:LOSE` or an unknown stage, with a title without "cancel"; or a deal `completed` in Zentra | The job runs | Logged; no change |
+| AC-310 | `crm.deal.get` fails | The job runs | Retried 3 times, then logged as failed; no change |
+| AC-311 | A Bitrix24 stage ID or title with zero-width characters | The job runs | Values are sanitized before the map and the "cancel" check |
+| AC-312 | A mirrored deal | `GET /deals/{deal}/timeline` | Returns `stage.mirrored` with `bitrix_stage_id`, and `deal.cancelled`; other events keep the standard fields only |
+| AC-313 | Any mirrored move or cancel | The job runs, with HTTP faked | No request other than `crm.deal.get` is sent to Bitrix24; tests use made-up URLs and tokens |
 
 Manual import and read-contract verification for this slice:
 - [ ] Synthetic JSON deals import through `POST /deals` and business-invalid values create `import_failures` with `422` responses.
@@ -355,6 +371,7 @@ Manual import and read-contract verification for this slice:
 - `tests/Feature/OrderTracking/CommentsTest.php` (v7.0)
 - `tests/Feature/OrderTracking/SupplierChequeTest.php` (v7.0)
 - `tests/Feature/OrderTracking/ReportCsvTest.php` (v7.0)
+- `tests/Feature/OrderTracking/Bitrix24StageMirrorTest.php` (v7.1)
 - `tests/Feature/OrderTracking/TrackingAuthorizationTest.php`
 - `tests/Unit/OrderTracking/ChainOfResponsibilityTest.php`
 - `tests/Unit/OrderTracking/SanitizeTest.php`
