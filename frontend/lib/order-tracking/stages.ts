@@ -2,6 +2,8 @@ import type { Tone } from "@/components/ui/workspace-ui"
 import { dateTime } from "@/lib/workspace/format"
 import type {
   AccountingReview,
+  Cert2307Status,
+  CollectionStatus,
   DealStatus,
   MovableStage,
   PoSourceType,
@@ -201,4 +203,31 @@ export function accountingState(
     tone: "neutral",
     subtitle: "Awaiting validation",
   }
+}
+
+export const COLLECTION_STATUS_META: Record<
+  CollectionStatus,
+  { tone: Tone; label: string }
+> = {
+  unpaid: { tone: "danger", label: "Unpaid" },
+  partial: { tone: "warn", label: "Partly paid" },
+  paid: { tone: "ok", label: "Paid" },
+}
+
+export const CERT_2307_LABELS: Record<Cert2307Status, string> = {
+  not_required: "Not needed",
+  pending: "Waiting for the 2307",
+  received: "Received",
+}
+
+// The API sends "3 DAYS OVERDUE"; the page shows "3 days overdue".
+export function agingState(aging: string | null): {
+  tone: Tone
+  label: string
+} | null {
+  if (!aging) return null
+  const label = aging.toLowerCase().replace(/^1 days/, "1 day")
+  if (aging.includes("OVERDUE")) return { tone: "danger", label }
+  if (aging === "DUE TODAY") return { tone: "warn", label: "Due today" }
+  return { tone: "neutral", label }
 }

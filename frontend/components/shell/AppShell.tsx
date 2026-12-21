@@ -144,6 +144,12 @@ function getPageMeta(pathname: string, moduleName?: string) {
       subtitle: "Deals, stage progress, and Accounting review actions",
     }
   }
+  if (pathname === "/order-tracking/unpaid") {
+    return {
+      title: "Unpaid report",
+      subtitle: "Open invoices, oldest due date first, with a CSV download",
+    }
+  }
   if (pathname === "/order-tracking/deliveries") {
     return {
       title: "Delivery board",

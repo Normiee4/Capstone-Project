@@ -11,6 +11,7 @@ import { ApiError } from "@/lib/api/client"
 import { orderTrackingApi, type DealListParams } from "@/lib/api/order-tracking"
 import type {
   ApprovePayload,
+  Collection,
   ConfirmDeliveryResponse,
   ApproveTechnicalResponse,
   ApproveResponse,
@@ -44,12 +45,15 @@ import type {
   ReceiveResponse,
   ReceivingReport,
   ReasonPayload,
+  RecordPaymentPayload,
+  RecordPaymentResponse,
   ReturnResponse,
   ScheduleDeliveryPayload,
   Supplier,
   TechnicalDetail,
   TimelineResponse,
   UnpaidDeal,
+  UnpaidReport,
   UpdatePoTermsPayload,
   ValidatePayload,
   ValidateResponse,
@@ -82,6 +86,10 @@ export const otKeys = {
     [...otKeys.all, "delivery-proof-photo", dealId] as const,
   deliveryBoard: (date: string) =>
     [...otKeys.all, "delivery-board", date] as const,
+  collection: (dealId: string) =>
+    [...otKeys.all, "collection", dealId] as const,
+  unpaidReport: (asOf: string) =>
+    [...otKeys.all, "unpaid-report", asOf] as const,
   technical: (dealId: string) => [...otKeys.all, "technical", dealId] as const,
   document: (dealId: string, type: PrintableDocumentType) =>
     [...otKeys.all, "document", dealId, type] as const,
@@ -447,6 +455,10 @@ export function useDeliveryStickers(dealId: string, enabled = true) {
         throw error
       }
     },
+    enabled: !!dealId && enabled,
+  })
+}
+
 export function useTechnical(dealId: string, enabled = true) {
   return useQuery<TechnicalDetail, ApiError>({
     queryKey: otKeys.technical(dealId),
@@ -490,6 +502,12 @@ function useDeliveryMutation<TData, TVariables>(
     onSuccess: () => invalidateDeal(queryClient, dealId),
     onError: (error) => {
       if (error.status === 422 || error.status === 403) {
+        invalidateDeal(queryClient, dealId)
+      }
+    },
+  })
+}
+
 export function useApproveTechnical(dealId: string) {
   const queryClient = useQueryClient()
   return useMutation<ApproveTechnicalResponse, ApiError, void>({
@@ -519,5 +537,62 @@ export function useConfirmDelivery(dealId: string) {
     { deliveryId: number; proofPhoto: File; codCollectedAmount: string | null }
   >(dealId, ({ deliveryId, ...payload }) =>
     orderTrackingApi.confirmDelivery(deliveryId, payload)
+  )
+}
+
+// The deal's collection: null until the deal has an invoice.
+export function useCollection(dealId: string, enabled = true) {
+  return useQuery<Collection | null, ApiError>({
+    queryKey: otKeys.collection(dealId),
+    queryFn: async () => {
+      try {
+        return await orderTrackingApi.collection(dealId)
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null
+        throw error
+      }
+    },
+    enabled: !!dealId && enabled,
+  })
+}
+
+export function useUnpaidReport(asOf: string) {
+  return useQuery<UnpaidReport, ApiError>({
+    queryKey: otKeys.unpaidReport(asOf),
+    queryFn: () => orderTrackingApi.unpaidReport(asOf),
+    enabled: !!asOf,
+    placeholderData: keepPreviousData,
+  })
+}
+
+// Collection writes check.failed on 422 (InvoiceExists, AmountLimit,
+// Certificate2307) and 403 once the stage is done.
+function useCollectionMutation<TData, TVariables>(
+  dealId: string,
+  mutationFn: (variables: TVariables) => Promise<TData>
+) {
+  const queryClient = useQueryClient()
+  return useMutation<TData, ApiError, TVariables>({
+    mutationFn,
+    retry: false,
+    onSuccess: () => invalidateDeal(queryClient, dealId),
+    onError: (error) => {
+      if (error.status === 422 || error.status === 403) {
+        invalidateDeal(queryClient, dealId)
+      }
+    },
+  })
+}
+
+export function useRecordPayment(dealId: string) {
+  return useCollectionMutation<RecordPaymentResponse, RecordPaymentPayload>(
+    dealId,
+    (payload) => orderTrackingApi.recordPayment(dealId, payload)
+  )
+}
+
+export function useRecord2307(dealId: string) {
+  return useCollectionMutation<Collection, string>(dealId, (receivedOn) =>
+    orderTrackingApi.record2307(dealId, receivedOn)
   )
 }

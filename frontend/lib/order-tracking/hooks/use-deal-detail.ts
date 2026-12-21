@@ -39,6 +39,7 @@ export function useDealDetail() {
   const technicalStage = deal?.stages.find((s) => s.stage === "technical")
   const invoiceStage = deal?.stages.find((s) => s.stage === "invoice")
   const deliveryStage = deal?.stages.find((s) => s.stage === "delivery")
+  const collectionStage = deal?.stages.find((s) => s.stage === "collection")
   // While my-stages is pending the stage buttons render disabled, never flash-hidden.
   const stagePending = myStages.isPending
   const stageAssigned = (stage: StageKey) =>
@@ -55,6 +56,7 @@ export function useDealDetail() {
     hasAction("tracking.stage.approve") && stageAssigned("technical")
   const canInvoice = hasAction("tracking.act") && stageAssigned("invoice")
   const canDeliver = hasAction("tracking.act") && stageAssigned("delivery")
+  const canCollect = hasAction("tracking.act") && stageAssigned("collection")
   // "Move to next stage" needs the same right as working on the stage.
   const canMove = (stage: StageKey) =>
     hasAction("tracking.act") && stageAssigned(stage)
@@ -78,6 +80,7 @@ export function useDealDetail() {
     technicalStage,
     invoiceStage,
     deliveryStage,
+    collectionStage,
     stagePending,
     canValidate,
     canApprove,
@@ -86,6 +89,7 @@ export function useDealDetail() {
     canApproveTechnical,
     canInvoice,
     canDeliver,
+    canCollect,
     canMove,
   }
 }
