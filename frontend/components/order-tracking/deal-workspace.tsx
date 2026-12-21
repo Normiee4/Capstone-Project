@@ -34,6 +34,8 @@ import { MoveStageBar } from "./move-stage-bar"
 import { OrderTimeline } from "./order-timeline"
 import { PurchasingPanel } from "./purchasing-panel"
 import { StageTrack } from "./stage-track"
+import { TechnicalPanel } from "./technical-panel"
+import { TechnicalProvider } from "./TechnicalProvider"
 
 // Stages with their own content below the timeline.
 const STAGES_WITH_CONTENT: StageKey[] = [
@@ -41,6 +43,7 @@ const STAGES_WITH_CONTENT: StageKey[] = [
   "accounting",
   "purchasing",
   "inventory",
+  "technical",
   "invoice",
   "delivery",
 ]
@@ -173,6 +176,21 @@ export function DealWorkspace({
               canReceive={detail.canReceive}
               stagePending={detail.stagePending}
             />
+          </div>
+          <div hidden={selected !== "technical"}>
+            <TechnicalProvider
+              dealId={detail.dealId}
+              canApprove={detail.canApproveTechnical}
+              stagePending={detail.stagePending}
+              enabled={
+                (detail.technicalStage?.status ?? "not_started") !==
+                "not_required"
+              }
+            >
+              <TechnicalPanel
+                status={detail.technicalStage?.status ?? "not_started"}
+              />
+            </TechnicalProvider>
           </div>
           <div hidden={selected !== "invoice"}>
             <InvoicePanel

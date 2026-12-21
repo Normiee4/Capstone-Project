@@ -12,6 +12,7 @@ import { orderTrackingApi, type DealListParams } from "@/lib/api/order-tracking"
 import type {
   ApprovePayload,
   ConfirmDeliveryResponse,
+  ApproveTechnicalResponse,
   ApproveResponse,
   CreatePoPayload,
   CreateProductPayload,
@@ -46,6 +47,7 @@ import type {
   ReturnResponse,
   ScheduleDeliveryPayload,
   Supplier,
+  TechnicalDetail,
   TimelineResponse,
   UnpaidDeal,
   UpdatePoTermsPayload,
@@ -80,6 +82,7 @@ export const otKeys = {
     [...otKeys.all, "delivery-proof-photo", dealId] as const,
   deliveryBoard: (date: string) =>
     [...otKeys.all, "delivery-board", date] as const,
+  technical: (dealId: string) => [...otKeys.all, "technical", dealId] as const,
   document: (dealId: string, type: PrintableDocumentType) =>
     [...otKeys.all, "document", dealId, type] as const,
 }
@@ -444,6 +447,10 @@ export function useDeliveryStickers(dealId: string, enabled = true) {
         throw error
       }
     },
+export function useTechnical(dealId: string, enabled = true) {
+  return useQuery<TechnicalDetail, ApiError>({
+    queryKey: otKeys.technical(dealId),
+    queryFn: () => orderTrackingApi.technical(dealId),
     enabled: !!dealId && enabled,
   })
 }
@@ -483,6 +490,16 @@ function useDeliveryMutation<TData, TVariables>(
     onSuccess: () => invalidateDeal(queryClient, dealId),
     onError: (error) => {
       if (error.status === 422 || error.status === 403) {
+export function useApproveTechnical(dealId: string) {
+  const queryClient = useQueryClient()
+  return useMutation<ApproveTechnicalResponse, ApiError, void>({
+    mutationFn: () => orderTrackingApi.approveTechnical(dealId),
+    retry: false,
+    // otKeys.all also refreshes the technical query.
+    onSuccess: () => invalidateDeal(queryClient, dealId),
+    onError: (error) => {
+      // 409: already approved elsewhere; 403: the stage is not in progress.
+      if (error.status === 409 || error.status === 403) {
         invalidateDeal(queryClient, dealId)
       }
     },

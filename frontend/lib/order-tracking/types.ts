@@ -246,6 +246,27 @@ export interface DeliveryBoardRow {
 export interface DeliveryBoard {
   date: string
   data: DeliveryBoardRow[]
+export interface TechnicalItem {
+  deal_item_id: number
+  product_name: string
+  quantity: number
+}
+
+export interface TechnicalDetail {
+  deal_id: number
+  deal_number: string
+  status: StageStatus
+  started_at: string | null
+  completed_at: string | null
+  duration_seconds: number | null
+  items: TechnicalItem[]
+}
+
+export interface ApproveTechnicalResponse {
+  deal_id: number
+  approved_by: number
+  approved_at: string
+  stages: { technical: StageStatus; invoice: StageStatus }
 }
 
 export interface MoveStageResponse {
@@ -362,6 +383,7 @@ export type TimelineEventType =
   | "collection.completed"
   | "comment.added"
   | "cheque.created"
+  | "technical.approved"
   | "stage.moved"
   | "stage.mirrored"
   | "deal.cancelled"

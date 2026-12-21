@@ -2,6 +2,7 @@ import { apiBlob, apiRequest } from "./client"
 import type {
   ApprovePayload,
   ConfirmDeliveryResponse,
+  ApproveTechnicalResponse,
   ApproveResponse,
   CreatePoPayload,
   CreateProductPayload,
@@ -38,6 +39,7 @@ import type {
   DeliveryBoard,
   DeliveryStickers,
   Supplier,
+  TechnicalDetail,
   TimelineResponse,
   UnpaidDeal,
   UpdatePoTermsPayload,
@@ -248,6 +250,19 @@ export const orderTrackingApi = {
   postReceivingReport(rrId: number) {
     return apiRequest<ReceiveResponse>(
       `/order-tracking/receiving-reports/${rrId}/post`,
+      { method: "POST" }
+    )
+  },
+
+  technical(dealId: string) {
+    return apiRequest<TechnicalDetail>(
+      `/order-tracking/deals/${dealId}/technical`
+    )
+  },
+
+  approveTechnical(dealId: string) {
+    return apiRequest<ApproveTechnicalResponse>(
+      `/order-tracking/deals/${dealId}/technical/approve`,
       { method: "POST" }
     )
   },
