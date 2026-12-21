@@ -38,6 +38,8 @@ import type {
   MoveStagePayload,
   MoveStageResponse,
   MyStage,
+  StageAssignmentList,
+  StageAssignmentRow,
   PrintableCheque,
   PrintableDocument,
   PrintableDocumentType,
@@ -72,6 +74,8 @@ export const otKeys = {
   deal: (id: string) => [...otKeys.all, "deal", id] as const,
   timeline: (id: string) => [...otKeys.all, "timeline", id] as const,
   myStages: () => [...otKeys.all, "my-stages"] as const,
+  stageAssignments: (departmentId: number | null) =>
+    [...otKeys.all, "stage-assignments", departmentId] as const,
   unpaidDeals: (id: string) => [...otKeys.all, "unpaid-deals", id] as const,
   // Outside "all": refreshing it after the invoice is issued would only fail.
   invoicePreview: (id: string, selections: InvoiceSelections | null) =>
@@ -162,6 +166,40 @@ export function useMyStages() {
     queryKey: otKeys.myStages(),
     queryFn: () => orderTrackingApi.myStages(),
     staleTime: 5 * 60_000,
+  })
+}
+
+export function useStageAssignments(
+  departmentId: number | null,
+  enabled = true
+) {
+  return useQuery<StageAssignmentList, ApiError>({
+    queryKey: otKeys.stageAssignments(departmentId),
+    queryFn: () => orderTrackingApi.stageAssignments(departmentId ?? undefined),
+    enabled,
+  })
+}
+
+export function useUpdateStageAssignment(departmentId: number | null) {
+  const queryClient = useQueryClient()
+  return useMutation<
+    StageAssignmentRow,
+    ApiError,
+    { userId: number; assigned: boolean }
+  >({
+    mutationFn: ({ userId, assigned }) =>
+      orderTrackingApi.updateStageAssignment(userId, assigned),
+    retry: false,
+    onSuccess: (row) => {
+      queryClient.setQueryData<StageAssignmentList>(
+        otKeys.stageAssignments(departmentId),
+        (list) =>
+          list && {
+            ...list,
+            data: list.data.map((r) => (r.user_id === row.user_id ? row : r)),
+          }
+      )
+    },
   })
 }
 
