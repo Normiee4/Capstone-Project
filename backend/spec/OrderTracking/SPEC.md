@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v7.0` (modified, breaking: confirming a delivery requires a proof-of-delivery photo; see Revision History)
+- **Version:** `v7.0` (modified, breaking: Delivery board, Collection and cross-cutting features; confirming a delivery requires a proof-of-delivery photo; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -13,6 +13,7 @@
 - [data-model.md](data-model.md) - Section 3, Data Model & Schema
 - [stages-1-4.md](stages-1-4.md) - Section 3A, moving a deal and Stages 1 to 4
 - [stages-5-8.md](stages-5-8.md) - Section 3A, Stages 5 to 8
+- [cross-cutting.md](cross-cutting.md) - Section 3A, features used by every stage (v7.0)
 - [api.md](api.md) - Section 5, API Endpoints & Contracts
 - [acceptance-criteria.md](acceptance-criteria.md) - Section 8, Verification & Test Cases
 - [open-items.md](open-items.md) - Section 9, Open Items
@@ -23,7 +24,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
-| v7.0 | **Modified (2026-12-21). Breaking.** Delivery board (slice E), replacing the Google Sheet with one tab per day. Added: the box count, vehicle type and remarks on a schedule; the daily delivery board (`GET /deliveries?date=`); box stickers numbered `n/N` (`GET /deals/{deal}/delivery/stickers`); and a required proof-of-delivery photo on confirm, which can be read back (`GET /deals/{deal}/delivery/proof-photo`). **Breaking changes:** (1) `deliveries/{delivery}/confirm` requires `proof_photo` and so is sent as `multipart/form-data`; (2) `deliveries` gains `box_count`, `vehicle_type`, `remarks` and `proof_photo_path`. AC-165, AC-166 and AC-170 are restated to send a photo. Non-deal ("gift giving") deliveries stay out of scope (Open Item 74). | 3, 3A, 5, 8, 9 |
+| v7.0 | **Modified (2026-12-21). Breaking.** The spec for the last three slices, written together as the reference for building. (1) **Delivery board (E)**, replacing the Google Sheet with one tab per day: box count, vehicle type and remarks on a schedule; the daily board (`GET /deliveries?date=`); box stickers numbered `n/N`; and a required proof-of-delivery photo on confirm. (2) **Collection (F):** payments per invoice with collection receipt, mode and card or cheque details; 2307 tracking; the paid, partial and unpaid status; due date and aging; automatic completion when paid; and the unpaid report. (3) **Cross-cutting (G):** comments per stage with mentions of assigned staff, CSV downloads of the board and the unpaid report, and supplier cheques with a printable cheque. **Breaking changes:** (1) `deliveries/{delivery}/confirm` requires `proof_photo` and is sent as `multipart/form-data`; (2) `deliveries` gains `box_count`, `vehicle_type`, `remarks` and `proof_photo_path`; (3) the planned `payments` table, payment endpoints and balance endpoint are replaced by the v7.0 Collection contract, and payment verification and the Complete button are dropped; (4) `sales_invoices` gains `cert_2307_received_on`. AC-17, AC-94, AC-165, AC-166 and AC-170 are restated. Open Item 6 is updated. Non-deal ("gift giving") deliveries stay out of scope (Open Item 74). | 3, 3A, 5, 8, 9 |
 | v6.0 | **Modified (2026-12-21). Breaking.** Two changes. (1) **Move to next stage**, asked for by the team: finishing a stage's work makes the stage `ready` instead of `done`, and the deal moves on only when a user presses "Move to next stage" (`POST /deals/{deal}/stages/{stage}/move`). The move runs a `StageReady` check, so a deal never moves before its stage's work is finished. Accounting approve, PO generate, receiving, Technical approve, invoice issue and delivery confirm no longer start the next stage, and `DealStageCompleted` is dispatched by the move. Inventory picks the Technical route when it moves. (2) **Invoicing documents (D2):** Invoicing issues either a sales invoice with a delivery receipt, or a warranty receipt; DR and WR numbers are generated; the SI, DR and WR can be read as printable documents. **Breaking changes:** (1) the new stage status `ready`; (2) the six actions above return `ready` for their stage and leave the next stage unchanged; (3) `sales_invoices` gains `document_type`. AC-08, AC-28, AC-29, AC-55, AC-74, AC-75, AC-77, AC-107, AC-146, AC-147, AC-153, AC-165, AC-169, AC-198, AC-200 and AC-202 are restated. The GP report layout is recorded in Open Item 62; its import stays deferred. | 1, 3, 3A, 4, 5, 7, 8, 9 |
 | v5.0 | **Modified (2026-12-21). Breaking.** Lead CRM import rework, approved by the lead dev. Bitrix24 and CSV data go through Laravel cleaning into Module Registry records, and Order Tracking creates deals from those records. **Breaking changes:** (1) `order-tracking:poll-bitrix` and `BITRIX24_WEBHOOK_URL` are removed, and the URL lives encrypted on a registry module; (2) nothing is imported until a module has "Create Order Tracking deals" turned on. Also added: a fixed copy of the client details and sales agent on the deal, search by client name, catalog product suggestions, and a sync history. Copying the client PO file is deferred (Open Item 68). | 1, 3, 3A, 5, 6, 7, 8, 9 |
 | v4.0 | **Modified (2026-12-20). Breaking.** Inventory rework. A receiving report is `active` while items are being counted, and `partial` or `posted` once it is final. Posting adds stock, and confirming a delivery removes it. **Breaking changes:** (1) RR status `complete` is renamed `posted`, and `active` is added; (2) the PO lookup returns `unit_cost`, `item_code`, `is_serialized` and `active_report`; (3) RR responses have the v4.0 shape. Also added: the supplier invoice number and unit cost on an RR, the supplier cost warning, saving and editing an RR before posting, the RR list of a deal, the unit list of a product, `quantity_available` on products, and generating and receiving restock POs. AC-97, AC-107, AC-111 and AC-118 are restated. Resolves Open Item 43 except PO cancellation. | 3, 3A, 4, 5, 7, 8, 9 |
@@ -129,7 +130,7 @@ Moved to [data-model.md](data-model.md).
 
 ## 3A. Stage Specifications (addition to the template)
 
-Moved to [stages-1-4.md](stages-1-4.md) (moving a deal to the next stage, Stages 1 to 4) and [stages-5-8.md](stages-5-8.md) (Stages 5 to 8).
+Moved to [stages-1-4.md](stages-1-4.md) (moving a deal to the next stage, Stages 1 to 4), [stages-5-8.md](stages-5-8.md) (Stages 5 to 8) and [cross-cutting.md](cross-cutting.md) (features used by every stage).
 
 ---
 

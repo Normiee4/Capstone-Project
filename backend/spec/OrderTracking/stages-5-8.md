@@ -231,7 +231,7 @@ One delivery per deal, for all of its items. Partial delivery (`delivered_items[
 - In responses `schedule_date` is `Y-m-d`, `delivered_at` is `Y-m-d H:i:s` in the application timezone, and `cod_collected_amount` is a two-decimal string (or `null`).
 - Dispatches `TrackingActionCompleted` after commit.
 
-The `delivery.scheduled` and `delivery.confirmed` events are not added to the timeline endpoint in this slice.
+The `delivery.scheduled` and `delivery.confirmed` events are not added to the timeline endpoint in this slice (v7.0 adds them; see Section 5).
 
 **v7.0 Delivery board slice**
 
@@ -287,4 +287,46 @@ Not in this slice: non-deal ("gift giving") deliveries (Open Item 74), Bitrix24 
 8. `Verification` - payment is confirmed; notify on partial payment even after release.
 9. `Completeness` - the Complete button is available; completeness is based on the PO tagged to the deal.
 
-**Class `Payment`:** `paymentId`, `invoiceNumber`, `amount`, `method`, `paidAt`, `dueDate`, `has2307`, `paidAmount`, `unpaidAmount`, `latestPaymentDate`, `appliedTaxes`, `salesman`, `creditTerms`. **Behaviors:** `record()`, `verify()`, `getBalance()`, `closeDeal()`.
+**Class `Payment`:** `paymentId`, `invoiceNumber`, `amount`, `method`, `paidAt`, `dueDate`, `has2307`, `paidAmount`, `unpaidAmount`, `latestPaymentDate`, `appliedTaxes`, `salesman`, `creditTerms`. **Behaviors:** `record()`, `getBalance()`, `closeDeal()`. (v7.0: `verify()` is dropped; a payment counts once recorded.)
+
+**v7.0 Collection slice**
+
+One invoice per deal (Stage 6), and every payment belongs to it. A warranty receipt counts as the invoice. Of the checks listed above this slice implements `InvoiceExists`, `PaymentDetails` (as request validation), `AmountLimit` and `Certificate2307`. `Verification` is dropped: a payment counts once recorded (Open Item 77). `Completeness` is replaced by automatic completion (below; Open Item 77). The SOA reminder, the notice to the Delivery manager and the partial-payment notice are deferred (Open Item 78); `TrackingActionCompleted` is still dispatched for every payment.
+
+*Amounts and status* - derived per invoice, never stored:
+- `amount_due` is the invoice `total` (gross minus withholding, Stage 6). `withholding_amount` is what the client's 2307 certificate covers.
+- `paid_amount` = sum of payments; `unpaid_amount` = `amount_due` minus `paid_amount`, never below zero; `latest_payment_date` = the latest `paid_at`, or `null`.
+- `cert_2307_status`: `not_required` when `withholding_amount` is zero, otherwise `received` or `pending` from `cert_2307_received_on`.
+- `status`: `unpaid` when nothing is paid; `paid` when `unpaid_amount` is zero and `cert_2307_status` is not `pending`; otherwise `partial`. A fully paid invoice still waiting for its 2307 is `partial`, as in iFixz's report.
+- `due_date` = `si_date` plus the client term's `days`; a term without days (CASH/COD) is due on `si_date`.
+- `aging` on a given day (`as_of`): `"n DAYS OVERDUE"` after the due date, `"DUE TODAY"` on it, `"n DAYS BEFORE DUE"` before it, with `n` the number of days; `null` when `status` is `paid`.
+
+*Permission and stage guard (writes)* - `tracking.act` against the deal's Collection stage, otherwise `403`. The stage must be `in_progress`, otherwise `403`.
+
+*Record a payment* - `POST /deals/{deal}/payments`
+- Request: `amount` (required, numeric, above 0, two decimals at most), `payment_mode_id` (required, an active payment mode), `paid_at` (required, `Y-m-d`, not after today), and optional `collection_receipt_number`, `reference_no`, `bank`, `approval_code` (each max 100), `card_term` (max 50), `cheque_date` (`Y-m-d`) and `remarks` (max 500). Invalid values return Laravel's default `422` and write nothing. Cheque and reference numbers need not be unique.
+- Checks, in order, stopping at the first failure: 1. `InvoiceExists` - the deal has an issued invoice. 2. `AmountLimit` - `amount` is at most `unpaid_amount`.
+- A failed check returns `422` and writes `check.failed` on the `collection` stage, following the Purchasing check-failure response and payload.
+- Success, in one transaction with the stage rows locked: creates the payment, writes `payment.recorded` on the `collection` stage with payload `{ "payment_id", "amount", "paid_at", "status" }`, and completes the deal when the status became `paid` (below).
+- Success is `201 { "payment": <payment shape>, "collection": <collection shape> }`.
+
+*Record the 2307* - `POST /deals/{deal}/collection/2307`
+- Request: `received_on` (required, `Y-m-d`, not after today); otherwise Laravel's default `422`.
+- Checks: 1. `InvoiceExists`. 2. `Certificate2307` - the invoice has a withholding amount and no 2307 recorded yet.
+- Success, in one transaction: sets `cert_2307_received_on`, writes `collection.2307_received` with payload `{ "received_on", "status" }`, completes the deal when the status became `paid`, and returns `200` with the collection shape.
+
+*Completion* - when a payment or the 2307 makes the status `paid`, the same transaction sets Collection `done` with `completed_at`, sets the deal `completed`, and writes `collection.completed`. `DealStageCompleted` is dispatched after commit. Collection is the last stage, so there is no move.
+
+*Collection of a deal* - `GET /deals/{deal}/collection`, `can:tracking.view,deal`.
+- `404` when the deal has no invoice. Otherwise `200` with the collection shape: `invoice_id`, `invoice_number`, `document_type`, `si_date`, `payment_term` (name or `null`), `due_date`, `amount_due`, `withholding_amount`, `paid_amount`, `unpaid_amount`, `latest_payment_date`, `cert_2307_received_on`, `cert_2307_status`, `status`, `aging` (as of today), `sales_agent`, and `payments`: every payment, newest first.
+- Payment shape: `payment_id`, `amount`, `payment_mode` (name), `paid_at`, `collection_receipt_number`, `reference_no`, `bank`, `card_term`, `approval_code`, `cheque_date`, `remarks`, `recorded_by` (`{ "id", "name" }`).
+- Amounts are two-decimal strings and dates `Y-m-d`. The page keeps the payment history collapsed until opened (OT-CO-03).
+
+*Unpaid report* - `GET /reports/unpaid`, `can:tracking.view`. This is the Collection dashboard (OT-CO-07).
+- Query: optional `as_of` (`Y-m-d`, default today), optional `format=csv` (see the cross-cutting CSV rule).
+- Lists every issued invoice whose status is not `paid`, on deals the caller may view that are not `cancelled`, oldest due date first, then by `invoice_id`. Not paginated.
+- Each row: `deal_id`, `deal_number`, `customer` (client name), `status`, `invoice_number`, `document_type`, `dr_number`, `sales_date` (`si_date`), `credit_term`, `due_date`, `credit_amount` (`amount_due`), `paid`, `unpaid`, `salesman` (sales agent), `remarks` (the latest payment's remarks, or `null`), `cert_2307_status`, `aging` (as of `as_of`).
+
+*Unpaid deals in Accounting (Open Item 6)* - since v7.0, another deal of the client is unpaid when its invoice status is not `paid`. This is the same as Collection not `done`, so the Accounting rule is unchanged.
+
+Not in this slice: editing or deleting payments, overpayment and change, importing the old system's unpaid report (Open Item 79), and the client terms 3, 10 and 20 seen only in old report rows (not allowed).
