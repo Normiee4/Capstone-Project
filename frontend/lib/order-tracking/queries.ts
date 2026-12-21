@@ -14,6 +14,7 @@ import type {
   ApprovePayload,
   Collection,
   ConfirmDeliveryResponse,
+  ApproveTechnicalResponse,
   ApproveResponse,
   CreatePoPayload,
   CreateProductPayload,
@@ -53,6 +54,7 @@ import type {
   StageComment,
   StageKey,
   Supplier,
+  TechnicalDetail,
   TimelineResponse,
   UnpaidDeal,
   UnpaidReport,
@@ -97,6 +99,7 @@ export const otKeys = {
   assignees: (dealId: string, stage: StageKey) =>
     [...otKeys.all, "assignees", dealId, stage] as const,
   mentions: (page: number) => [...otKeys.all, "mentions", page] as const,
+  technical: (dealId: string) => [...otKeys.all, "technical", dealId] as const,
   document: (dealId: string, type: PrintableDocumentType) =>
     [...otKeys.all, "document", dealId, type] as const,
 }
@@ -465,6 +468,14 @@ export function useDeliveryStickers(dealId: string, enabled = true) {
   })
 }
 
+export function useTechnical(dealId: string, enabled = true) {
+  return useQuery<TechnicalDetail, ApiError>({
+    queryKey: otKeys.technical(dealId),
+    queryFn: () => orderTrackingApi.technical(dealId),
+    enabled: !!dealId && enabled,
+  })
+}
+
 // An object URL for the proof photo. DeliveryProvider revokes it on unmount,
 // so gcTime 0 makes the next mount fetch a fresh one.
 export function useDeliveryProofPhoto(dealId: string, enabled: boolean) {
@@ -500,6 +511,22 @@ function useDeliveryMutation<TData, TVariables>(
     onSuccess: () => invalidateDeal(queryClient, dealId),
     onError: (error) => {
       if (error.status === 422 || error.status === 403) {
+        invalidateDeal(queryClient, dealId)
+      }
+    },
+  })
+}
+
+export function useApproveTechnical(dealId: string) {
+  const queryClient = useQueryClient()
+  return useMutation<ApproveTechnicalResponse, ApiError, void>({
+    mutationFn: () => orderTrackingApi.approveTechnical(dealId),
+    retry: false,
+    // otKeys.all also refreshes the technical query.
+    onSuccess: () => invalidateDeal(queryClient, dealId),
+    onError: (error) => {
+      // 409: already approved elsewhere; 403: the stage is not in progress.
+      if (error.status === 409 || error.status === 403) {
         invalidateDeal(queryClient, dealId)
       }
     },
