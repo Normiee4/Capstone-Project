@@ -38,6 +38,7 @@ return [
     'bitrix24' => [
         'import_from' => env('BITRIX24_IMPORT_FROM'),
         'overlap_minutes' => (int) env('BITRIX24_OVERLAP_MINUTES', 5),
+        'app_token' => env('BITRIX24_APP_TOKEN'),
     ],
 
 ];

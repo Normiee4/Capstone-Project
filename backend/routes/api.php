@@ -9,6 +9,7 @@ use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\ModuleController;
 use App\Http\Controllers\ModuleRecordController;
 use App\Http\Controllers\OrderTracking\AccountingApprovalController;
+use App\Http\Controllers\OrderTracking\Bitrix24EventController;
 use App\Http\Controllers\OrderTracking\ChequeController;
 use App\Http\Controllers\OrderTracking\CollectionController;
 use App\Http\Controllers\OrderTracking\CommentController;
@@ -35,6 +36,7 @@ Route::prefix('v1')->group(function () {
     Route::post('/auth/password-reset-request', [PasswordResetController::class, 'request'])->middleware('throttle:login');
     Route::post('/auth/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:login');
     Route::post('/auth/accept-invitation', [InvitationController::class, 'accept'])->middleware('throttle:login');
+    Route::post('/order-tracking/bitrix24/events', Bitrix24EventController::class)->middleware('throttle:bitrix24');
 
     Route::middleware(['auth:sanctum', 'user.active'])->group(function () {
         Route::post('/auth/logout', [AuthController::class, 'logout']);

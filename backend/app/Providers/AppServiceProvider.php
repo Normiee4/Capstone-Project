@@ -36,6 +36,8 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($request->input('email').'|'.$request->ip());
         });
 
+        RateLimiter::for('bitrix24', fn (Request $request) => Limit::perMinute(60)->by($request->ip()));
+
         foreach (Action::all() as $action) {
             Gate::define($action, function (User $user, ?Model $target = null) use ($action) {
 
