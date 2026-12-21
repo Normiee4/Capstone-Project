@@ -99,6 +99,7 @@ export const EVENT_LABELS: Record<TimelineEventType, string> = {
   "payment.recorded": "Payment recorded",
   "collection.2307_received": "2307 received",
   "collection.completed": "Deal fully paid",
+  "comment.added": "Comment added",
   "stage.moved": "Moved to the next stage",
 }
 
