@@ -248,6 +248,87 @@ export interface DeliveryBoard {
   data: DeliveryBoardRow[]
 }
 
+export type CollectionStatus = "unpaid" | "partial" | "paid"
+export type Cert2307Status = "not_required" | "pending" | "received"
+
+export interface Payment {
+  payment_id: number
+  amount: string
+  payment_mode: string | null
+  paid_at: string
+  collection_receipt_number: string | null
+  reference_no: string | null
+  bank: string | null
+  card_term: string | null
+  approval_code: string | null
+  cheque_date: string | null
+  remarks: string | null
+  recorded_by: { id: number; name: string }
+}
+
+export interface Collection {
+  invoice_id: number
+  invoice_number: string
+  document_type: InvoiceDocumentType
+  si_date: string
+  payment_term: string | null
+  due_date: string
+  amount_due: string
+  withholding_amount: string
+  paid_amount: string
+  unpaid_amount: string
+  latest_payment_date: string | null
+  cert_2307_received_on: string | null
+  cert_2307_status: Cert2307Status
+  status: CollectionStatus
+  aging: string | null // "3 DAYS OVERDUE", "DUE TODAY", "5 DAYS BEFORE DUE"
+  sales_agent: string | null
+  payments: Payment[] // newest first
+}
+
+export interface RecordPaymentPayload {
+  amount: string
+  payment_mode_id: number
+  paid_at: string
+  collection_receipt_number?: string
+  reference_no?: string
+  bank?: string
+  approval_code?: string
+  card_term?: string
+  cheque_date?: string
+  remarks?: string
+}
+
+export interface RecordPaymentResponse {
+  payment: Payment
+  collection: Collection
+}
+
+export interface UnpaidReportRow {
+  deal_id: number
+  deal_number: string
+  customer: string | null
+  status: Exclude<CollectionStatus, "paid">
+  invoice_number: string
+  document_type: InvoiceDocumentType
+  dr_number: string | null
+  sales_date: string
+  credit_term: string | null
+  due_date: string
+  credit_amount: string
+  paid: string
+  unpaid: string
+  salesman: string | null
+  remarks: string | null
+  cert_2307_status: Cert2307Status
+  aging: string | null
+}
+
+export interface UnpaidReport {
+  as_of: string
+  data: UnpaidReportRow[]
+}
+
 export interface MoveStageResponse {
   deal_id: number
   stage: MovableStage

@@ -1,6 +1,7 @@
 import { apiBlob, apiRequest } from "./client"
 import type {
   ApprovePayload,
+  Collection,
   ConfirmDeliveryResponse,
   ApproveResponse,
   CreatePoPayload,
@@ -30,6 +31,8 @@ import type {
   ReceiveResponse,
   ReceivingReport,
   ReasonPayload,
+  RecordPaymentPayload,
+  RecordPaymentResponse,
   ReturnResponse,
   ScheduleDeliveryPayload,
   StageKey,
@@ -40,6 +43,7 @@ import type {
   Supplier,
   TimelineResponse,
   UnpaidDeal,
+  UnpaidReport,
   UpdatePoTermsPayload,
   ValidatePayload,
   ValidateResponse,
@@ -309,6 +313,37 @@ export const orderTrackingApi = {
   deliveryBoardCsv(date: string) {
     return apiBlob(
       `/order-tracking/deliveries?${new URLSearchParams({ date, format: "csv" })}`
+    )
+  },
+
+  // 404 until the deal has an invoice.
+  collection(dealId: string) {
+    return apiRequest<Collection>(`/order-tracking/deals/${dealId}/collection`)
+  },
+
+  recordPayment(dealId: string, payload: RecordPaymentPayload) {
+    return apiRequest<RecordPaymentResponse>(
+      `/order-tracking/deals/${dealId}/payments`,
+      { method: "POST", body: payload }
+    )
+  },
+
+  record2307(dealId: string, receivedOn: string) {
+    return apiRequest<Collection>(
+      `/order-tracking/deals/${dealId}/collection/2307`,
+      { method: "POST", body: { received_on: receivedOn } }
+    )
+  },
+
+  unpaidReport(asOf: string) {
+    return apiRequest<UnpaidReport>(
+      `/order-tracking/reports/unpaid?${new URLSearchParams({ as_of: asOf })}`
+    )
+  },
+
+  unpaidReportCsv(asOf: string) {
+    return apiBlob(
+      `/order-tracking/reports/unpaid?${new URLSearchParams({ as_of: asOf, format: "csv" })}`
     )
   },
 
