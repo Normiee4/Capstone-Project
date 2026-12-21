@@ -92,9 +92,12 @@ export function MoveStageBar({
               <span className="font-semibold text-foreground">
                 {STAGE_LABELS[stage]} is finished.
               </span>{" "}
-              {closes
-                ? "Close the deal to complete it."
-                : "Move the deal to start the next step."}
+              {/* Say why the button is off; a tooltip on a disabled button is not read. */}
+              {!stagePending && !canMove
+                ? `Waiting for the ${STAGE_LABELS[stage]} head to ${closes ? "close the deal" : "move the deal on"}.`
+                : closes
+                  ? "Close the deal to complete it."
+                  : "Move the deal to start the next step."}
             </>
           ) : (
             MOVE_NEEDS[stage]

@@ -53,7 +53,7 @@ function TeamPanel() {
 
   const subtitle =
     label && rows
-      ? `${assignedCount} of ${rows.length} employee${rows.length === 1 ? "" : "s"} work on ${label}. They do the stage's work; the department head approves and moves deals on.`
+      ? `${assignedCount} of ${rows.length} employee${rows.length === 1 ? "" : "s"} work on ${label}. They do the stage's work, and only the department head approves and moves deals on.`
       : "Choose which employees work on your department's stage."
 
   return (
@@ -127,7 +127,7 @@ function TeamPanel() {
           compact
           icon={<Building2 className="size-5" />}
           title="This department has no Order Tracking stage"
-          description="Only the eight stage departments, from Lead CRM to Collection, assign stage work."
+          description="Only a department that owns a stage, such as Accounting or Delivery, assigns stage work."
         />
       ) : rows.length === 0 ? (
         <EmptyState
@@ -142,31 +142,31 @@ function TeamPanel() {
             const saving = savingUserId === row.user_id
             const inputId = `assign-${row.user_id}`
             return (
-              <li
-                key={row.user_id}
-                className="flex items-center justify-between gap-4 px-6 py-3.5"
-              >
+              <li key={row.user_id}>
+                {/* The whole row is the label, so the tap target is the row, not the 16px box. */}
                 <label
                   htmlFor={inputId}
-                  className="min-w-0 cursor-pointer text-sm font-medium text-foreground"
+                  className="flex min-h-14 cursor-pointer items-center justify-between gap-4 px-6 py-3 hover:bg-background/40 has-[:disabled]:cursor-not-allowed"
                 >
-                  {row.name}
-                  <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
-                    {saving
-                      ? "Saving…"
-                      : row.assigned
-                        ? `Works on ${label}`
-                        : `Does not work on ${label}`}
+                  <span className="min-w-0 text-sm font-medium text-foreground">
+                    {row.name}
+                    <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+                      {saving
+                        ? "Saving…"
+                        : row.assigned
+                          ? `Works on ${label}`
+                          : `Does not work on ${label}`}
+                    </span>
                   </span>
+                  <input
+                    id={inputId}
+                    type="checkbox"
+                    checked={row.assigned}
+                    disabled={savingUserId !== null}
+                    onChange={(event) => setAssigned(row, event.target.checked)}
+                    className="size-4 shrink-0 cursor-pointer rounded border-input disabled:cursor-not-allowed"
+                  />
                 </label>
-                <input
-                  id={inputId}
-                  type="checkbox"
-                  checked={row.assigned}
-                  disabled={savingUserId !== null}
-                  onChange={(event) => setAssigned(row, event.target.checked)}
-                  className="size-4 shrink-0 cursor-pointer rounded border-input disabled:cursor-not-allowed"
-                />
               </li>
             )
           })}
