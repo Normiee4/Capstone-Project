@@ -6,9 +6,14 @@ use App\Events\DealStageCompleted;
 use App\Events\TrackingActionCompleted;
 use App\Jobs\MirrorBitrix24Deal;
 use App\Models\Module;
+use App\Models\Role;
+use App\Models\User;
 use App\Models\OrderTracking\Deal;
+use App\Models\OrderTracking\PurchaseOrder;
 use App\Models\OrderTracking\StageEvent;
 use App\Modules\OrderTracking\Services\Bitrix24MirrorService;
+use Database\Seeders\PermissionSeeder;
+use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
@@ -197,6 +202,38 @@ class Bitrix24StageMirrorTest extends TestCase
         $this->assertSame(0, DB::table('payments')->count());
     }
 
+    public function test_ac308_a_cancel_title_cancels_the_deal_and_unreceived_pos(): void
+    {
+        Event::fake([TrackingActionCompleted::class, DealStageCompleted::class]);
+        $deal = $this->deal('52837', $this->doneUntil('purchasing'));
+        $open = $this->po($deal, 'generated');
+        $received = $this->po($deal, 'received');
+        $this->fakeDeal('52837', 'C1:LOSE', title: 'Deal # 52837 - CANCELLED');
+
+        $this->mirror('52837');
+
+        $this->assertSame('cancelled', $deal->fresh()->status);
+        $this->assertSame('cancelled', $open->fresh()->status);
+        $this->assertSame('received', $received->fresh()->status);
+        $this->assertSame('in_progress', $this->statusOf($deal, 'purchasing'));
+        $this->assertSame('done', $this->statusOf($deal, 'accounting'));
+        $event = StageEvent::query()->sole();
+        $this->assertSame('deal.cancelled', $event->event_type);
+        $this->assertSame('purchasing', $event->stage);
+        $this->assertNull($event->actor_user_id);
+        $this->assertEquals(['source' => 'bitrix24', 'bitrix_stage_id' => 'C1:LOSE'], $event->payload);
+        Event::assertDispatchedTimes(TrackingActionCompleted::class, 1);
+        Event::assertDispatched(TrackingActionCompleted::class, fn ($e) => $e->eventType === 'deal.cancelled'
+            && $e->payload['source'] === 'bitrix24');
+
+        $this->fakeDeal('52837', 'C1:UC_K19VIP');
+        $this->mirror('52837');
+
+        $this->assertSame('cancelled', $deal->fresh()->status);
+        $this->assertSame(1, StageEvent::query()->count());
+        $this->assertSame('not_started', $this->statusOf($deal, 'delivery'));
+    }
+
     public function test_ac309_ignored_and_unknown_stages_and_closed_deals_change_nothing(): void
     {
         $lost = $this->deal('607', ['accounting' => 'in_progress']);
@@ -244,6 +281,38 @@ class Bitrix24StageMirrorTest extends TestCase
         $this->assertSame('C1:UC_40MQEY', StageEvent::query()->sole()->payload['bitrix_stage_id']);
     }
 
+    public function test_ac311_titles_are_sanitized_before_the_cancel_check(): void
+    {
+        $deal = $this->deal('613', ['accounting' => 'in_progress']);
+        $this->fakeDeal('613', 'C1:NEW', title: "Deal #613 can\u{200B}cel\u{FEFF}ed");
+
+        $this->mirror('613');
+
+        $this->assertSame('cancelled', $deal->fresh()->status);
+        $this->assertSame('deal.cancelled', StageEvent::query()->sole()->event_type);
+    }
+
+    public function test_ac312_the_timeline_shows_mirrored_and_cancelled_events(): void
+    {
+        $deal = $this->deal('614', ['accounting' => 'in_progress']);
+        $this->fakeDeal('614', 'C1:UC_K19VIP');
+        $this->mirror('614');
+        $this->fakeDeal('614', 'C1:UC_K19VIP', title: 'Deal #614 - Cancelled');
+        $this->mirror('614');
+        $this->seed([RoleSeeder::class, PermissionSeeder::class]);
+        $viewer = User::factory()->create(['role_id' => Role::where('role_name', 'super_admin')->value('role_id'), 'status' => 'active']);
+
+        $timeline = $this->actingAs($viewer, 'sanctum')
+            ->getJson("/api/v1/order-tracking/deals/{$deal->deal_id}/timeline")
+            ->assertOk()
+            ->json('data.timeline');
+
+        $this->assertSame(['stage.mirrored', 'deal.cancelled'], array_column($timeline, 'type'));
+        $this->assertSame('C1:UC_K19VIP', $timeline[0]['bitrix_stage_id']);
+        $this->assertNull($timeline[0]['user_id']);
+        $this->assertSame(['event_id', 'type', 'stage', 'user_id', 'occurred_at'], array_keys($timeline[1]));
+    }
+
     public function test_ac313_only_crm_deal_get_is_sent(): void
     {
         $this->deal('612', ['accounting' => 'in_progress']);
@@ -272,17 +341,17 @@ class Bitrix24StageMirrorTest extends TestCase
         MirrorBitrix24Deal::dispatchSync($id);
     }
 
-    private function fakeDeal(string $id, string $stageId, string $category = '1'): void
+    private function fakeDeal(string $id, string $stageId, string $category = '1', ?string $title = null): void
     {
-        $this->fakeDeals([$id => $stageId], $category);
+        $this->fakeDeals([$id => $stageId], $category, $title);
     }
 
     /** @param  array<string, string>  $stagesById */
-    private function fakeDeals(array $stagesById, string $category = '1'): void
+    private function fakeDeals(array $stagesById, string $category = '1', ?string $title = null): void
     {
         $this->fakeBitrix([], ['*/crm.deal.get*' => fn (Request $request) => Http::response(['result' => [
             'ID' => (string) $request->data()['id'],
-            'TITLE' => 'Deal #'.$request->data()['id'],
+            'TITLE' => $title ?? 'Deal #'.$request->data()['id'],
             'CATEGORY_ID' => $category,
             'STAGE_ID' => $stagesById[$request->data()['id']] ?? 'C1:NEW',
         ]])]);
@@ -331,6 +400,16 @@ class Bitrix24StageMirrorTest extends TestCase
         ));
 
         return $deal;
+    }
+
+    private function po(Deal $deal, string $status): PurchaseOrder
+    {
+        return PurchaseOrder::create([
+            'deal_id' => $deal->deal_id,
+            'po_number' => 'PO-BM-'.uniqid(),
+            'source_type' => 'customer_order',
+            'status' => $status,
+        ]);
     }
 
     private function statusOf(Deal $deal, string $stage): string
