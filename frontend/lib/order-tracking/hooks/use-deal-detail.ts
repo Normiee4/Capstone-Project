@@ -36,6 +36,7 @@ export function useDealDetail() {
   const accountingStage = deal?.stages.find((s) => s.stage === "accounting")
   const purchasingStage = deal?.stages.find((s) => s.stage === "purchasing")
   const inventoryStage = deal?.stages.find((s) => s.stage === "inventory")
+  const technicalStage = deal?.stages.find((s) => s.stage === "technical")
   const invoiceStage = deal?.stages.find((s) => s.stage === "invoice")
   const deliveryStage = deal?.stages.find((s) => s.stage === "delivery")
   const collectionStage = deal?.stages.find((s) => s.stage === "collection")
@@ -51,6 +52,8 @@ export function useDealDetail() {
     hasAction("tracking.stage.approve") && stageAssigned("accounting")
   const canPurchase = hasAction("tracking.act") && stageAssigned("purchasing")
   const canReceive = hasAction("tracking.act") && stageAssigned("inventory")
+  const canApproveTechnical =
+    hasAction("tracking.stage.approve") && stageAssigned("technical")
   const canInvoice = hasAction("tracking.act") && stageAssigned("invoice")
   const canDeliver = hasAction("tracking.act") && stageAssigned("delivery")
   const canCollect = hasAction("tracking.act") && stageAssigned("collection")
@@ -74,6 +77,7 @@ export function useDealDetail() {
     accountingStage,
     purchasingStage,
     inventoryStage,
+    technicalStage,
     invoiceStage,
     deliveryStage,
     collectionStage,
@@ -82,6 +86,7 @@ export function useDealDetail() {
     canApprove,
     canPurchase,
     canReceive,
+    canApproveTechnical,
     canInvoice,
     canDeliver,
     canCollect,
