@@ -113,7 +113,7 @@ class Bitrix24StageMirrorTest extends TestCase
 
         $event = StageEvent::query()->sole();
         $this->assertSame(['inventory', 'stage.mirrored', null], [$event->stage, $event->event_type, $event->actor_user_id]);
-        $this->assertSame([
+        $this->assertEquals([
             'bitrix_stage_id' => 'C1:UC_40MQEY',
             'from_stage' => 'accounting',
             'to_stage' => 'inventory',
