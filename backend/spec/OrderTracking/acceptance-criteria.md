@@ -350,7 +350,7 @@
 | AC-314 | The seeded departments | The seeder runs | Each of the eight departments has its stage; Invoicing has `invoice`; `departments.stage` is unique |
 | AC-315 | The Accounting head and a deal in Purchasing | They generate a PO, record a cheque, or move Purchasing | `403` each time; nothing written, no `check.failed` |
 | AC-316 | The Accounting head and an Accounting stage that is `ready` | They move Accounting | `200`; Purchasing starts |
-| AC-317 | An employee assigned to Accounting | They validate, then try to approve and to move | Validate succeeds; approve and move answer `403` |
+| AC-317 | An employee assigned to Accounting | They validate, then try to approve, hold, return and move | Validate succeeds; the others answer `403` |
 | AC-318 | An Accounting employee with no assignment | They validate | `403` |
 | AC-319 | The Technical head, and an employee assigned to Technical | Each approves the technical work | The head gets `200`; the employee gets `403` |
 | AC-320 | A `super_admin` | Any stage action, move or close, restock approval, or import retry | `403`; viewing deals still works |

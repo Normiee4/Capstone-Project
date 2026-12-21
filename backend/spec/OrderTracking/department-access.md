@@ -14,8 +14,8 @@ Until v7.2 a department head held `tracking.act` and `tracking.stage.approve` wi
 | `dept_head` | all, read-only outside their stage | their department's stage | their department's stage | their department's stage |
 | `employee` | won deals (sales), or every deal once assigned to a stage | the stage they are assigned to | none | none |
 
-- **"Work"** is every stage action other than approve and move: validate, hold, release and return in Accounting; drafting, generating and changing POs and supplier cheques in Purchasing; receiving in Inventory; routing to Technical; issuing the invoice; scheduling and confirming the delivery; recording payments and the 2307.
-- **Approve** is Accounting "Approve deal" and Technical "Approve technical work". Employees lose this right in v7.2.
+- **"Work"** is every stage action other than approve and move: validate and reading the client's unpaid deals in Accounting; drafting, generating and changing POs and supplier cheques in Purchasing; receiving in Inventory; routing to Technical; issuing the invoice; scheduling and confirming the delivery; recording payments and the 2307.
+- **Approve** is every decision on a deal: Accounting "Approve deal", "Put on hold", "Release hold" and "Return deal" (these already checked `tracking.stage.approve` before v7.2), and Technical "Approve technical work". Employees lose this right in v7.2.
 - **Move** is "Move to next stage" for Accounting to Delivery, and "Close deal" for Collection (below).
 - **Lead CRM** has no actions in Zentra: deals arrive from Bitrix24. Its department gets no stage assignments. Lead CRM employees see the deals they won, as before.
 - **An absent head** is covered through existing user management: a `super_admin` makes another member of the department its head for the time being. No delegation feature is added.
