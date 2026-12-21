@@ -6,11 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Models\OrderTracking\Deal;
 use App\Models\OrderTracking\Delivery;
 use App\Models\User;
+use App\Modules\OrderTracking\Services\CsvDownload;
 use App\Modules\OrderTracking\Services\DeliveryService;
 use App\Support\Action;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DeliveryController extends Controller
@@ -68,10 +71,11 @@ class DeliveryController extends Controller
         return response()->json($result);
     }
 
-    public function board(Request $request): JsonResponse
+    public function board(Request $request): JsonResponse|Response
     {
         $validated = $request->validate([
             'date' => ['required', 'date_format:Y-m-d'],
+            'format' => ['nullable', Rule::in(['json', 'csv'])],
         ]);
 
         $actor = $request->user();
@@ -105,6 +109,10 @@ class DeliveryController extends Controller
                 'delivered_at' => $delivery->delivered_at?->format('Y-m-d H:i:s'),
                 'has_proof_photo' => $delivery->proof_photo_path !== null,
             ]);
+
+        if (($validated['format'] ?? 'json') === 'csv') {
+            return CsvDownload::make("delivery-board-{$validated['date']}.csv", $rows->all());
+        }
 
         return response()->json(['date' => $validated['date'], 'data' => $rows]);
     }

@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\OrderTracking\Deal;
 use App\Models\User;
 use App\Modules\OrderTracking\Services\CollectionService;
+use App\Modules\OrderTracking\Services\CsvDownload;
 use App\Support\Action;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Validation\Rule;
 
 class CollectionController extends Controller
@@ -68,10 +70,11 @@ class CollectionController extends Controller
         return response()->json($collection);
     }
 
-    public function unpaidReport(Request $request): JsonResponse
+    public function unpaidReport(Request $request): JsonResponse|Response
     {
         $validated = $request->validate([
             'as_of' => ['nullable', 'date_format:Y-m-d'],
+            'format' => ['nullable', Rule::in(['json', 'csv'])],
         ]);
 
         $actor = $request->user();
@@ -79,10 +82,12 @@ class CollectionController extends Controller
 
         $asOf = $validated['as_of'] ?? now()->format('Y-m-d');
 
-        return response()->json([
-            'as_of' => $asOf,
-            'data' => $this->collectionService->unpaidReport($actor, $asOf),
-        ]);
+        $rows = $this->collectionService->unpaidReport($actor, $asOf);
+        if (($validated['format'] ?? 'json') === 'csv') {
+            return CsvDownload::make("unpaid-report-{$asOf}.csv", $rows);
+        }
+
+        return response()->json(['as_of' => $asOf, 'data' => $rows]);
     }
 
     private function authorizeStage(Request $request, Deal $deal): User
