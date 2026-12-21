@@ -153,7 +153,7 @@ The Laravel importer cleans values by field type before validating. A value it c
 - Registering a module with data is stricter: one bad row stops its import.
 
 #### Modules that create Order Tracking deals
-A module with `creates_deals = true` supplies deals to Order Tracking (`backend/spec/OrderTracking/SPEC.md`, OT-LC-13 to OT-LC-23).
+A module with `creates_deals = true` supplies deals to Order Tracking (`backend/spec/OrderTracking/stages-1-4.md`, OT-LC-13 to OT-LC-23).
 
 - Saving the module adds any missing field it needs: `id` (required), `title`, `stage`, `client_id`, `items` (type `items`), `client_name`, `client_contact`, `client_phone`, `client_email`, `client_address` and `sales_agent`. An existing `items` field of another type becomes type `items`. Names are matched without case, spaces or symbols.
 - `id` is the Bitrix24 deal ID, at most 50 characters. `title` is the deal number and becomes the `aggregate_key`.
