@@ -161,7 +161,8 @@ class DepartmentAccessTest extends TestCase
             $this->assertFalse($admin->hasAction($action, $this->stage($deal, 'accounting')), $action);
         }
         $this->assertFalse($admin->hasAction(Action::TRACKING_APPROVE_PROCESS));
-        $this->assertFalse($admin->hasAction(Action::TRACKING_IMPORT_RETRY));
+        // Importing deals is registry work, so it stays.
+        $this->assertTrue($admin->hasAction(Action::TRACKING_IMPORT_RETRY));
 
         $this->actingAs($admin, 'sanctum')
             ->getJson("/api/v1/order-tracking/deals/{$deal->deal_id}/accounting/unpaid-deals")

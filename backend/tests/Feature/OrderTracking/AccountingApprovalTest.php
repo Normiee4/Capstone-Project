@@ -20,6 +20,7 @@ use Tests\TestCase;
 
 class AccountingApprovalTest extends TestCase
 {
+    use CreatesStageHeads;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -40,7 +41,7 @@ class AccountingApprovalTest extends TestCase
     public function test_ac33_approve_requires_stage_approval_permission_for_accounting(): void
     {
         $deal = $this->deal();
-        $this->review($deal, validatedBy: $this->actor('super_admin')->id);
+        $this->review($deal, validatedBy: $this->stageHead('accounting')->id);
         $employee = $this->actor('employee');
 
         $this->actingAs($employee, 'sanctum')
@@ -48,28 +49,28 @@ class AccountingApprovalTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_employee_with_accounting_assignment_can_approve_a_validated_review_on_an_in_progress_accounting_stage(): void
+    public function test_ac317_employee_with_accounting_assignment_cannot_approve(): void
     {
         $employee = $this->actor('employee');
         StageAssignment::create(['user_id' => $employee->id, 'stage' => 'accounting']);
         $deal = $this->deal();
         $accountingStage = $deal->stages()->where('stage', 'accounting')->firstOrFail();
 
-        $this->assertTrue($employee->hasAction(Action::TRACKING_STAGE_APPROVE, $accountingStage));
+        // v7.2: only the Accounting head approves.
+        $this->assertFalse($employee->hasAction(Action::TRACKING_STAGE_APPROVE, $accountingStage));
 
         $this->review($deal, validatedBy: $employee->id);
 
-        // Per-deal refusal for a user already assigned to Accounting is not specified (stage_assignments has no deal column); tracked as a PR note.
         $this->actingAs($employee, 'sanctum')
             ->postJson($this->approveUrl($deal))
-            ->assertOk();
+            ->assertForbidden();
     }
 
     public function test_ac41_approve_of_a_never_validated_review_returns_422_without_changes(): void
     {
         $deal = $this->deal();
         $this->review($deal);
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
 
         $this->actingAs($approver, 'sanctum')
             ->postJson($this->approveUrl($deal))
@@ -87,7 +88,7 @@ class AccountingApprovalTest extends TestCase
 
     public function test_ac41_approve_without_a_deal_review_returns_422_without_changes(): void
     {
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
         $deal = $this->deal();
         $this->assertTrue(Schema::hasTable('deal_reviews'), 'The Accounting review table must be migrated.');
         $beforeStages = $this->stageSnapshot($deal);
@@ -104,7 +105,7 @@ class AccountingApprovalTest extends TestCase
 
     public function test_ac08_approval_persists_response_stages_and_review_approved_event(): void
     {
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
         $deal = $this->deal();
         $review = $this->review($deal, validatedBy: $approver->id);
 
@@ -162,7 +163,7 @@ class AccountingApprovalTest extends TestCase
 
     public function test_ac42_repeat_approval_returns_409_without_changing_review_stages_or_history(): void
     {
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
         $deal = $this->deal();
         $this->review($deal, validatedBy: $approver->id, approvedBy: $approver->id);
         $deal->stages()->where('stage', 'accounting')->update(['status' => 'done']);
@@ -185,7 +186,7 @@ class AccountingApprovalTest extends TestCase
 
     public function test_ac44_same_user_can_approve_a_review_they_validated(): void
     {
-        $user = $this->actor('super_admin');
+        $user = $this->stageHead('accounting');
         $deal = $this->deal();
         $this->review($deal, validatedBy: $user->id);
 
@@ -203,7 +204,7 @@ class AccountingApprovalTest extends TestCase
 
     public function test_ac08_approval_write_failure_rolls_back_review_stages_and_event(): void
     {
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
         $deal = $this->deal();
         $review = $this->review($deal, validatedBy: $approver->id);
         $beforeReview = DB::table('deal_reviews')->where('deal_review_id', $review->deal_review_id)->first();
@@ -239,7 +240,7 @@ class AccountingApprovalTest extends TestCase
 
     public function test_ac08_deal_stage_update_failure_rolls_back_review_stages_and_events(): void
     {
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
         $deal = $this->deal();
         $review = $this->review($deal, validatedBy: $approver->id);
         $beforeReview = DB::table('deal_reviews')->where('deal_review_id', $review->deal_review_id)->first();
@@ -274,7 +275,7 @@ class AccountingApprovalTest extends TestCase
 
     public function test_ac200_service_only_approval_skips_to_invoicing_when_accounting_is_moved(): void
     {
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
         $deal = $this->deal();
         $this->addLaterStages($deal);
         $this->review($deal, validatedBy: $approver->id);
@@ -308,7 +309,7 @@ class AccountingApprovalTest extends TestCase
 
     public function test_ac202_normal_approval_starts_purchasing_only_when_accounting_is_moved(): void
     {
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
 
         foreach ([[], ['service_only' => false]] as $body) {
             $deal = $this->deal();
@@ -336,7 +337,7 @@ class AccountingApprovalTest extends TestCase
 
     public function test_ac203_invalid_service_only_changes_nothing(): void
     {
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
         $deal = $this->deal();
         $this->review($deal, validatedBy: $approver->id);
         $beforeStages = $this->stageSnapshot($deal);

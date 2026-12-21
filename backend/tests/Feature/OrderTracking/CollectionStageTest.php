@@ -21,6 +21,7 @@ use Tests\TestCase;
 
 class CollectionStageTest extends TestCase
 {
+    use CreatesStageHeads;
     use RefreshDatabase;
 
     private const COLLECTION_KEYS = [
@@ -193,7 +194,7 @@ class CollectionStageTest extends TestCase
         $this->assertSame('active', $deal->fresh()->status);
     }
 
-    public function test_ac276_ac94_recording_the_2307_completes_a_paid_deal(): void
+    public function test_ac276_ac94_recording_the_2307_makes_a_paid_deal_ready_to_close(): void
     {
         $cashier = $this->cashier();
         $deal = $this->deal();
@@ -208,6 +209,12 @@ class CollectionStageTest extends TestCase
             ->assertJsonPath('cert_2307_received_on', '2026-12-21')
             ->assertJsonPath('aging', null);
 
+        // v7.2: a paid invoice leaves Collection ready; the head closes the deal.
+        $this->assertSame('ready', $this->stageStatus($deal));
+        $this->assertSame('active', $deal->fresh()->status);
+        Event::assertNotDispatched(DealStageCompleted::class);
+        $this->closeDeal($deal);
+
         $stage = $deal->stages()->where('stage', 'collection')->firstOrFail();
         $this->assertSame('done', $stage->status);
         $this->assertNotNull($stage->completed_at);
@@ -220,10 +227,10 @@ class CollectionStageTest extends TestCase
         $this->event($deal, 'collection.completed');
         Event::assertDispatchedTimes(DealStageCompleted::class, 1);
         Event::assertDispatched(DealStageCompleted::class, fn (DealStageCompleted $e): bool => $e->stage->stage === 'collection'
-            && $e->eventType === 'collection.completed');
+            && $e->eventType === 'stage.moved');
     }
 
-    public function test_ac277_ac17_last_payment_completes_a_deal_without_withholding(): void
+    public function test_ac277_ac17_last_payment_readies_a_deal_without_withholding(): void
     {
         $cashier = $this->cashier();
         $deal = $this->deal();
@@ -238,6 +245,8 @@ class CollectionStageTest extends TestCase
             ->assertJsonPath('collection.status', 'paid')
             ->assertJsonPath('collection.cert_2307_status', 'not_required');
 
+        $this->assertSame('ready', $this->stageStatus($deal));
+        $this->closeDeal($deal);
         $this->assertSame('done', $this->stageStatus($deal));
         $this->assertSame('completed', $deal->fresh()->status);
         $this->event($deal, 'collection.completed');
@@ -382,6 +391,14 @@ class CollectionStageTest extends TestCase
         $this->assertSame('Waiting for 2307', $row['remarks']);
         $this->assertSame('pending', $row['cert_2307_status']);
         $this->assertSame('unpaid', $response->json('data.0.status'));
+    }
+
+    private function closeDeal(Deal $deal): void
+    {
+        $this->actingAs($this->stageHead('collection'), 'sanctum')
+            ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/stages/collection/move")
+            ->assertOk()
+            ->assertJsonPath('next_stage', null);
     }
 
     private function pay(User $actor, Deal $deal, array $data): TestResponse
