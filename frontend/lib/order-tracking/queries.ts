@@ -11,6 +11,7 @@ import { ApiError } from "@/lib/api/client"
 import { orderTrackingApi, type DealListParams } from "@/lib/api/order-tracking"
 import type {
   ApprovePayload,
+  ApproveTechnicalResponse,
   ApproveResponse,
   CreatePoPayload,
   CreateProductPayload,
@@ -41,6 +42,7 @@ import type {
   ReasonPayload,
   ReturnResponse,
   Supplier,
+  TechnicalDetail,
   TimelineResponse,
   UnpaidDeal,
   UpdatePoTermsPayload,
@@ -69,6 +71,7 @@ export const otKeys = {
     [...otKeys.all, "products", q, supplierId] as const,
   lookup: (type: string, params?: Record<string, string>) =>
     [...otKeys.all, "lookups", type, params ?? {}] as const,
+  technical: (dealId: string) => [...otKeys.all, "technical", dealId] as const,
   document: (dealId: string, type: PrintableDocumentType) =>
     [...otKeys.all, "document", dealId, type] as const,
 }
@@ -416,6 +419,30 @@ export function useReceiveReport(dealId: string) {
         void queryClient.invalidateQueries({
           queryKey: otKeys.timeline(dealId),
         })
+      }
+    },
+  })
+}
+
+export function useTechnical(dealId: string, enabled = true) {
+  return useQuery<TechnicalDetail, ApiError>({
+    queryKey: otKeys.technical(dealId),
+    queryFn: () => orderTrackingApi.technical(dealId),
+    enabled: !!dealId && enabled,
+  })
+}
+
+export function useApproveTechnical(dealId: string) {
+  const queryClient = useQueryClient()
+  return useMutation<ApproveTechnicalResponse, ApiError, void>({
+    mutationFn: () => orderTrackingApi.approveTechnical(dealId),
+    retry: false,
+    // otKeys.all also refreshes the technical query.
+    onSuccess: () => invalidateDeal(queryClient, dealId),
+    onError: (error) => {
+      // 409: already approved elsewhere; 403: the stage is not in progress.
+      if (error.status === 409 || error.status === 403) {
+        invalidateDeal(queryClient, dealId)
       }
     },
   })
