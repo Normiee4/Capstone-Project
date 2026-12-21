@@ -958,7 +958,7 @@ A missing or wrong selection is a check failure (`422` with `check_name` and `re
 - Items are the deal items in `deal_item_id` order, numbered from 1. `description` is the deal item's product name. `item_code` is the product code on the deal item's PO line in an active PO, or `null`. `serials[]` lists the serial numbers received for that deal item on final RRs, in serial order. Money values are two-decimal strings.
 - SI totals: `total_sales` is `gross`; `vat_amount` and `less_vat` are the VAT; `net_of_vat` is `net`; `vatable_sales` is `net` for a VAT-inclusive sale and `0.00` otherwise; `zero_rated_sales` is `gross` for a zero-rated sale and `0.00` otherwise; `vat_exempt_sales` is `0.00`, because exempt sales cannot be issued yet (Open Item 31); `amount_due` is `total`.
 - WR totals follow the old WR print: `grand_total` is `net`, `less_vat` is the VAT and `payable` is `gross`.
-- `sale_remark`: `D#` + the digits of the deal number (the whole deal number when it has none), a space, the tax type (`VAT INC`, `ZERO RATED` or `VAT EXEMPT`, after the old system's remarks), ` - `, and `terms` in capitals.
+- `sale_remark`: `D#` + the first number in the deal number (the whole deal number when it has none), a space, the tax type (`VAT INC`, `ZERO RATED` or `VAT EXEMPT`, after the old system's remarks), ` - `, and `terms` in capitals.
 - The terms and conditions printed on the DR and WR (one-year limited warranty, seven-day item change policy) are fixed text on the page, not API data.
 
 *Not in this slice*
