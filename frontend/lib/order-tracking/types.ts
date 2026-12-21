@@ -169,6 +169,85 @@ export interface MoveStagePayload {
   technical_required?: boolean // Inventory only
 }
 
+export type DeliverySlot = "AM" | "PM"
+export type DeliveryStatus = "scheduled" | "delivered"
+
+export interface ScheduleDeliveryPayload {
+  schedule_date: string // Y-m-d
+  slot: DeliverySlot
+  address: string
+  personnel: string[]
+  box_count?: number
+  vehicle_type?: string
+  remarks?: string
+}
+
+export interface Delivery {
+  delivery_id: number
+  deal_id: number
+  invoice_id: number | null
+  schedule_date: string
+  slot: DeliverySlot
+  address: string
+  personnel: string[]
+  cod_collected_amount: string | null
+  delivered_at: string | null
+  status: DeliveryStatus
+  box_count: number
+  vehicle_type: string | null
+  remarks: string | null
+  has_proof_photo: boolean
+}
+
+export interface ConfirmDeliveryResponse extends Delivery {
+  stages: { delivery: StageStatus; collection: StageStatus }
+}
+
+export interface DeliverySticker {
+  sequence: number
+  box: string // "2/3"
+  delivery_id: number
+  to: string | null
+  where: string
+  invoice_number: string | null
+  document_type: InvoiceDocumentType | null
+  from: string | null
+}
+
+export interface DeliveryStickers {
+  delivery_id: number
+  deal_number: string
+  box_count: number
+  stickers: DeliverySticker[]
+}
+
+export interface DeliveryBoardRow {
+  delivery_id: number
+  deal_id: number
+  deal_number: string
+  client_name: string | null
+  address: string
+  sales_agent: string | null
+  payment_mode: string | null
+  document_type: InvoiceDocumentType | null
+  invoice_number: string | null
+  si_date: string | null
+  schedule_date: string
+  slot: DeliverySlot
+  box_count: number
+  personnel: string[]
+  vehicle_type: string | null
+  remarks: string | null
+  status: DeliveryStatus
+  delivered_at: string | null
+  has_proof_photo: boolean
+}
+
+export interface DeliveryBoard {
+  date: string
+  data: DeliveryBoardRow[]
+}
+
 export interface MoveStageResponse {
   deal_id: number
   stage: MovableStage

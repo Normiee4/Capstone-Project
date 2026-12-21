@@ -11,6 +11,7 @@ import { ApiError } from "@/lib/api/client"
 import { orderTrackingApi, type DealListParams } from "@/lib/api/order-tracking"
 import type {
   ApprovePayload,
+  ConfirmDeliveryResponse,
   ApproveResponse,
   CreatePoPayload,
   CreateProductPayload,
@@ -18,6 +19,9 @@ import type {
   CreateSupplierPayload,
   DealDetail,
   DealListResponse,
+  Delivery,
+  DeliveryBoard,
+  DeliveryStickers,
   GeneratePoResponse,
   HoldResponse,
   InvoicePreview,
@@ -40,6 +44,7 @@ import type {
   ReceivingReport,
   ReasonPayload,
   ReturnResponse,
+  ScheduleDeliveryPayload,
   Supplier,
   TimelineResponse,
   UnpaidDeal,
@@ -69,6 +74,12 @@ export const otKeys = {
     [...otKeys.all, "products", q, supplierId] as const,
   lookup: (type: string, params?: Record<string, string>) =>
     [...otKeys.all, "lookups", type, params ?? {}] as const,
+  deliveryStickers: (dealId: string) =>
+    [...otKeys.all, "delivery-stickers", dealId] as const,
+  deliveryProofPhoto: (dealId: string) =>
+    [...otKeys.all, "delivery-proof-photo", dealId] as const,
+  deliveryBoard: (date: string) =>
+    [...otKeys.all, "delivery-board", date] as const,
   document: (dealId: string, type: PrintableDocumentType) =>
     [...otKeys.all, "document", dealId, type] as const,
 }
@@ -419,4 +430,77 @@ export function useReceiveReport(dealId: string) {
       }
     },
   })
+}
+
+// The deal's delivery, read through its stickers: null until one is scheduled.
+export function useDeliveryStickers(dealId: string, enabled = true) {
+  return useQuery<DeliveryStickers | null, ApiError>({
+    queryKey: otKeys.deliveryStickers(dealId),
+    queryFn: async () => {
+      try {
+        return await orderTrackingApi.deliveryStickers(dealId)
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null
+        throw error
+      }
+    },
+    enabled: !!dealId && enabled,
+  })
+}
+
+// An object URL for the proof photo. DeliveryProvider revokes it on unmount,
+// so gcTime 0 makes the next mount fetch a fresh one.
+export function useDeliveryProofPhoto(dealId: string, enabled: boolean) {
+  return useQuery<string, ApiError>({
+    queryKey: otKeys.deliveryProofPhoto(dealId),
+    queryFn: async () =>
+      URL.createObjectURL(await orderTrackingApi.deliveryProofPhoto(dealId)),
+    enabled: !!dealId && enabled,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
+export function useDeliveryBoard(date: string) {
+  return useQuery<DeliveryBoard, ApiError>({
+    queryKey: otKeys.deliveryBoard(date),
+    queryFn: () => orderTrackingApi.deliveryBoard(date),
+    enabled: !!date,
+    placeholderData: keepPreviousData,
+  })
+}
+
+// Delivery actions write check.failed on 422 and 403 when the stage moved on.
+function useDeliveryMutation<TData, TVariables>(
+  dealId: string,
+  mutationFn: (variables: TVariables) => Promise<TData>
+) {
+  const queryClient = useQueryClient()
+  return useMutation<TData, ApiError, TVariables>({
+    mutationFn,
+    retry: false,
+    onSuccess: () => invalidateDeal(queryClient, dealId),
+    onError: (error) => {
+      if (error.status === 422 || error.status === 403) {
+        invalidateDeal(queryClient, dealId)
+      }
+    },
+  })
+}
+
+export function useScheduleDelivery(dealId: string) {
+  return useDeliveryMutation<Delivery, ScheduleDeliveryPayload>(
+    dealId,
+    (payload) => orderTrackingApi.scheduleDelivery(dealId, payload)
+  )
+}
+
+export function useConfirmDelivery(dealId: string) {
+  return useDeliveryMutation<
+    ConfirmDeliveryResponse,
+    { deliveryId: number; proofPhoto: File; codCollectedAmount: string | null }
+  >(dealId, ({ deliveryId, ...payload }) =>
+    orderTrackingApi.confirmDelivery(deliveryId, payload)
+  )
 }
