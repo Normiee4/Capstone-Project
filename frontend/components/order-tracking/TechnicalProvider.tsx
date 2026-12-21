@@ -19,7 +19,7 @@ interface TechnicalContextValue {
 
 const TechnicalContext = React.createContext<TechnicalContextValue | null>(null)
 
-// Holds the Technical stage's data and its approve action for the panel below.
+// Gives TechnicalPanel the Technical stage data and the approve action.
 export function TechnicalProvider({
   dealId,
   canApprove,
@@ -30,7 +30,7 @@ export function TechnicalProvider({
   dealId: string
   canApprove: boolean
   stagePending: boolean
-  // Skips the request while the deal never routed through Technical.
+  // False when Inventory skipped Technical, so no request is sent.
   enabled?: boolean
   children: React.ReactNode
 }) {

@@ -28,7 +28,7 @@ function approveErrorMessage(error: ApiError): string {
 
 function durationLabel(seconds: number): string {
   const hours = Math.floor(seconds / 3600)
-  const minutes = Math.round((seconds % 3600) / 60)
+  const minutes = Math.floor((seconds % 3600) / 60)
   if (hours >= 24) return `${Math.floor(hours / 24)}d ${hours % 24}h`
   if (hours > 0) return `${hours}h ${minutes}m`
   return `${minutes}m`
@@ -50,7 +50,7 @@ export function TechnicalPanel({ status }: { status: StageStatus }) {
         actions={<StatusChip dot tone={meta.tone} label={meta.label} />}
       />
 
-      {canApprove && (inProgress || stagePending) ? (
+      {canApprove && inProgress ? (
         <div className="flex flex-wrap gap-2 border-b border-border-soft px-6 py-4">
           <PillButton
             size="sm"
@@ -72,7 +72,7 @@ export function TechnicalPanel({ status }: { status: StageStatus }) {
           compact
           icon={<CircleSlash className="size-5" />}
           title="No technical work needed"
-          description="Inventory sent this deal straight to Invoicing."
+          description="Inventory sent this deal to Invoicing without technical work."
         />
       ) : status === "not_started" ? (
         <EmptyState
@@ -82,14 +82,18 @@ export function TechnicalPanel({ status }: { status: StageStatus }) {
           description="Technical starts when Inventory moves the deal on and marks it as needing technical work."
         />
       ) : isLoading ? (
-        <p role="status" className="px-6 py-5 text-sm text-muted-foreground">
-          Loading the technical details…
+        <p
+          role="status"
+          aria-busy="true"
+          className="px-6 py-5 text-sm text-muted-foreground"
+        >
+          Loading the Technical stage…
         </p>
       ) : error ? (
         <div className="px-6 py-5">
           <Banner
             tone="danger"
-            title="Couldn't load the technical details"
+            title="Couldn't load the Technical stage"
             description={error.message}
           />
         </div>
@@ -135,26 +139,25 @@ function TechnicalItems({ technical }: { technical: TechnicalDetail }) {
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+      <table className="w-full text-left text-xs">
         <caption className="sr-only">Items for technical work</caption>
         <thead>
-          <tr className="border-b border-border-soft text-left text-xs text-muted-foreground">
-            <th scope="col" className="px-6 py-2.5 font-medium">
-              Item
+          <tr className="border-b border-border-soft bg-background/40 text-muted-foreground">
+            <th scope="col" className="py-3 pr-3 pl-6 font-semibold">
+              Product
             </th>
-            <th scope="col" className="px-6 py-2.5 text-right font-medium">
-              Quantity
+            <th scope="col" className="py-3 pr-6 pl-3 text-right font-semibold">
+              Qty
             </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className="divide-y divide-border-soft">
           {technical.items.map((item) => (
-            <tr
-              key={item.deal_item_id}
-              className="border-b border-border-soft last:border-b-0"
-            >
-              <td className="px-6 py-3 text-foreground">{item.product_name}</td>
-              <td className="px-6 py-3 text-right text-foreground-2 tabular-nums">
+            <tr key={item.deal_item_id} className="hover:bg-background/40">
+              <td className="py-3.5 pr-3 pl-6 font-medium text-foreground">
+                {item.product_name}
+              </td>
+              <td className="py-3.5 pr-6 pl-3 text-right font-mono text-foreground-2 tabular-nums">
                 {fmtInt(item.quantity)}
               </td>
             </tr>
@@ -217,13 +220,15 @@ function ApproveTechnicalModal({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      {error ? (
-        <Banner tone="danger" title="Cannot approve" description={error} />
-      ) : (
+      <div className="space-y-4">
+        {error ? (
+          <Banner tone="danger" title="Cannot approve" description={error} />
+        ) : null}
         <p className="text-sm leading-relaxed text-foreground-2">
-          Confirm that every item is set up and tested. This cannot be undone.
+          Confirm that every item is set up and tested. You cannot undo an
+          approval.
         </p>
-      )}
+      </div>
     </Modal>
   )
 }
