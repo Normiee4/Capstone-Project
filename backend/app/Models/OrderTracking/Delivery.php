@@ -8,8 +8,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class Delivery extends Model
 {
     protected $primaryKey = 'delivery_id';
+
     protected $keyType = 'int';
+
     public $incrementing = true;
+
+    protected $hidden = ['proof_photo_path'];
 
     protected $fillable = [
         'deal_id',
@@ -21,6 +25,10 @@ class Delivery extends Model
         'cod_collected_amount',
         'delivered_at',
         'status',
+        'box_count',
+        'vehicle_type',
+        'remarks',
+        'proof_photo_path',
     ];
 
     protected function casts(): array
@@ -32,6 +40,7 @@ class Delivery extends Model
             'personnel' => 'array',
             'cod_collected_amount' => 'decimal:2',
             'delivered_at' => 'datetime',
+            'box_count' => 'integer',
         ];
     }
 
