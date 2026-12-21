@@ -10,6 +10,7 @@ use App\Http\Controllers\ModuleController;
 use App\Http\Controllers\ModuleRecordController;
 use App\Http\Controllers\OrderTracking\AccountingApprovalController;
 use App\Http\Controllers\OrderTracking\CollectionController;
+use App\Http\Controllers\OrderTracking\CommentController;
 use App\Http\Controllers\OrderTracking\DealController;
 use App\Http\Controllers\OrderTracking\DeliveryController;
 use App\Http\Controllers\OrderTracking\ImportFailureController;
@@ -125,6 +126,14 @@ Route::prefix('v1')->group(function () {
             Route::get('/reports/unpaid', [CollectionController::class, 'unpaidReport'])
                 ->middleware('can:tracking.view');
             Route::post('/deals/{deal}/stages/{stage}/move', [StageMoveController::class, 'move']);
+            Route::post('/deals/{deal}/stages/{stage}/comments', [CommentController::class, 'store'])
+                ->middleware('can:tracking.view,deal');
+            Route::get('/deals/{deal}/comments', [CommentController::class, 'index'])
+                ->middleware('can:tracking.view,deal');
+            Route::get('/deals/{deal}/stages/{stage}/assignees', [CommentController::class, 'assignees'])
+                ->middleware('can:tracking.view,deal');
+            Route::get('/mentions', [CommentController::class, 'mentions'])
+                ->middleware('can:tracking.view');
             Route::get('/deals/{deal}/documents/{type}', [InvoiceDocumentController::class, 'show'])
                 ->middleware('can:tracking.view,deal');
         });
