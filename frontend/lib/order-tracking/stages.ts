@@ -12,6 +12,7 @@ import type {
   StageKey,
   StageStatus,
   StageSummary,
+  TimelineEvent,
   TimelineEventType,
 } from "./types"
 
@@ -230,4 +231,25 @@ export function agingState(aging: string | null): {
   if (aging.includes("OVERDUE")) return { tone: "danger", label }
   if (aging === "DUE TODAY") return { tone: "warn", label: "Due today" }
   return { tone: "neutral", label }
+}
+
+// Bitrix24's "Done" stage in the Operation Process pipeline.
+const BITRIX_DONE_STAGE = "C1:WON"
+
+// A mirror event sits on the stage the deal moved to, so the label names it.
+export function eventLabel(event: TimelineEvent): string {
+  if (event.type === "stage.mirrored") {
+    return event.bitrix_stage_id === BITRIX_DONE_STAGE
+      ? "Marked done in Bitrix24"
+      : `Moved to ${STAGE_LABELS[event.stage]} in Bitrix24`
+  }
+  return EVENT_LABELS[event.type]
+}
+
+// Who did it: Bitrix24 for mirror events, else the user or the system.
+export function eventActor(event: TimelineEvent): string {
+  if (event.type === "stage.mirrored" || event.type === "deal.cancelled") {
+    return "Bitrix24"
+  }
+  return event.user_id == null ? "System" : `User #${event.user_id}`
 }

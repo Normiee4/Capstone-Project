@@ -7,13 +7,13 @@ import {
   Panel,
   PanelHeader,
 } from "@/components/ui/workspace-ui"
-import { EVENT_LABELS, STAGE_LABELS } from "@/lib/order-tracking/stages"
+import {
+  STAGE_LABELS,
+  eventActor,
+  eventLabel,
+} from "@/lib/order-tracking/stages"
 import { dateTime } from "@/lib/workspace/format"
 import type { TimelineEvent } from "@/lib/order-tracking/types"
-
-function actorLabel(userId: number | null): string {
-  return userId == null ? "System" : `User #${userId}`
-}
 
 export function OrderTimeline({
   events,
@@ -64,11 +64,11 @@ export function OrderTimeline({
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="neutral">{STAGE_LABELS[event.stage]}</Badge>
                     <span className="text-xs font-medium text-foreground">
-                      {EVENT_LABELS[event.type]}
+                      {eventLabel(event)}
                     </span>
                   </div>
                   <p className="text-[11px] text-muted-foreground">
-                    {actorLabel(event.user_id)}
+                    {eventActor(event)}
                     {" · "}
                     <time dateTime={event.occurred_at}>
                       {dateTime(event.occurred_at)}
