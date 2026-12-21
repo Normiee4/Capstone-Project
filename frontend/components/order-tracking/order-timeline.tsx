@@ -50,7 +50,7 @@ export function OrderTimeline({
             compact
             icon={<History className="size-5" />}
             title="No activity yet"
-            description="Stage changes and Accounting actions will appear here."
+            description="Every stage action on this deal shows here once it happens."
           />
         ) : (
           <ol className="space-y-4">
