@@ -343,6 +343,28 @@
 | AC-312 | A mirrored deal | `GET /deals/{deal}/timeline` | Returns `stage.mirrored` with `bitrix_stage_id`, and `deal.cancelled`; other events keep the standard fields only |
 | AC-313 | Any mirrored move or cancel | The job runs, with HTTP faked | No request other than `crm.deal.get` is sent to Bitrix24; tests use made-up URLs and tokens |
 
+**v7.2 department access and head sign-off** (`department-access.md`)
+
+| ID | Given | When | Then |
+| --- | --- | --- | --- |
+| AC-314 | The seeded departments | The seeder runs | Each of the eight departments has its stage; Invoicing has `invoice`; `departments.stage` is unique |
+| AC-315 | The Accounting head and a deal in Purchasing | They generate a PO, record a cheque, or move Purchasing | `403` each time; nothing written, no `check.failed` |
+| AC-316 | The Accounting head and an Accounting stage that is `ready` | They move Accounting | `200`; Purchasing starts |
+| AC-317 | An employee assigned to Accounting | They validate, then try to approve and to move | Validate succeeds; approve and move answer `403` |
+| AC-318 | An Accounting employee with no assignment | They validate | `403` |
+| AC-319 | The Technical head, and an employee assigned to Technical | Each approves the technical work | The head gets `200`; the employee gets `403` |
+| AC-320 | A `super_admin` | Any stage action, move or close, restock approval, or import retry | `403`; viewing deals still works |
+| AC-321 | The Purchasing head and a Purchasing stage that is not `ready` | They move it | `422` `StageReady` and `check.failed` written (permission passed, data failed) |
+| AC-322 | An employee | They move any stage | `403`, and no `check.failed` is written |
+| AC-323 | A deal whose payment makes the invoice `paid` | The payment is recorded | Collection is `ready`, the deal stays `active`, no `collection.completed` yet |
+| AC-324 | Collection `ready` | The Collection head presses Close deal | Collection `done`, deal `completed`, `collection.completed` and `stage.moved` with `next_stage: null`; `DealStageCompleted` dispatched once |
+| AC-325 | Collection `in_progress` with a balance or a pending 2307 | The Collection head presses Close deal | `422` `StageReady` with the Collection reason; `check.failed` written |
+| AC-326 | A department head | `GET /stage-assignments` | Their department's stage and its employees with `assigned`; no other department's users |
+| AC-327 | A department head | `PUT /stage-assignments/{user}` for their employee, then for another department's employee, then for a user in a department with no stage | `200` with the assignment created and audited; `403`; `422` |
+| AC-328 | An assigned employee | Their department changes | Their old stage's assignment is removed in the same update |
+| AC-329 | The Inventory head, an assigned Inventory employee, and a `super_admin` | `GET /my-stages` | Head: `inventory` with all three flags true; employee: `inventory` with only `can_act`; super admin: an empty list |
+| AC-330 | A mirrored move to Delivery, and to Bitrix24 "Done" | The job runs | Stages move and the deal completes as in v7.1, with no head and no permission check |
+
 Manual import and read-contract verification for this slice:
 - [ ] Synthetic JSON deals import through `POST /deals` and business-invalid values create `import_failures` with `422` responses.
 - [ ] Deal list/detail/timeline, lookup, and my-stage endpoints enforce deal visibility and return the documented JSON shapes.
