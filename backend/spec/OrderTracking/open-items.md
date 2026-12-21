@@ -81,3 +81,5 @@ Not blockers. The full question list for iFixz (split by stage and by employee/h
 | 71 | Where does the client TIN on the SI come from? | **Team default:** `null` on the document until a source is known; the printed form leaves it blank | iFixz |
 | 72 | Who may press "Move to next stage": anyone who works the stage, or only its head? Should Lead CRM and Collection have one too? | **Team default (v6.0):** anyone with `tracking.act` for the stage. Lead CRM moves on import and Collection is the last stage, so neither has one | Team / iFixz |
 | 73 | When is a WR issued instead of an SI and DR? The old GP report shows every sale with a WR transaction number, and about one sale in seven printed a WR instead of an SI | **Team default:** Invoicing chooses per deal; a WR replaces the SI and DR | iFixz |
+| 74 | Are non-deal deliveries ("gift giving") in Order Tracking? The Google Sheet lists them with "gift giving" in place of a deal number | **Team default (v7.0):** no; the board lists deal deliveries only | iFixz |
+| 75 | What goes in "from" on a box sticker: the company, the branch or the sales agent? | **Team default (v7.0):** the deal's sales agent | iFixz |

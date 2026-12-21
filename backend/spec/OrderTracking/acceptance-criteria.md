@@ -193,12 +193,12 @@
 | AC-162 | `schedule_date`, `slot`, `address` or `personnel` is missing or invalid | Schedule is called | Laravel's default `422`; no delivery, stage change, history row or event |
 | AC-163 | The deal already has a delivery | Schedule is called again | `422` `NotScheduled`; `check.failed` written; no second delivery |
 | AC-164 | The caller is unauthenticated, lacks Delivery access for the deal, or the Delivery stage is not `in_progress` | Schedule or confirm is called | `401` or `403`; nothing is written. The one exception is a second schedule request on an active Delivery stage (AC-163) |
-| AC-165 | A scheduled delivery on a deal whose payment mode is not COD | Confirm is called with no body | `200`; delivery `delivered` with `delivered_at` set; `cod_collected_amount` is `null`; Delivery `ready` with `completed_at` `null`; Collection unchanged (v6.0); `delivery.confirmed` written; only `TrackingActionCompleted` dispatched after commit |
-| AC-166 | A scheduled delivery on a COD deal | Confirm is called with `cod_collected_amount` (zero is accepted) | `200`; the amount is stored as sent and appears in the `delivery.confirmed` payload |
+| AC-165 | A scheduled delivery on a deal whose payment mode is not COD | Confirm is called with a valid `proof_photo` (v7.0) and no other field | `200`; delivery `delivered` with `delivered_at` set; `cod_collected_amount` is `null`; Delivery `ready` with `completed_at` `null`; Collection unchanged (v6.0); `delivery.confirmed` written; only `TrackingActionCompleted` dispatched after commit |
+| AC-166 | A scheduled delivery on a COD deal | Confirm is called with a valid `proof_photo` (v7.0) and `cod_collected_amount` (zero is accepted) | `200`; the amount is stored as sent and appears in the `delivery.confirmed` payload |
 | AC-167 | A scheduled delivery on a COD deal | Confirm is called without `cod_collected_amount` | `422` `CodAmount`; `check.failed` written; the delivery stays `scheduled`; no stage change or event (see AC-15) |
 | AC-168 | `cod_collected_amount` is negative, not numeric or has more than two decimals | Confirm is called | Laravel's default `422`; nothing is written |
 | AC-169 | The delivery is already confirmed and Delivery is `ready` or `done` | Confirm is called again | `403`; nothing changes |
-| AC-170 | A scheduled delivery on a non-COD deal | Confirm is called with `cod_collected_amount` | `200`; the amount is ignored and stored as `null` |
+| AC-170 | A scheduled delivery on a non-COD deal | Confirm is called with a valid `proof_photo` (v7.0) and `cod_collected_amount` | `200`; the amount is ignored and stored as `null` |
 | AC-171 | Brand code `KIN`, category code `RAM`, and no product for that pair | Two products are created, one after the other | `201` with `item_code` `KINRAM-0001`, then `KINRAM-0002`; both have `quantity_on_hand = 0` |
 | AC-172 | The highest code for a pair is `KINRAM-0007` and lower numbers are missing | A product is created for that pair, then one for another pair | `KINRAM-0008` (gaps are not filled); the other pair starts at its own `0001` |
 | AC-173 | Two brands whose names start with the same three letters have different codes in `brands` | A product is created for each | Each item code uses the code from the table, not the letters of the name |
@@ -286,6 +286,18 @@
 | AC-255 | No invoice; a WR deal asked for an SI or DR; an SI deal asked for a WR; an unknown type | The documents endpoint is called | `404` |
 | AC-256 | An unauthenticated caller; a user who cannot view the deal | The documents endpoint is called | `401` or `403`; a Sales employee can read the documents of their own deal |
 | AC-257 | The v6.0 invoice migration | It runs and rolls back on MySQL and SQLite | Existing invoices become `si` and keep their data; rollback is refused while a `wr` row exists |
+| AC-258 | The deal's Delivery stage is `in_progress` | Schedule is called with `box_count`, `vehicle_type` and `remarks` | `201`; the three values are stored and returned, with `has_proof_photo` `false` |
+| AC-259 | The deal's Delivery stage is `in_progress` | Schedule is called without `box_count` | `201`; `box_count` is `1` |
+| AC-260 | `box_count` is 0 or above 999, `vehicle_type` is over 50 characters, or `remarks` is over 500 | Schedule is called | Laravel's default `422`; no delivery |
+| AC-261 | A scheduled delivery | Confirm is called without `proof_photo`, or with a file that is not a `jpg`, `jpeg`, `png` or `webp` image, or over 5 MB | Laravel's default `422`; the delivery stays `scheduled`; no file is stored |
+| AC-262 | A scheduled delivery | Confirm is called with a valid `proof_photo` | `200`; the photo is stored under `delivery-proofs/` on the private disk; `has_proof_photo` is `true`; the path is not in the response |
+| AC-263 | A scheduled delivery on a COD deal | Confirm is called with a photo and no `cod_collected_amount` | `422` `CodAmount`; no file is left stored |
+| AC-264 | Deliveries scheduled on two days, one on a deal the caller may not view | The board is read for one day | `200`; only that day's deliveries the caller may view, AM before PM, with the row fields of the v7.0 slice, including the invoice's payment mode, SI number and SI date |
+| AC-265 | The board is called without `date` or with a bad date; or by an unauthenticated user | The board is read | `422`; `401` |
+| AC-266 | A delivery with `box_count` 3 | Stickers are read | `200`; three stickers `1/3`, `2/3`, `3/3`, each with the delivery id, client, address, invoice number and `from` |
+| AC-267 | A deal without a delivery, or a caller who may not view the deal | Stickers or the proof photo are read | `404`; `403` |
+| AC-268 | A confirmed delivery with a photo | The proof photo is read | `200` with the stored image; a delivery without a photo returns `404` |
+| AC-269 | Deliveries made before v7.0 | The v7.0 migration runs on MySQL and SQLite, and is rolled back | No delivery is lost; existing rows have `box_count` 1 and no photo |
 
 Manual import and read-contract verification for this slice:
 - [ ] Synthetic JSON deals import through `POST /deals` and business-invalid values create `import_failures` with `422` responses.

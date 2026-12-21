@@ -47,8 +47,11 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `POST` | `/deals/{deal}/invoice/preview` | `can:tracking.act` + stage guard | The tax and payment selections in Stage 6 | `200` preview as defined in Stage 6; `422` check failure, nothing written; `403` permission or stage guard |
 | `POST` | `/deals/{deal}/invoice/issue` | `can:tracking.act` + stage guard | The same selections, optional `document_type` (`si` or `wr`, v6.0), `invoice_number` (SI only), `si_date` | `201` sales invoice or warranty receipt, with the DR number for an SI; Invoicing `ready`; `422` invalid body or check failure; `403` permission or stage guard |
 | `GET` | `/deals/{deal}/documents/{type}` | `can:tracking.view,deal` (v6.0) | `type` in `sales-invoice`, `delivery-receipt`, `warranty-receipt` | `200` the printable document data (Stage 6); `404` no such document for the deal; `403` |
-| `POST` | `/deals/{deal}/deliveries` | `can:tracking.act` + stage guard | `schedule_date`, `slot`, `address`, `personnel[]` | `201` the scheduled delivery (see the v1.19 Delivery slice) |
-| `POST` | `/deliveries/{delivery}/confirm` | `can:tracking.act` + stage guard | `cod_collected_amount` (COD only); `delivered_items[]` is deferred | `200` the delivered delivery plus the Delivery and Collection stage statuses (Delivery `ready`, v6.0) |
+| `POST` | `/deals/{deal}/deliveries` | `can:tracking.act` + stage guard | `schedule_date`, `slot`, `address`, `personnel[]`, optional `box_count`, `vehicle_type`, `remarks` (v7.0) | `201` the scheduled delivery (see the v1.19 Delivery slice) |
+| `POST` | `/deliveries/{delivery}/confirm` | `can:tracking.act` + stage guard | `multipart/form-data`: `proof_photo` (required, v7.0), `cod_collected_amount` (COD only); `delivered_items[]` is deferred | `200` the delivered delivery plus the Delivery and Collection stage statuses (Delivery `ready`, v6.0) |
+| `GET` | `/deliveries` | `can:tracking.view` (v7.0) | `date` (required, `Y-m-d`) | `200` the delivery board for that day (Stage 7) |
+| `GET` | `/deals/{deal}/delivery/stickers` | `can:tracking.view,deal` (v7.0) | | `200` one sticker per box; `404` no delivery |
+| `GET` | `/deals/{deal}/delivery/proof-photo` | `can:tracking.view,deal` (v7.0) | | `200` the image; `404` no delivery or no photo |
 | `POST` | `/invoices/{invoice}/payments` | `can:tracking.act` + stage guard | `amount`, `method`, `paid_at`, `reference_no`, `has_2307` | `201`, or `422` |
 | `POST` | `/deals/{deal}/complete` | `can:tracking.act` + Collection stage guard | | `200` if the PO tagged to the deal establishes completeness; otherwise `422` |
 | `POST` | `/payments/{payment}/verify` | `can:tracking.act` | | `200` |

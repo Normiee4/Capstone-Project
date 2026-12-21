@@ -189,6 +189,9 @@ The `invoice.issued` event is not added to the timeline endpoint in this slice.
 - OT-DL-06: Delivery dashboard.
 - OT-DL-07: Before delivery or turnover, a DR and warranty certificate are required. An SI is not required before every release.
 - OT-DL-08: Record the actual delivery date so Logistec knows when the item was delivered.
+- OT-DL-09 (v7.0): The delivery board replaces the Google Sheet with one tab per day. For a chosen day it lists client, delivery address, sales agent, transaction (deal number), mode of payment, SI date, delivery date, number of boxes, rider/courier and vehicle type.
+- OT-DL-10 (v7.0): Each box gets a sticker: where (address), to (client), the SI, from, the delivery id and the box sequence `n/N` (for example `2/50`).
+- OT-DL-11 (v7.0): A proof-of-delivery photo is required to confirm a delivery.
 
 **CoR (stops at first failure)**
 1. `InvoiceOptional` - an SI is not required before every release; do not block delivery solely for a missing SI.
@@ -229,6 +232,26 @@ One delivery per deal, for all of its items. Partial delivery (`delivered_items[
 - Dispatches `TrackingActionCompleted` after commit.
 
 The `delivery.scheduled` and `delivery.confirmed` events are not added to the timeline endpoint in this slice.
+
+**v7.0 Delivery board slice**
+
+*Schedule changes* - `POST /deals/{deal}/deliveries` also accepts `box_count` (optional integer 1 to 999, default `1`), `vehicle_type` (optional string, max 50) and `remarks` (optional string, max 500). Invalid values return Laravel's default `422` and write nothing. The schedule and confirm responses add `box_count`, `vehicle_type`, `remarks` and `has_proof_photo`. The "rider/courier" column is `personnel`.
+
+*Confirm changes* - `POST /deliveries/{delivery}/confirm` is sent as `multipart/form-data` and requires `proof_photo`: a `jpg`, `jpeg`, `png` or `webp` image of at most 5 MB. A missing or invalid photo returns Laravel's default `422` and writes nothing. On success the photo is stored on the private local disk under `delivery-proofs/` in the same request, and its path is saved on the delivery. If the transaction fails or a check fails, the stored file is deleted. `cod_collected_amount` and the checks are unchanged.
+
+*Delivery board* - `GET /deliveries?date=YYYY-MM-DD`, `can:tracking.view`.
+- `date` is required (`Y-m-d`); otherwise Laravel's default `422`.
+- Returns `200 { "date", "data": [...] }` with every delivery whose `schedule_date` is that day, on deals the caller may view (the same visibility as `GET /deals`), AM before PM, then by `delivery_id`. Not paginated.
+- Each row: `delivery_id`, `deal_id`, `deal_number`, `client_name`, `address`, `sales_agent`, `payment_mode` (name, or `null`), `document_type`, `invoice_number`, `si_date` (`Y-m-d` or `null`), `schedule_date`, `slot`, `box_count`, `personnel`, `vehicle_type`, `remarks`, `status`, `delivered_at`, `has_proof_photo`.
+
+*Stickers* - `GET /deals/{deal}/delivery/stickers`, `can:tracking.view,deal`.
+- `404` when the deal has no delivery.
+- Returns `200 { "delivery_id", "deal_number", "box_count", "stickers": [...] }` with one sticker per box, `sequence` 1 to `box_count`. Each sticker: `sequence`, `box` (`"n/N"`), `delivery_id`, `to` (client name), `where` (delivery address), `invoice_number`, `document_type`, `from` (Open Item 75). Printing is done by the page.
+
+*Proof photo* - `GET /deals/{deal}/delivery/proof-photo`, `can:tracking.view,deal`.
+- `404` when the deal has no delivery or the delivery has no photo. Otherwise `200` with the image file and its content type.
+
+Not in this slice: non-deal ("gift giving") deliveries (Open Item 74), Bitrix24 "Pending Target Delivery" and "Pending Status", and editing a schedule.
 
 ### Stage 8 - Collection (class `Payment`)
 

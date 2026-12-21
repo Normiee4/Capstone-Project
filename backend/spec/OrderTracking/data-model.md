@@ -242,6 +242,12 @@ A DR has no prices. It is created in the same transaction as its SI and is never
 | `cod_collected_amount` | `decimal(15,2)` | nullable | Required for COD |
 | `delivered_at` | `timestamp` | nullable | Actual delivery date/time recorded for Collection |
 | `status` | `enum('scheduled','delivered','partial')` | default `'scheduled'` | |
+| `box_count` | `unsignedSmallInteger` | default `1` | v7.0. Number of boxes; stickers are numbered `1/N` to `N/N` |
+| `vehicle_type` | `string(50)` | nullable | v7.0 |
+| `remarks` | `string(500)` | nullable | v7.0. The Bitrix24 "Delivery remark" |
+| `proof_photo_path` | `string(255)` | nullable | v7.0. Path of the proof-of-delivery photo on the private local disk; never returned by the API |
+
+v7.0 adds `box_count`, `vehicle_type`, `remarks` and `proof_photo_path` in a new migration. Existing deliveries get `box_count = 1` and no photo.
 
 v1.19 creates this table in a migration. `deal_id` is unique (one delivery per deal in this slice). `invoice_id` is set to the deal's invoice. `personnel` is a JSON array of names. `status` is `scheduled` until confirmed and then `delivered`; `partial` is deferred. The migration also adds the `COD` payment mode when it is missing, because the seeded modes do not include it yet (Open Item 15).
 
