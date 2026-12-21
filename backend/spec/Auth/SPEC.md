@@ -85,7 +85,7 @@
 - `Department` hasMany `User` (`department_id`).
 
 ### Cross-module reference (Draft)
-- **`stage_assignments`** (`user_id`, `stage`; unique together) is **owned by Order Tracking** and defined in `OrderTracking/SPEC.md`, Section 3. IAM does not store it. IAM only defines the `tracking.*` actions and how their scopes are resolved (Section 4A). Deleting a user cascades to their assignments.
+- **`stage_assignments`** (`user_id`, `stage`; unique together) is **owned by Order Tracking** and defined in `OrderTracking/data-model.md` (Section 3). IAM does not store it. IAM only defines the `tracking.*` actions and how their scopes are resolved (Section 4A). Deleting a user cascades to their assignments.
 
 ---
 
@@ -128,7 +128,7 @@ The last four rows are the Order Tracking additions (Draft). Sales employees are
 
 **Contract.** Introduce an interface (name proposed: `App\Support\ScopeResolvable`) with `resolveScope(User $user, string $action, string $scope): bool`. In `User::hasAction()`, after the grant lookup and the `all` / `$target === null` checks, **if `$target` implements the contract, return `$target->resolveScope(...)`**; otherwise the existing rules apply unchanged.
 
-**Targets and rules** (the implementing models are defined in `OrderTracking/SPEC.md`):
+**Targets and rules** (the implementing models are defined in `OrderTracking/data-model.md`):
 
 | Action | Target | `all` | `own` |
 | --- | --- | --- | --- |
@@ -157,7 +157,7 @@ The last four rows are the Order Tracking additions (Draft). Sales employees are
 
 ## 5. API Endpoints & Contracts
 
-> **Order Tracking endpoints** (including stage assignment management) are defined in `OrderTracking/SPEC.md`, Section 5. They use the `tracking.*` actions above. `GET /api/v1/auth/me` already returns the user's `actions`, so the new actions appear there with no change.
+> **Order Tracking endpoints** (including stage assignment management) are defined in `OrderTracking/api.md` (Section 5). They use the `tracking.*` actions above. `GET /api/v1/auth/me` already returns the user's `actions`, so the new actions appear there with no change.
 
 ### Public / Rate-Limited Auth Endpoints (`/api/v1`, `throttle:login`)
 
