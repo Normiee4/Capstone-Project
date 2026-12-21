@@ -755,6 +755,60 @@ class DeliveryStageTest extends TestCase
         ];
     }
 
+    public function test_ac290_board_downloads_as_csv(): void
+    {
+        $viewer = $this->actor('employee');
+        $crew = $this->deliveryActor();
+        $deal = $this->boardDeal($viewer, $crew, '2026-12-20', 'AM');
+        DB::table('deliveries')->where('deal_id', $deal->deal_id)->update(['personnel' => json_encode(['Ana', 'Ben'])]);
+
+        $json = $this->actingAs($viewer, 'sanctum')
+            ->getJson('/api/v1/order-tracking/deliveries?date=2026-12-20')
+            ->json('data');
+        $response = $this->actingAs($viewer, 'sanctum')
+            ->get('/api/v1/order-tracking/deliveries?date=2026-12-20&format=csv')
+            ->assertOk()
+            ->assertHeader('Content-Disposition', 'attachment; filename=delivery-board-2026-12-20.csv');
+        $this->assertStringStartsWith('text/csv', $response->headers->get('Content-Type'));
+
+        $rows = $this->csvRows($response->getContent());
+        $this->assertSame(array_keys($json[0]), $rows[0]);
+        $this->assertCount(2, $rows);
+        $row = array_combine($rows[0], $rows[1]);
+        $this->assertSame('Ana; Ben', $row['personnel']);
+        $this->assertSame('', $row['delivered_at']);
+        $this->assertSame('no', $row['has_proof_photo']);
+        $this->assertSame((string) $deal->deal_id, $row['deal_id']);
+    }
+
+    public function test_ac291_csv_cells_that_look_like_formulas_are_quoted(): void
+    {
+        $viewer = $this->actor('employee');
+        $deal = $this->boardDeal($viewer, $this->deliveryActor(), '2026-12-20', 'AM');
+        $deal->update(['client_name' => '=HYPERLINK("x")']);
+
+        $content = $this->actingAs($viewer, 'sanctum')
+            ->get('/api/v1/order-tracking/deliveries?date=2026-12-20&format=csv')
+            ->assertOk()
+            ->getContent();
+
+        $rows = $this->csvRows($content);
+        $this->assertSame('\'=HYPERLINK("x")', array_combine($rows[0], $rows[1])['client_name']);
+    }
+
+    public function test_ac292_board_refuses_other_formats(): void
+    {
+        $this->actingAs($this->deliveryActor(), 'sanctum')
+            ->getJson('/api/v1/order-tracking/deliveries?date=2026-12-20&format=pdf')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['format']);
+    }
+
+    private function csvRows(string $content): array
+    {
+        return array_map('str_getcsv', explode("\n", trim($content)));
+    }
+
     private function boardDeal(?User $owner, User $crew, string $date, string $slot): Deal
     {
         $deal = $this->deal();

@@ -9,6 +9,7 @@ use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\ModuleController;
 use App\Http\Controllers\ModuleRecordController;
 use App\Http\Controllers\OrderTracking\AccountingApprovalController;
+use App\Http\Controllers\OrderTracking\ChequeController;
 use App\Http\Controllers\OrderTracking\CollectionController;
 use App\Http\Controllers\OrderTracking\CommentController;
 use App\Http\Controllers\OrderTracking\DealController;
@@ -93,6 +94,9 @@ Route::prefix('v1')->group(function () {
                 ->middleware('can:tracking.act');
             Route::get('/purchase-orders/{po}/preview', [PurchaseOrderController::class, 'preview']);
             Route::post('/purchase-orders/{po}/generate', [PurchaseOrderController::class, 'generate']);
+            Route::post('/purchase-orders/{po}/cheques', [ChequeController::class, 'store']);
+            Route::get('/purchase-orders/{po}/cheques', [ChequeController::class, 'index']);
+            Route::get('/cheques/{cheque}/print', [ChequeController::class, 'print']);
             Route::get('/purchase-orders/lookup/{po_number}', [InventoryController::class, 'lookup'])
                 ->middleware('can:tracking.act');
             Route::post('/receiving-reports', [InventoryController::class, 'receive'])

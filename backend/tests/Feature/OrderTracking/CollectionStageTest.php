@@ -410,6 +410,37 @@ class CollectionStageTest extends TestCase
         return (int) DB::table('payment_modes')->where('name', $name)->value('id');
     }
 
+    public function test_ac290_unpaid_report_downloads_as_csv(): void
+    {
+        $viewer = $this->actor('employee');
+        $first = $this->deal(owner: $viewer);
+        $this->invoice($first, '500.00', term: 'CASH/COD');
+        $this->invoice($this->deal(owner: $viewer), '700.00');
+
+        $json = $this->actingAs($viewer, 'sanctum')
+            ->getJson('/api/v1/order-tracking/reports/unpaid?as_of=2026-12-31')
+            ->json('data');
+        $response = $this->actingAs($viewer, 'sanctum')
+            ->get('/api/v1/order-tracking/reports/unpaid?as_of=2026-12-31&format=csv')
+            ->assertOk()
+            ->assertHeader('Content-Disposition', 'attachment; filename=unpaid-report-2026-12-31.csv');
+        $this->assertStringStartsWith('text/csv', $response->headers->get('Content-Type'));
+
+        $rows = array_map('str_getcsv', explode("\n", trim($response->getContent())));
+        $this->assertSame(array_keys($json[0]), $rows[0]);
+        $this->assertCount(3, $rows);
+        $this->assertSame(array_column($json, 'deal_id'), array_map('intval', array_column(array_slice($rows, 1), 0)));
+        $this->assertSame('500.00', array_combine($rows[0], $rows[1])['credit_amount']);
+    }
+
+    public function test_ac292_unpaid_report_refuses_other_formats(): void
+    {
+        $this->actingAs($this->actor('employee'), 'sanctum')
+            ->getJson('/api/v1/order-tracking/reports/unpaid?format=pdf')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['format']);
+    }
+
     private function actor(string $roleName): User
     {
         return User::factory()->create([

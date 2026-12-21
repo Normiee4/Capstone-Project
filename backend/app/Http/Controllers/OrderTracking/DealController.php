@@ -199,6 +199,7 @@ class DealController extends Controller
                 'collection.2307_received',
                 'collection.completed',
                 'comment.added',
+                'cheque.created',
                 'stage.moved',
             ])
             ->orderBy('created_at')
