@@ -13,17 +13,15 @@ import {
   Menu,
   X,
   ChevronDown,
-  AlertCircle,
   AlertTriangle,
-  CheckCircle2,
   ChevronRight,
-  Info,
   PanelLeft,
   ShieldCheck,
   LogOut,
   Route,
 } from "lucide-react"
 import { ThemeToggle } from "@/components/theme-toggle"
+import { ToastStack } from "@/components/shell/toast-stack"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/lib/auth"
 import { modulesApi } from "@/lib/api/modules"
@@ -243,56 +241,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   )
   const accessDenied = !canAccessPath(pathname, user?.role)
 
-  const toastStack = (
-    <div
-      aria-live="polite"
-      className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-full max-w-sm flex-col gap-2"
-    >
-      {toasts.map((t) => {
-        const ToastIcon =
-          t.tone === "ok"
-            ? CheckCircle2
-            : t.tone === "danger"
-              ? AlertCircle
-              : t.tone === "warn"
-                ? AlertTriangle
-                : Info
-        return (
-          <div
-            key={t.id}
-            role={t.tone === "danger" ? "alert" : "status"}
-            className="pointer-events-auto flex items-start gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xl"
-          >
-            <ToastIcon
-              className={cn(
-                "mt-0.5 size-4 shrink-0",
-                t.tone === "ok" && "text-success-text",
-                t.tone === "warn" && "text-warn-text",
-                t.tone === "danger" && "text-danger-text",
-                t.tone === "info" && "text-signal"
-              )}
-            />
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-foreground">{t.title}</p>
-              {t.detail ? (
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  {t.detail}
-                </p>
-              ) : null}
-            </div>
-            <button
-              type="button"
-              onClick={() => dismissToast(t.id)}
-              aria-label="Dismiss notification"
-              className="text-muted-foreground hover:text-foreground"
-            >
-              <X className="size-3.5" />
-            </button>
-          </div>
-        )
-      })}
-    </div>
-  )
+  const toastStack = <ToastStack toasts={toasts} onDismiss={dismissToast} />
 
   if (isAuthRoute) {
     return (
