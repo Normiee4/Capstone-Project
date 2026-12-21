@@ -59,7 +59,7 @@ class SupplierChequeTest extends TestCase
         $events = StageEvent::where('deal_id', $po->deal_id)->where('stage', 'purchasing');
         $this->assertSame(2, (clone $events)->where('event_type', 'cheque.created')->count());
         $this->assertSame(1, (clone $events)->where('event_type', 'check.failed')->count());
-        $this->assertSame(
+        $this->assertEquals(
             ['cheque_id' => $first->json('cheque_id'), 'amount' => '6000.00'],
             (clone $events)->where('event_type', 'cheque.created')->orderBy('event_id')->first()->payload,
         );

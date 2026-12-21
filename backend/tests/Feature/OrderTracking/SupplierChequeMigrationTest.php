@@ -33,5 +33,8 @@ class SupplierChequeMigrationTest extends TestCase
 
         $this->assertTrue(Schema::hasTable('supplier_cheques'));
         $this->assertSame('PO-OLD-CHEQUE', DB::table('purchase_orders')->where('po_id', $poId)->value('po_number'));
+
+        // The older PO rework migration refuses to roll back while restock POs exist.
+        DB::table('purchase_orders')->where('po_id', $poId)->delete();
     }
 }
