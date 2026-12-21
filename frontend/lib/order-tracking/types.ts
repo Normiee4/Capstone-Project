@@ -284,6 +284,8 @@ export type TimelineEventType =
   | "comment.added"
   | "cheque.created"
   | "stage.moved"
+  | "stage.mirrored"
+  | "deal.cancelled"
 
 export interface TimelineEvent {
   event_id: number
