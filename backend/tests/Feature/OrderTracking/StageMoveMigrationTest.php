@@ -47,6 +47,9 @@ class StageMoveMigrationTest extends TestCase
         );
         DB::table('deal_stages')->where('stage', 'purchasing')->update(['status' => 'ready']);
         $this->assertSame('ready', DB::table('deal_stages')->where('stage', 'purchasing')->value('status'));
+
+        // The suite rolls every migration back after the test, which the rollback guards would refuse.
+        DB::table('deal_stages')->delete();
     }
 
     public function test_ac257_existing_invoices_become_sales_invoices(): void
@@ -72,6 +75,8 @@ class StageMoveMigrationTest extends TestCase
             // expected
         }
         $this->assertTrue(Schema::hasColumn('sales_invoices', 'document_type'));
+
+        DB::table('sales_invoices')->where('invoice_id', $invoiceId)->update(['document_type' => 'si']);
     }
 
     private function deal(string $number): int

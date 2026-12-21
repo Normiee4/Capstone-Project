@@ -3,7 +3,9 @@
 namespace Tests\Feature\OrderTracking;
 
 use App\Models\OrderTracking\Deal;
+use App\Models\OrderTracking\Product;
 use App\Models\OrderTracking\StageAssignment;
+use App\Models\OrderTracking\Supplier;
 use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\OrderTrackingLookupSeeder;
@@ -51,8 +53,8 @@ class InvoiceDocumentsTest extends TestCase
         $this->actingAs($actor, 'sanctum')
             ->getJson("/api/v1/order-tracking/deals/{$deal->deal_id}")
             ->assertOk()
-            ->assertJsonPath('sales_invoice.document_type', 'si')
-            ->assertJsonPath('sales_invoice.dr_number', 'DR-0000001');
+            ->assertJsonPath('data.sales_invoice.document_type', 'si')
+            ->assertJsonPath('data.sales_invoice.dr_number', 'DR-0000001');
 
         // No document_type means a sales invoice.
         $second = $this->invoiceReadyDeal($actor);
@@ -249,6 +251,7 @@ class InvoiceDocumentsTest extends TestCase
         $this->issue($actor, $deal, ['invoice_number' => 'SI-AC256'])->assertCreated();
         $url = "/api/v1/order-tracking/deals/{$deal->deal_id}/documents/sales-invoice";
 
+        $this->app['auth']->forgetGuards();
         $this->getJson($url)->assertUnauthorized();
         $this->actingAs($this->actor('employee'), 'sanctum')->getJson($url)->assertForbidden();
         $this->actingAs($sales, 'sanctum')->getJson($url)->assertOk();
@@ -348,9 +351,9 @@ class InvoiceDocumentsTest extends TestCase
             'unit_price' => '100.00',
         ]);
 
-        $product = \App\Models\OrderTracking\Product::query()->where('item_code', 'TSTGEN-0001')->first()
+        $product = Product::query()->where('item_code', 'TSTGEN-0001')->first()
             ?? $this->product('Document Synthetic Unit', 'TSTGEN-0001');
-        $supplier = \App\Models\OrderTracking\Supplier::query()->first() ?? $this->supplier();
+        $supplier = Supplier::query()->first() ?? $this->supplier();
 
         $po = $deal->purchaseOrders()->create([
             'po_number' => 'PO-DOC-'.$deal->deal_id,

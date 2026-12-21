@@ -337,7 +337,7 @@ class StageMoveTest extends TestCase
         $timeline = $this->actingAs($actor, 'sanctum')
             ->getJson("/api/v1/order-tracking/deals/{$deal->deal_id}/timeline")
             ->assertOk()
-            ->json('timeline');
+            ->json('data.timeline');
 
         $moved = collect($timeline)->firstWhere('type', 'stage.moved');
         $this->assertNotNull($moved);
