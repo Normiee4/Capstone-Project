@@ -16,6 +16,8 @@ use Database\Seeders\OrderTrackingLookupSeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -33,6 +35,7 @@ class ReceivingReportTest extends TestCase
         $this->seed(RoleSeeder::class);
         $this->seed(PermissionSeeder::class);
         $this->seed(OrderTrackingLookupSeeder::class);
+        Storage::fake('local');
     }
 
     public function test_ac210_saving_a_report_changes_no_po_stage_or_stock(): void
@@ -413,7 +416,9 @@ class ReceivingReportTest extends TestCase
             'status' => 'scheduled',
         ]);
         $this->actingAsStage('delivery');
-        $this->postJson(self::URL."/deliveries/{$delivery->delivery_id}/confirm")->assertOk();
+        $this->post(self::URL."/deliveries/{$delivery->delivery_id}/confirm", [
+            'proof_photo' => UploadedFile::fake()->image('proof.png'),
+        ], ['Accept' => 'application/json'])->assertOk();
     }
 
     private function assertStock(Product $product, int $onHand, int $available): void

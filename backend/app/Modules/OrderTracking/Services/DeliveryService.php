@@ -11,7 +11,10 @@ use App\Models\User;
 use App\Modules\OrderTracking\Chain\ChainRunner;
 use App\Modules\OrderTracking\Chain\CodAmount;
 use App\Modules\OrderTracking\Chain\NotScheduled;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Throwable;
 
 class DeliveryService
 {
@@ -59,6 +62,9 @@ class DeliveryService
                 'cod_collected_amount' => null,
                 'delivered_at' => null,
                 'status' => 'scheduled',
+                'box_count' => $data['box_count'] ?? 1,
+                'vehicle_type' => $data['vehicle_type'] ?? null,
+                'remarks' => $data['remarks'] ?? null,
             ]);
 
             $eventPayload = [
@@ -96,109 +102,129 @@ class DeliveryService
                 'cod_collected_amount' => null,
                 'delivered_at' => null,
                 'status' => $delivery->status,
+                'box_count' => $delivery->box_count,
+                'vehicle_type' => $delivery->vehicle_type,
+                'remarks' => $delivery->remarks,
+                'has_proof_photo' => false,
             ];
         });
     }
 
-    public function confirm(Delivery $delivery, User $actor, array $data): array
+    public function confirm(Delivery $delivery, User $actor, array $data, UploadedFile $photo): array
     {
-        return DB::transaction(function () use ($delivery, $actor, $data): array {
-            $delivery = Delivery::query()
-                ->where('delivery_id', $delivery->delivery_id)
-                ->lockForUpdate()
-                ->firstOrFail();
+        $photoPath = null;
 
-            $deal = $delivery->deal()->firstOrFail();
+        try {
+            return DB::transaction(function () use ($delivery, $actor, $data, $photo, &$photoPath): array {
+                $delivery = Delivery::query()
+                    ->where('delivery_id', $delivery->delivery_id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-            $deliveryStage = $deal->stages()
-                ->where('stage', 'delivery')
-                ->lockForUpdate()
-                ->firstOrFail();
-            $collectionStage = $deal->stages()
-                ->where('stage', 'collection')
-                ->firstOrFail();
+                $deal = $delivery->deal()->firstOrFail();
 
-            if ($deliveryStage->status !== 'in_progress' || $delivery->status !== 'scheduled') {
-                abort(403);
-            }
+                $deliveryStage = $deal->stages()
+                    ->where('stage', 'delivery')
+                    ->lockForUpdate()
+                    ->firstOrFail();
+                $collectionStage = $deal->stages()
+                    ->where('stage', 'collection')
+                    ->firstOrFail();
 
-            $paymentMode = SalesInvoice::query()
-                ->where('deal_id', $deal->deal_id)
-                ->lockForUpdate()
-                ->first()
-                ?->paymentMode;
-            $isCod = $paymentMode !== null
-                && strcasecmp(trim((string) $paymentMode->name), 'COD') === 0;
+                if ($deliveryStage->status !== 'in_progress' || $delivery->status !== 'scheduled') {
+                    abort(403);
+                }
 
-            $failure = (new ChainRunner([
-                new CodAmount,
-            ]))->run([
-                'is_cod' => $isCod,
-                'cod_collected_amount' => $data['cod_collected_amount'] ?? null,
-            ]);
+                $paymentMode = SalesInvoice::query()
+                    ->where('deal_id', $deal->deal_id)
+                    ->lockForUpdate()
+                    ->first()
+                    ?->paymentMode;
+                $isCod = $paymentMode !== null
+                    && strcasecmp(trim((string) $paymentMode->name), 'COD') === 0;
 
-            if ($failure !== null) {
-                return $this->recordFailure($deal, $actor, $failure->toArray());
-            }
+                $failure = (new ChainRunner([
+                    new CodAmount,
+                ]))->run([
+                    'is_cod' => $isCod,
+                    'cod_collected_amount' => $data['cod_collected_amount'] ?? null,
+                ]);
 
-            $codAmount = null;
-            if ($isCod) {
-                $codAmount = number_format((float) $data['cod_collected_amount'], 2, '.', '');
-            }
+                if ($failure !== null) {
+                    return $this->recordFailure($deal, $actor, $failure->toArray());
+                }
 
-            $deliveredAt = now()->format('Y-m-d H:i:s');
-            $delivery->status = 'delivered';
-            $delivery->delivered_at = $deliveredAt;
-            $delivery->cod_collected_amount = $codAmount;
-            $delivery->save();
+                $codAmount = null;
+                if ($isCod) {
+                    $codAmount = number_format((float) $data['cod_collected_amount'], 2, '.', '');
+                }
 
-            $this->stockService->removeForDeal($deal);
+                $deliveredAt = now()->format('Y-m-d H:i:s');
+                $delivery->status = 'delivered';
+                $delivery->delivered_at = $deliveredAt;
+                $delivery->cod_collected_amount = $codAmount;
+                $photoPath = $photo->store('delivery-proofs', 'local');
+                $delivery->proof_photo_path = $photoPath;
+                $delivery->save();
 
-            // v6.0: Collection starts when the deal is moved (StageMoveService).
-            $deliveryStage->status = 'ready';
-            $deliveryStage->save();
+                $this->stockService->removeForDeal($deal);
 
-            $eventPayload = [
-                'delivery_id' => $delivery->delivery_id,
-                'delivered_at' => $deliveredAt,
-                'cod_collected_amount' => $codAmount,
-            ];
+                // v6.0: Collection starts when the deal is moved (StageMoveService).
+                $deliveryStage->status = 'ready';
+                $deliveryStage->save();
 
-            StageEvent::create([
-                'deal_id' => $deal->deal_id,
-                'stage' => 'delivery',
-                'event_type' => 'delivery.confirmed',
-                'actor_user_id' => $actor->getKey(),
-                'payload' => $eventPayload,
-            ]);
+                $eventPayload = [
+                    'delivery_id' => $delivery->delivery_id,
+                    'delivered_at' => $deliveredAt,
+                    'cod_collected_amount' => $codAmount,
+                ];
 
-            DB::afterCommit(function () use ($deal, $actor, $eventPayload): void {
-                event(new TrackingActionCompleted(
-                    $deal,
-                    'delivery',
-                    $actor,
-                    'delivery.confirmed',
-                    $eventPayload,
-                ));
+                StageEvent::create([
+                    'deal_id' => $deal->deal_id,
+                    'stage' => 'delivery',
+                    'event_type' => 'delivery.confirmed',
+                    'actor_user_id' => $actor->getKey(),
+                    'payload' => $eventPayload,
+                ]);
+
+                DB::afterCommit(function () use ($deal, $actor, $eventPayload): void {
+                    event(new TrackingActionCompleted(
+                        $deal,
+                        'delivery',
+                        $actor,
+                        'delivery.confirmed',
+                        $eventPayload,
+                    ));
+                });
+
+                return [
+                    'delivery_id' => $delivery->delivery_id,
+                    'deal_id' => $delivery->deal_id,
+                    'invoice_id' => $delivery->invoice_id,
+                    'schedule_date' => $delivery->schedule_date->format('Y-m-d'),
+                    'slot' => $delivery->slot,
+                    'address' => $delivery->address,
+                    'personnel' => $delivery->personnel,
+                    'cod_collected_amount' => $codAmount,
+                    'delivered_at' => $deliveredAt,
+                    'status' => $delivery->status,
+                    'box_count' => $delivery->box_count,
+                    'vehicle_type' => $delivery->vehicle_type,
+                    'remarks' => $delivery->remarks,
+                    'has_proof_photo' => true,
+                    'stages' => [
+                        'delivery' => $deliveryStage->status,
+                        'collection' => $collectionStage->status,
+                    ],
+                ];
             });
+        } catch (Throwable $e) {
+            if ($photoPath !== null) {
+                Storage::disk('local')->delete($photoPath);
+            }
 
-            return [
-                'delivery_id' => $delivery->delivery_id,
-                'deal_id' => $delivery->deal_id,
-                'invoice_id' => $delivery->invoice_id,
-                'schedule_date' => $delivery->schedule_date->format('Y-m-d'),
-                'slot' => $delivery->slot,
-                'address' => $delivery->address,
-                'personnel' => $delivery->personnel,
-                'cod_collected_amount' => $codAmount,
-                'delivered_at' => $deliveredAt,
-                'status' => $delivery->status,
-                'stages' => [
-                    'delivery' => $deliveryStage->status,
-                    'collection' => $collectionStage->status,
-                ],
-            ];
-        });
+            throw $e;
+        }
     }
 
     private function recordFailure(Deal $deal, User $actor, array $failure): array
