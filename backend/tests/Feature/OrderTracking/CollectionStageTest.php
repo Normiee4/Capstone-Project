@@ -212,7 +212,8 @@ class CollectionStageTest extends TestCase
         $this->assertSame('done', $stage->status);
         $this->assertNotNull($stage->completed_at);
         $this->assertSame('completed', $deal->fresh()->status);
-        $this->assertSame(
+        // MySQL JSON columns do not keep key order.
+        $this->assertEquals(
             ['received_on' => '2026-12-21', 'status' => 'paid'],
             $this->event($deal, 'collection.2307_received')->payload,
         );

@@ -4,6 +4,7 @@ namespace App\Models\OrderTracking;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class SalesInvoice extends Model
@@ -33,6 +34,7 @@ class SalesInvoice extends Model
         'total',
         'gross_profit',
         'status',
+        'cert_2307_received_on',
     ];
 
     protected function casts(): array
@@ -51,6 +53,7 @@ class SalesInvoice extends Model
             'withholding_amount' => 'decimal:2',
             'total' => 'decimal:2',
             'gross_profit' => 'decimal:2',
+            'cert_2307_received_on' => 'date:Y-m-d',
         ];
     }
 
@@ -62,6 +65,11 @@ class SalesInvoice extends Model
     public function deliveryReceipt(): HasOne
     {
         return $this->hasOne(DeliveryReceipt::class, 'invoice_id', 'invoice_id');
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class, 'invoice_id', 'invoice_id');
     }
 
     public function paymentMode(): BelongsTo

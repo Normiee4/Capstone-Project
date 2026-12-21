@@ -9,6 +9,7 @@ use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\ModuleController;
 use App\Http\Controllers\ModuleRecordController;
 use App\Http\Controllers\OrderTracking\AccountingApprovalController;
+use App\Http\Controllers\OrderTracking\CollectionController;
 use App\Http\Controllers\OrderTracking\DealController;
 use App\Http\Controllers\OrderTracking\DeliveryController;
 use App\Http\Controllers\OrderTracking\ImportFailureController;
@@ -117,6 +118,12 @@ Route::prefix('v1')->group(function () {
                 ->middleware('can:tracking.view,deal');
             Route::get('/deals/{deal}/delivery/proof-photo', [DeliveryController::class, 'proofPhoto'])
                 ->middleware('can:tracking.view,deal');
+            Route::post('/deals/{deal}/payments', [CollectionController::class, 'recordPayment']);
+            Route::post('/deals/{deal}/collection/2307', [CollectionController::class, 'record2307']);
+            Route::get('/deals/{deal}/collection', [CollectionController::class, 'show'])
+                ->middleware('can:tracking.view,deal');
+            Route::get('/reports/unpaid', [CollectionController::class, 'unpaidReport'])
+                ->middleware('can:tracking.view');
             Route::post('/deals/{deal}/stages/{stage}/move', [StageMoveController::class, 'move']);
             Route::get('/deals/{deal}/documents/{type}', [InvoiceDocumentController::class, 'show'])
                 ->middleware('can:tracking.view,deal');
