@@ -60,7 +60,7 @@ export function StageComments() {
           compact
           icon={<MessageSquare className="size-5" />}
           title="No comments yet"
-          description="Write the first one below. Mention someone assigned to this stage to point it at them."
+          description="Write the first one below. A mention adds the comment to that person's My mentions list."
         />
       ) : (
         <ol className="divide-y divide-border-soft">
@@ -147,7 +147,8 @@ function CommentForm() {
           maxLength={MAX_BODY}
           value={body}
           disabled={adding}
-          placeholder={`Comment on ${STAGE_LABELS[stage]}`}
+          placeholder={`Comment on ${STAGE_LABELS[stage]}. Ctrl+Enter posts it.`}
+          aria-keyshortcuts="Control+Enter Meta+Enter"
           onChange={(event) => setBody(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
