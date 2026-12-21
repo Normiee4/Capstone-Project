@@ -1,5 +1,6 @@
 import { apiBlob, apiRequest } from "./client"
 import type {
+  AddCommentPayload,
   ApprovePayload,
   Collection,
   ConfirmDeliveryResponse,
@@ -19,6 +20,7 @@ import type {
   IssueInvoicePayload,
   IssueInvoiceResponse,
   LookupItem,
+  MentionList,
   MovableStage,
   MoveStagePayload,
   MoveStageResponse,
@@ -41,11 +43,13 @@ import type {
   Delivery,
   DeliveryBoard,
   DeliveryStickers,
+  StageComment,
   Supplier,
   TechnicalDetail,
   TimelineResponse,
   UnpaidDeal,
   UnpaidReport,
+  UserRef,
   UpdatePoTermsPayload,
   ValidatePayload,
   ValidateResponse,
@@ -359,6 +363,33 @@ export const orderTrackingApi = {
   unpaidReportCsv(asOf: string) {
     return apiBlob(
       `/order-tracking/reports/unpaid?${new URLSearchParams({ as_of: asOf, format: "csv" })}`
+    )
+  },
+
+  async comments(dealId: string) {
+    const res = await apiRequest<{ data: StageComment[] }>(
+      `/order-tracking/deals/${dealId}/comments`
+    )
+    return res.data
+  },
+
+  addComment(dealId: string, stage: StageKey, payload: AddCommentPayload) {
+    return apiRequest<StageComment>(
+      `/order-tracking/deals/${dealId}/stages/${stage}/comments`,
+      { method: "POST", body: payload }
+    )
+  },
+
+  async stageAssignees(dealId: string, stage: StageKey) {
+    const res = await apiRequest<{ data: UserRef[] }>(
+      `/order-tracking/deals/${dealId}/stages/${stage}/assignees`
+    )
+    return res.data
+  },
+
+  mentions(page: number) {
+    return apiRequest<MentionList>(
+      `/order-tracking/mentions?${new URLSearchParams({ page: String(page) })}`
     )
   },
 

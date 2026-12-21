@@ -10,6 +10,7 @@ import {
 import { ApiError } from "@/lib/api/client"
 import { orderTrackingApi, type DealListParams } from "@/lib/api/order-tracking"
 import type {
+  AddCommentPayload,
   ApprovePayload,
   Collection,
   ConfirmDeliveryResponse,
@@ -32,6 +33,7 @@ import type {
   IssueInvoicePayload,
   IssueInvoiceResponse,
   LookupItem,
+  MentionList,
   MovableStage,
   MoveStagePayload,
   MoveStageResponse,
@@ -49,11 +51,14 @@ import type {
   RecordPaymentResponse,
   ReturnResponse,
   ScheduleDeliveryPayload,
+  StageComment,
+  StageKey,
   Supplier,
   TechnicalDetail,
   TimelineResponse,
   UnpaidDeal,
   UnpaidReport,
+  UserRef,
   UpdatePoTermsPayload,
   ValidatePayload,
   ValidateResponse,
@@ -90,6 +95,10 @@ export const otKeys = {
     [...otKeys.all, "collection", dealId] as const,
   unpaidReport: (asOf: string) =>
     [...otKeys.all, "unpaid-report", asOf] as const,
+  comments: (dealId: string) => [...otKeys.all, "comments", dealId] as const,
+  assignees: (dealId: string, stage: StageKey) =>
+    [...otKeys.all, "assignees", dealId, stage] as const,
+  mentions: (page: number) => [...otKeys.all, "mentions", page] as const,
   technical: (dealId: string) => [...otKeys.all, "technical", dealId] as const,
   document: (dealId: string, type: PrintableDocumentType) =>
     [...otKeys.all, "document", dealId, type] as const,
@@ -595,4 +604,47 @@ export function useRecord2307(dealId: string) {
   return useCollectionMutation<Collection, string>(dealId, (receivedOn) =>
     orderTrackingApi.record2307(dealId, receivedOn)
   )
+}
+
+// Every comment on the deal, oldest first; callers filter by stage.
+export function useComments(dealId: string) {
+  return useQuery<StageComment[], ApiError>({
+    queryKey: otKeys.comments(dealId),
+    queryFn: () => orderTrackingApi.comments(dealId),
+    enabled: !!dealId,
+  })
+}
+
+export function useStageAssignees(dealId: string, stage: StageKey) {
+  return useQuery<UserRef[], ApiError>({
+    queryKey: otKeys.assignees(dealId, stage),
+    queryFn: () => orderTrackingApi.stageAssignees(dealId, stage),
+    enabled: !!dealId,
+    staleTime: 5 * 60_000,
+  })
+}
+
+export function useAddComment(dealId: string, stage: StageKey) {
+  const queryClient = useQueryClient()
+  return useMutation<StageComment, ApiError, AddCommentPayload>({
+    mutationFn: (payload) =>
+      orderTrackingApi.addComment(dealId, stage, payload),
+    retry: false,
+    onSuccess: (comment) => {
+      queryClient.setQueryData<StageComment[]>(
+        otKeys.comments(dealId),
+        (current) => (current ? [...current, comment] : [comment])
+      )
+      // comment.added lands on the timeline.
+      void queryClient.invalidateQueries({ queryKey: otKeys.timeline(dealId) })
+    },
+  })
+}
+
+export function useMentions(page: number) {
+  return useQuery<MentionList, ApiError>({
+    queryKey: otKeys.mentions(page),
+    queryFn: () => orderTrackingApi.mentions(page),
+    placeholderData: keepPreviousData,
+  })
 }

@@ -27,6 +27,7 @@ import { AccountingPanel } from "./accounting-panel"
 import { ClientDetails } from "./client-details"
 import { CollectionPanel } from "./collection-panel"
 import { CollectionProvider } from "./CollectionProvider"
+import { CommentsProvider } from "./CommentsProvider"
 import { DealItemsTable } from "./deal-items-table"
 import { DeliveryPanel } from "./delivery-panel"
 import { DeliveryProvider } from "./DeliveryProvider"
@@ -35,6 +36,7 @@ import { InvoicePanel } from "./invoice-panel"
 import { MoveStageBar } from "./move-stage-bar"
 import { OrderTimeline } from "./order-timeline"
 import { PurchasingPanel } from "./purchasing-panel"
+import { StageComments } from "./stage-comments"
 import { StageTrack } from "./stage-track"
 import { TechnicalPanel } from "./technical-panel"
 import { TechnicalProvider } from "./TechnicalProvider"
@@ -241,6 +243,14 @@ export function DealWorkspace({
               />
             </Panel>
           ) : null}
+          {/* key: a new stage starts a new comment draft. */}
+          <CommentsProvider
+            key={selected}
+            dealId={detail.dealId}
+            stage={selected}
+          >
+            <StageComments />
+          </CommentsProvider>
         </div>
 
         <OrderTimeline
