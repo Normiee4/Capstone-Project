@@ -35,8 +35,10 @@ class PermissionSeeder extends Seeder
                 Action::RECORDS_UPDATE => 'all',
                 Action::RECORDS_ARCHIVE => 'all',
                 Action::RECORDS_APPROVE => 'all',
-                // Read-only in Order Tracking (v7.2): no stage work, approval, move or import.
+                // No stage work, approval or move in Order Tracking (v7.2). Importing
+                // deals stays, since uploading registry data is module management.
                 Action::TRACKING_VIEW => 'all',
+                Action::TRACKING_IMPORT_RETRY => 'all',
                 Action::TRACKING_ASSIGN => 'all',
             ],
             'dept_head' => [
