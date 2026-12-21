@@ -276,6 +276,11 @@ export type TimelineEventType =
   | "rr.started"
   | "rr.generated"
   | "rr.cost_mismatch"
+  | "delivery.scheduled"
+  | "delivery.confirmed"
+  | "payment.recorded"
+  | "collection.2307_received"
+  | "collection.completed"
   | "stage.moved"
 
 export interface TimelineEvent {
