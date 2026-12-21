@@ -164,6 +164,7 @@ export type MovableStage =
   | "technical"
   | "invoice"
   | "delivery"
+  | "collection"
 
 export interface MoveStagePayload {
   technical_required?: boolean // Inventory only
@@ -409,7 +410,8 @@ export interface CreateChequePayload {
 export interface MoveStageResponse {
   deal_id: number
   stage: MovableStage
-  next_stage: StageKey
+  // null when Collection closes the deal.
+  next_stage: StageKey | null
   stages: Record<StageKey, StageStatus>
 }
 
@@ -545,8 +547,30 @@ export interface TimelineResponse {
   }
 }
 
+// What the user may do on a stage (v7.2). The server lists only stages where
+// one flag is true.
 export interface MyStage {
   stage: StageKey
+  can_act: boolean
+  can_approve: boolean
+  can_move: boolean
+}
+
+export interface StageAssignmentRow {
+  user_id: number
+  name: string
+  assigned: boolean
+}
+
+export interface DepartmentOption {
+  department_id: number
+  name: string
+}
+
+export interface StageAssignmentList {
+  // The department's stage; null when the department has none.
+  stage: StageKey | null
+  data: StageAssignmentRow[]
 }
 
 export interface LookupItem {

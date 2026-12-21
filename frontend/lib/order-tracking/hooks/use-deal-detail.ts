@@ -9,7 +9,7 @@ import type { StageKey } from "@/lib/order-tracking/types"
 
 export function useDealDetail() {
   const { dealId } = useParams<{ dealId: string }>()
-  const { user, isLoading: authLoading, hasAction } = useAuth()
+  const { isLoading: authLoading } = useAuth()
 
   const dealQuery = useDeal(dealId)
   const timelineQuery = useTimeline(dealId)
@@ -42,24 +42,21 @@ export function useDealDetail() {
   const collectionStage = deal?.stages.find((s) => s.stage === "collection")
   // While my-stages is pending the stage buttons render disabled, never flash-hidden.
   const stagePending = myStages.isPending
-  const stageAssigned = (stage: StageKey) =>
+  // The server works out each flag with the same rules as the stage actions
+  // (v7.2): employees act on their assigned stage, and only the department
+  // head approves and moves it.
+  const can = (stage: StageKey, flag: "can_act" | "can_approve" | "can_move") =>
     stagePending ||
-    Boolean(myStages.data?.some((s) => s.stage === stage)) ||
-    user?.role === "super_admin" ||
-    user?.role === "dept_head"
-  const canValidate = hasAction("tracking.act") && stageAssigned("accounting")
-  const canApprove =
-    hasAction("tracking.stage.approve") && stageAssigned("accounting")
-  const canPurchase = hasAction("tracking.act") && stageAssigned("purchasing")
-  const canReceive = hasAction("tracking.act") && stageAssigned("inventory")
-  const canApproveTechnical =
-    hasAction("tracking.stage.approve") && stageAssigned("technical")
-  const canInvoice = hasAction("tracking.act") && stageAssigned("invoice")
-  const canDeliver = hasAction("tracking.act") && stageAssigned("delivery")
-  const canCollect = hasAction("tracking.act") && stageAssigned("collection")
-  // "Move to next stage" needs the same right as working on the stage.
-  const canMove = (stage: StageKey) =>
-    hasAction("tracking.act") && stageAssigned(stage)
+    Boolean(myStages.data?.find((s) => s.stage === stage)?.[flag])
+  const canValidate = can("accounting", "can_act")
+  const canApprove = can("accounting", "can_approve")
+  const canPurchase = can("purchasing", "can_act")
+  const canReceive = can("inventory", "can_act")
+  const canApproveTechnical = can("technical", "can_approve")
+  const canInvoice = can("invoice", "can_act")
+  const canDeliver = can("delivery", "can_act")
+  const canCollect = can("collection", "can_act")
+  const canMove = (stage: StageKey) => can(stage, "can_move")
 
   const overall = deal ? DEAL_STATUS_META[deal.overall_status] : null
 

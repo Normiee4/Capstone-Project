@@ -26,6 +26,9 @@ import type {
   MoveStagePayload,
   MoveStageResponse,
   MyStage,
+  DepartmentOption,
+  StageAssignmentList,
+  StageAssignmentRow,
   PrintableCheque,
   PrintableDocument,
   PrintableDocumentType,
@@ -111,6 +114,27 @@ export const orderTrackingApi = {
       "/order-tracking/my-stages"
     )
     return Array.isArray(res) ? res : res.data
+  },
+
+  stageAssignments(departmentId?: number) {
+    const query = departmentId
+      ? `?${new URLSearchParams({ department_id: String(departmentId) })}`
+      : ""
+    return apiRequest<StageAssignmentList>(
+      `/order-tracking/stage-assignments${query}`
+    )
+  },
+
+  async departments() {
+    const res = await apiRequest<{ data: DepartmentOption[] }>("/departments")
+    return res.data.map(({ department_id, name }) => ({ department_id, name }))
+  },
+
+  updateStageAssignment(userId: number, assigned: boolean) {
+    return apiRequest<StageAssignmentRow>(
+      `/order-tracking/stage-assignments/${userId}`,
+      { method: "PUT", body: { assigned } }
+    )
   },
 
   async lookup(type: string, params?: Record<string, string>) {

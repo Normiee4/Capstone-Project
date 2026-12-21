@@ -117,6 +117,7 @@ export const MOVABLE_STAGES: MovableStage[] = [
   "technical",
   "invoice",
   "delivery",
+  "collection",
 ]
 
 export function isMovable(stage: StageKey): stage is MovableStage {
@@ -131,6 +132,7 @@ export const MOVE_NEEDS: Record<MovableStage, string> = {
   technical: "Approve the technical work before moving the deal.",
   invoice: "Issue the invoice before moving the deal.",
   delivery: "Confirm the delivery before moving the deal.",
+  collection: "Record full payment and the 2307 before closing the deal.",
 }
 
 // Statuses that keep a stage "open" (drives focusStage). A ready stage stays
