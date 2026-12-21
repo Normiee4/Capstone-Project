@@ -3,6 +3,7 @@ import type {
   ApprovePayload,
   Collection,
   ConfirmDeliveryResponse,
+  ApproveTechnicalResponse,
   ApproveResponse,
   CreatePoPayload,
   CreateProductPayload,
@@ -41,6 +42,7 @@ import type {
   DeliveryBoard,
   DeliveryStickers,
   Supplier,
+  TechnicalDetail,
   TimelineResponse,
   UnpaidDeal,
   UnpaidReport,
@@ -252,6 +254,19 @@ export const orderTrackingApi = {
   postReceivingReport(rrId: number) {
     return apiRequest<ReceiveResponse>(
       `/order-tracking/receiving-reports/${rrId}/post`,
+      { method: "POST" }
+    )
+  },
+
+  technical(dealId: string) {
+    return apiRequest<TechnicalDetail>(
+      `/order-tracking/deals/${dealId}/technical`
+    )
+  },
+
+  approveTechnical(dealId: string) {
+    return apiRequest<ApproveTechnicalResponse>(
+      `/order-tracking/deals/${dealId}/technical/approve`,
       { method: "POST" }
     )
   },
