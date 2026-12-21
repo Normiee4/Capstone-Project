@@ -48,7 +48,9 @@ export function CollectionPanel() {
         subtitle={
           collection
             ? `${collection.document_type === "wr" ? "Warranty receipt" : "Invoice"} ${collection.invoice_number}, due ${dateShort(collection.due_date)}`
-            : "Waiting for Delivery"
+            : status === "not_started"
+              ? "Waiting for Delivery"
+              : "No invoice yet"
         }
         actions={
           <StatusChip dot tone={stageMeta.tone} label={stageMeta.label} />
@@ -114,7 +116,7 @@ export function CollectionPanel() {
           compact
           icon={<Receipt className="size-5" />}
           title="No invoice on this deal"
-          description="Payments are recorded against the deal's invoice. Issue it in Invoicing first."
+          description="Payments go against the deal's invoice. Issue it in Invoicing first."
         />
       )}
 
@@ -175,8 +177,8 @@ function Balance({ collection }: { collection: Collection }) {
     <div className="space-y-5 border-b border-border-soft px-6 py-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-xs text-muted-foreground">Balance</p>
-          <p className="mt-0.5 font-mono text-2xl font-semibold text-foreground tabular-nums">
+          <p className="text-xs font-medium text-muted-foreground">Balance</p>
+          <p className="mt-1.5 font-sans text-2xl leading-none font-semibold tracking-tight text-foreground tabular-nums sm:text-3xl">
             {peso(collection.unpaid_amount)}
           </p>
         </div>
@@ -228,11 +230,11 @@ function PaymentHistory({ payments }: { payments: Payment[] }) {
 function PaymentRow({ payment }: { payment: Payment }) {
   const details = (
     [
-      ["CR", payment.collection_receipt_number],
-      ["Ref.", payment.reference_no],
+      ["Receipt", payment.collection_receipt_number],
+      ["Reference", payment.reference_no],
       ["Bank", payment.bank],
       ["Cheque date", payment.cheque_date && dateShort(payment.cheque_date)],
-      ["Approval", payment.approval_code],
+      ["Approval code", payment.approval_code],
       ["Card term", payment.card_term],
     ] as const
   ).filter(([, value]) => value)
