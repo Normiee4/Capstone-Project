@@ -2,7 +2,6 @@
 
 namespace App\Modules\OrderTracking\Services;
 
-use App\Events\DealStageCompleted;
 use App\Events\TrackingActionCompleted;
 use App\Models\OrderTracking\Deal;
 use App\Models\OrderTracking\DealStage;
@@ -52,7 +51,7 @@ class CollectionService
                 'paid_at' => $data['paid_at'],
                 'status' => $collection['status'],
             ]);
-            $this->completeIfPaid($deal, $stage, $actor, $invoice, $collection['status']);
+            $this->readyIfPaid($stage, $collection['status']);
 
             return [
                 'payment' => $paymentShape,
@@ -84,7 +83,7 @@ class CollectionService
                 'received_on' => $receivedOn,
                 'status' => $collection['status'],
             ]);
-            $this->completeIfPaid($deal, $stage, $actor, $invoice, $collection['status']);
+            $this->readyIfPaid($stage, $collection['status']);
 
             return ['collection' => $collection];
         });
@@ -241,27 +240,15 @@ class CollectionService
         return $invoice->payments->sortBy([['paid_at', 'desc'], ['payment_id', 'desc']])->values();
     }
 
-    private function completeIfPaid(Deal $deal, DealStage $stage, User $actor, SalesInvoice $invoice, string $status): void
+    /**
+     * A paid invoice makes Collection ready; the Collection head closes the
+     * deal through the move (v7.2).
+     */
+    private function readyIfPaid(DealStage $stage, string $status): void
     {
-        if ($status !== 'paid') {
-            return;
+        if ($status === 'paid') {
+            $stage->forceFill(['status' => 'ready'])->save();
         }
-
-        $stage->forceFill(['status' => 'done', 'completed_at' => now()])->save();
-        $deal->forceFill(['status' => 'completed'])->save();
-
-        $payload = ['invoice_id' => $invoice->invoice_id];
-        StageEvent::create([
-            'deal_id' => $deal->deal_id,
-            'stage' => 'collection',
-            'event_type' => 'collection.completed',
-            'actor_user_id' => $actor->getKey(),
-            'payload' => $payload,
-        ]);
-
-        DB::afterCommit(function () use ($deal, $stage, $actor, $payload): void {
-            event(new DealStageCompleted($deal, $stage, $actor, 'collection.completed', $payload));
-        });
     }
 
     private function lockStage(Deal $deal): DealStage

@@ -4,7 +4,7 @@ namespace App\Http\Controllers\OrderTracking;
 
 use App\Http\Controllers\Controller;
 use App\Models\OrderTracking\Deal;
-use App\Models\OrderTracking\StageAssignment;
+use App\Models\OrderTracking\DealStage;
 use App\Models\User;
 use App\Modules\OrderTracking\Services\DealImportService;
 use App\Modules\OrderTracking\Services\ProductSuggestionService;
@@ -246,15 +246,23 @@ class DealController extends Controller
         /** @var User $actor */
         $actor = $request->user();
 
-        $stages = StageAssignment::query()
-            ->where('user_id', $actor->getKey())
-            ->distinct()
-            ->orderBy('stage')
-            ->pluck('stage')
-            ->map(fn (string $stage): array => ['stage' => $stage])
-            ->values();
+        // What the user may do on each stage (v7.2). The flags use the same
+        // rules as the stage actions, so the UI never infers rights from the role.
+        $rows = [];
+        foreach (self::STAGE_ORDER as $stageKey) {
+            $stage = new DealStage(['stage' => $stageKey]);
+            $row = [
+                'stage' => $stageKey,
+                'can_act' => $actor->hasAction(Action::TRACKING_ACT, $stage),
+                'can_approve' => $actor->hasAction(Action::TRACKING_STAGE_APPROVE, $stage),
+                'can_move' => $actor->hasAction(Action::TRACKING_STAGE_MOVE, $stage),
+            ];
+            if ($row['can_act'] || $row['can_approve'] || $row['can_move']) {
+                $rows[] = $row;
+            }
+        }
 
-        return response()->json(['data' => $stages]);
+        return response()->json(['data' => $rows]);
     }
 
     private function applyVisibility(Builder $query, User $actor): void

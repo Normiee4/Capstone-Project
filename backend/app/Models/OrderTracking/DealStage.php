@@ -3,6 +3,7 @@
 namespace App\Models\OrderTracking;
 
 use App\Models\User;
+use App\Support\Action;
 use App\Support\ScopeResolvable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -30,18 +31,23 @@ class DealStage extends Model implements ScopeResolvable
 
     public function resolveScope(User $user, string $action, string $scope): bool
     {
-        if (!in_array($action, ['tracking.act', 'tracking.stage.approve'], true)) {
+        if (!in_array($action, [Action::TRACKING_ACT, Action::TRACKING_STAGE_APPROVE, Action::TRACKING_STAGE_MOVE], true)) {
             return false;
         }
         if ($scope === 'all') {
             return true;
         }
-        if ($scope !== 'own') {
-            return false;
+        // A department head: the stage their department owns (v7.2).
+        if ($scope === 'department') {
+            return $user->departmentStage() === $this->stage;
+        }
+        // An employee works through an assignment, and never approves or moves.
+        if ($scope === 'own' && $action === Action::TRACKING_ACT) {
+            return StageAssignment::where('user_id', $user->getKey())
+                ->where('stage', $this->stage)
+                ->exists();
         }
 
-        return StageAssignment::where('user_id', $user->getKey())
-            ->where('stage', $this->stage)
-            ->exists();
+        return false;
     }
 }

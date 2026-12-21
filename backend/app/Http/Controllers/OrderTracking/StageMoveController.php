@@ -24,7 +24,8 @@ class StageMoveController extends Controller
 
         $actor = $request->user();
         abort_unless($actor instanceof User, 401);
-        abort_unless($actor->hasAction(Action::TRACKING_ACT, $dealStage), 403);
+        // Only the stage's department head moves it on (v7.2). Checked before the chain.
+        abort_unless($actor->hasAction(Action::TRACKING_STAGE_MOVE, $dealStage), 403);
 
         $technicalRequired = null;
         if ($stage === 'inventory') {

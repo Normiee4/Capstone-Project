@@ -23,6 +23,7 @@ class Department extends Model
             'department_description',
             'department_head',
             'department_status',
+            'stage',
         ];
 
     public $timestamps = true;
@@ -33,6 +34,7 @@ class Department extends Model
         'department_description' => 'string',
         'department_head' => 'string',
         'department_status' => 'string',
+        'stage' => 'string',
     ];
 
     public function users()

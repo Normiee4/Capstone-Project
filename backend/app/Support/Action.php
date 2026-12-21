@@ -61,6 +61,8 @@ final class Action
 
     public const TRACKING_STAGE_APPROVE = 'tracking.stage.approve';
 
+    public const TRACKING_STAGE_MOVE = 'tracking.stage.move';
+
     public const TRACKING_APPROVE_PROCESS = 'tracking.approve_process';
 
     public const TRACKING_IMPORT_RETRY = 'tracking.import.retry';
@@ -96,6 +98,7 @@ final class Action
             self::TRACKING_VIEW,
             self::TRACKING_ACT,
             self::TRACKING_STAGE_APPROVE,
+            self::TRACKING_STAGE_MOVE,
             self::TRACKING_APPROVE_PROCESS,
             self::TRACKING_IMPORT_RETRY,
             self::TRACKING_ASSIGN,
