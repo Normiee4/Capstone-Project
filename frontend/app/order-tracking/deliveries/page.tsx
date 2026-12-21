@@ -12,20 +12,11 @@ import {
   StatusChip,
 } from "@/components/ui/workspace-ui"
 import { orderTrackingApi } from "@/lib/api/order-tracking"
+import { saveBlob, shiftDay, toIsoDate } from "@/lib/order-tracking/download"
 import { useDeliveryBoard } from "@/lib/order-tracking/queries"
 import type { DeliveryBoardRow } from "@/lib/order-tracking/types"
 import { dateFull } from "@/lib/workspace/format"
 import { useWorkspace } from "@/lib/workspace/store"
-
-function toIsoDate(date: Date): string {
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
-  return local.toISOString().slice(0, 10)
-}
-
-function shiftDay(iso: string, days: number): string {
-  const [year, month, day] = iso.split("-").map(Number)
-  return toIsoDate(new Date(year, month - 1, day + days))
-}
 
 export default function DeliveryBoardPage() {
   const [date, setDate] = React.useState(() => toIsoDate(new Date()))
@@ -39,12 +30,7 @@ export default function DeliveryBoardPage() {
     setDownloading(true)
     try {
       const blob = await orderTrackingApi.deliveryBoardCsv(date)
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement("a")
-      link.href = url
-      link.download = `delivery-board-${date}.csv`
-      link.click()
-      URL.revokeObjectURL(url)
+      saveBlob(blob, `delivery-board-${date}.csv`)
     } catch (error) {
       pushToast({
         tone: "danger",

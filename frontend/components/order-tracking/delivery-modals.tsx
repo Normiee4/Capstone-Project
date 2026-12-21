@@ -7,50 +7,16 @@ import { checkFailure } from "@/lib/order-tracking/failures"
 import type { DeliverySlot } from "@/lib/order-tracking/types"
 import { useWorkspace } from "@/lib/workspace/store"
 import { useDeliveryContext } from "./DeliveryProvider"
-
-const INPUT_CLASS =
-  "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+import { Field, INPUT_CLASS, todayIso } from "./form-field"
 
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024
 const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"]
-
-function today(): string {
-  const now = new Date()
-  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
-  return local.toISOString().slice(0, 10)
-}
-
-function Field({
-  label,
-  hint,
-  invalid = false,
-  children,
-}: {
-  label: string
-  hint?: string
-  invalid?: boolean
-  children: React.ReactNode
-}) {
-  return (
-    <label className="block space-y-1.5">
-      <span className="text-xs font-medium text-foreground-2">{label}</span>
-      {children}
-      {hint ? (
-        <span
-          className={`block text-[11px] ${invalid ? "text-danger" : "text-muted-foreground"}`}
-        >
-          {hint}
-        </span>
-      ) : null}
-    </label>
-  )
-}
 
 export function ScheduleDeliveryModal({ onClose }: { onClose: () => void }) {
   const { deal, schedule, scheduling } = useDeliveryContext()
   const { pushToast } = useWorkspace()
 
-  const [date, setDate] = React.useState(today)
+  const [date, setDate] = React.useState(todayIso)
   const [slot, setSlot] = React.useState<DeliverySlot>("AM")
   const [address, setAddress] = React.useState(deal.client.address ?? "")
   const [personnel, setPersonnel] = React.useState("")

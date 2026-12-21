@@ -25,6 +25,8 @@ import type { DealDetail, StageKey } from "@/lib/order-tracking/types"
 import { dateFull } from "@/lib/workspace/format"
 import { AccountingPanel } from "./accounting-panel"
 import { ClientDetails } from "./client-details"
+import { CollectionPanel } from "./collection-panel"
+import { CollectionProvider } from "./CollectionProvider"
 import { DealItemsTable } from "./deal-items-table"
 import { DeliveryPanel } from "./delivery-panel"
 import { DeliveryProvider } from "./DeliveryProvider"
@@ -43,6 +45,7 @@ const STAGES_WITH_CONTENT: StageKey[] = [
   "inventory",
   "invoice",
   "delivery",
+  "collection",
 ]
 
 export function DealWorkspace({
@@ -193,6 +196,17 @@ export function DealWorkspace({
             >
               <DeliveryPanel />
             </DeliveryProvider>
+          </div>
+          <div hidden={selected !== "collection"}>
+            <CollectionProvider
+              dealId={detail.dealId}
+              dealNumber={deal.deal_number}
+              status={detail.collectionStage?.status ?? "not_started"}
+              canAct={detail.canCollect}
+              stagePending={detail.stagePending}
+            >
+              <CollectionPanel />
+            </CollectionProvider>
           </div>
           {selected === "lead_crm" ? <ClientDetails deal={deal} /> : null}
           {selected === "lead_crm" || selected === "accounting" ? (
