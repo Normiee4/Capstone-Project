@@ -4,6 +4,7 @@ namespace App\Models\OrderTracking;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class SalesInvoice extends Model
 {
@@ -16,6 +17,7 @@ class SalesInvoice extends Model
     protected $fillable = [
         'invoice_id',
         'invoice_number',
+        'document_type',
         'deal_id',
         'si_date',
         'payment_mode_id',
@@ -55,6 +57,11 @@ class SalesInvoice extends Model
     public function deal(): BelongsTo
     {
         return $this->belongsTo(Deal::class, 'deal_id', 'deal_id');
+    }
+
+    public function deliveryReceipt(): HasOne
+    {
+        return $this->hasOne(DeliveryReceipt::class, 'invoice_id', 'invoice_id');
     }
 
     public function paymentMode(): BelongsTo

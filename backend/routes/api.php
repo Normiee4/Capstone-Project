@@ -14,9 +14,11 @@ use App\Http\Controllers\OrderTracking\DeliveryController;
 use App\Http\Controllers\OrderTracking\ImportFailureController;
 use App\Http\Controllers\OrderTracking\InventoryController;
 use App\Http\Controllers\OrderTracking\InvoiceController;
+use App\Http\Controllers\OrderTracking\InvoiceDocumentController;
 use App\Http\Controllers\OrderTracking\LookupController;
 use App\Http\Controllers\OrderTracking\ProductController;
 use App\Http\Controllers\OrderTracking\PurchaseOrderController;
+use App\Http\Controllers\OrderTracking\StageMoveController;
 use App\Http\Controllers\OrderTracking\SupplierController;
 use App\Http\Controllers\OrderTracking\TechnicalController;
 use App\Http\Controllers\PasswordResetController;
@@ -109,6 +111,9 @@ Route::prefix('v1')->group(function () {
             Route::post('/deals/{deal}/invoice/issue', [InvoiceController::class, 'issue']);
             Route::post('/deals/{deal}/deliveries', [DeliveryController::class, 'schedule']);
             Route::post('/deliveries/{delivery}/confirm', [DeliveryController::class, 'confirm']);
+            Route::post('/deals/{deal}/stages/{stage}/move', [StageMoveController::class, 'move']);
+            Route::get('/deals/{deal}/documents/{type}', [InvoiceDocumentController::class, 'show'])
+                ->middleware('can:tracking.view,deal');
         });
 
         Route::get('/users', [UserController::class, 'index'])->middleware('can:users.view');

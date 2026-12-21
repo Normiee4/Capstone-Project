@@ -1,7 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { FileText } from "lucide-react"
+import Link from "next/link"
+import { FileText, Printer } from "lucide-react"
 import {
   EmptyState,
   Panel,
@@ -46,10 +47,12 @@ export function InvoicePanel({
   return (
     <Panel>
       <PanelHeader
-        title="Sales invoice"
+        title={
+          invoice?.document_type === "wr" ? "Warranty receipt" : "Sales invoice"
+        }
         subtitle={
           invoice
-            ? `${invoice.invoice_number}, dated ${dateShort(invoice.si_date)}`
+            ? `${invoice.invoice_number}${invoice.dr_number ? ` with ${invoice.dr_number}` : ""}, dated ${dateShort(invoice.si_date)}`
             : "No invoice yet"
         }
         actions={<StatusChip dot tone={meta.tone} label={meta.label} />}
@@ -75,7 +78,10 @@ export function InvoicePanel({
       ) : null}
 
       {invoice ? (
-        <InvoiceDetails invoice={invoice} />
+        <>
+          <PrintLinks dealId={dealId} invoice={invoice} />
+          <InvoiceDetails invoice={invoice} />
+        </>
       ) : (
         <EmptyState
           compact
@@ -108,6 +114,38 @@ export function InvoicePanel({
         />
       ) : null}
     </Panel>
+  )
+}
+
+function PrintLinks({
+  dealId,
+  invoice,
+}: {
+  dealId: string
+  invoice: SalesInvoice
+}) {
+  const links =
+    invoice.document_type === "wr"
+      ? [{ type: "warranty-receipt", label: "Print warranty receipt" }]
+      : [
+          { type: "sales-invoice", label: "Print sales invoice" },
+          { type: "delivery-receipt", label: "Print delivery receipt" },
+        ]
+
+  return (
+    <div className="flex flex-wrap gap-2 border-b border-border-soft px-6 py-4">
+      {links.map((link) => (
+        <Link
+          key={link.type}
+          href={`/order-tracking/${dealId}/documents/${link.type}`}
+          target="_blank"
+          className="inline-flex h-9 items-center gap-2 rounded-lg border border-border-soft bg-surface-warm px-3.5 text-xs font-medium text-foreground-2 transition-colors duration-150 hover:border-border"
+        >
+          <Printer aria-hidden="true" className="size-3.5" />
+          {link.label}
+        </Link>
+      ))}
+    </div>
   )
 }
 

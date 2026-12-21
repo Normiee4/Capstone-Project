@@ -2,7 +2,6 @@
 
 namespace App\Modules\OrderTracking\Services;
 
-use App\Events\DealStageCompleted;
 use App\Events\TrackingActionCompleted;
 use App\Models\OrderTracking\Deal;
 use App\Models\OrderTracking\Delivery;
@@ -117,7 +116,6 @@ class DeliveryService
                 ->firstOrFail();
             $collectionStage = $deal->stages()
                 ->where('stage', 'collection')
-                ->lockForUpdate()
                 ->firstOrFail();
 
             if ($deliveryStage->status !== 'in_progress' || $delivery->status !== 'scheduled') {
@@ -156,14 +154,9 @@ class DeliveryService
 
             $this->stockService->removeForDeal($deal);
 
-            $deliveryStage->status = 'done';
-            $deliveryStage->completed_at = now();
+            // v6.0: Collection starts when the deal is moved (StageMoveService).
+            $deliveryStage->status = 'ready';
             $deliveryStage->save();
-
-            $collectionStage->status = 'in_progress';
-            $collectionStage->started_at ??= now();
-            $collectionStage->completed_at = null;
-            $collectionStage->save();
 
             $eventPayload = [
                 'delivery_id' => $delivery->delivery_id,
@@ -179,17 +172,10 @@ class DeliveryService
                 'payload' => $eventPayload,
             ]);
 
-            DB::afterCommit(function () use ($deal, $deliveryStage, $actor, $eventPayload): void {
+            DB::afterCommit(function () use ($deal, $actor, $eventPayload): void {
                 event(new TrackingActionCompleted(
                     $deal,
                     'delivery',
-                    $actor,
-                    'delivery.confirmed',
-                    $eventPayload,
-                ));
-                event(new DealStageCompleted(
-                    $deal,
-                    $deliveryStage,
                     $actor,
                     'delivery.confirmed',
                     $eventPayload,

@@ -104,7 +104,7 @@ class InvoiceStageTest extends TestCase
         $this->assertSame(4, DB::table('purchase_orders')->where('deal_id', $deal->deal_id)->count());
     }
 
-    public function test_ac153_issue_creates_invoice_and_activates_delivery(): void
+    public function test_ac153_issue_creates_invoice_and_makes_invoicing_ready(): void
     {
         $this->assertSalesInvoiceSchemaExists();
         $actor = $this->invoiceActor();
@@ -124,15 +124,17 @@ class InvoiceStageTest extends TestCase
             ->assertCreated();
 
         $this->assertSame(
-            ['deal_id', 'deal_number', 'payment_mode_id', 'payment_term_id', 'vat_type_id', 'sale_category', 'is_government', 'withholding_2307_rate_id', 'gross', 'vat_amount', 'net', 'withholding_amount', 'total', 'gross_profit', 'items', 'invoice_id', 'invoice_number', 'si_date', 'status', 'stages'],
+            ['deal_id', 'deal_number', 'payment_mode_id', 'payment_term_id', 'vat_type_id', 'sale_category', 'is_government', 'withholding_2307_rate_id', 'gross', 'vat_amount', 'net', 'withholding_amount', 'total', 'gross_profit', 'items', 'invoice_id', 'invoice_number', 'si_date', 'status', 'document_type', 'dr_number', 'stages'],
             array_keys($response->json()),
         );
         $this->assertSame($deal->deal_id, $response->json('deal_id'));
         $this->assertSame('SI-AC153-'.$deal->deal_id, $response->json('invoice_number'));
         $this->assertSame('2026-12-14', $response->json('si_date'));
         $this->assertSame('issued', $response->json('status'));
-        $this->assertSame('done', $response->json('stages.invoice'));
-        $this->assertSame('in_progress', $response->json('stages.delivery'));
+        $this->assertSame('si', $response->json('document_type'));
+        $this->assertSame('DR-0000001', $response->json('dr_number'));
+        $this->assertSame('ready', $response->json('stages.invoice'));
+        $this->assertSame('not_started', $response->json('stages.delivery'));
         $this->assertSame('198.21', $response->json('total'));
         $this->assertSame('100.00', $response->json('gross_profit'));
 
@@ -150,10 +152,10 @@ class InvoiceStageTest extends TestCase
 
         $invoiceStage = $deal->stages()->where('stage', 'invoice')->firstOrFail();
         $deliveryStage = $deal->stages()->where('stage', 'delivery')->firstOrFail();
-        $this->assertSame('done', $invoiceStage->status);
-        $this->assertTrue($invoiceStage->completed_at->equalTo(Carbon::getTestNow()));
-        $this->assertSame('in_progress', $deliveryStage->status);
-        $this->assertTrue($deliveryStage->started_at->equalTo(Carbon::getTestNow()));
+        $this->assertSame('ready', $invoiceStage->status);
+        $this->assertNull($invoiceStage->completed_at);
+        $this->assertSame('not_started', $deliveryStage->status);
+        $this->assertNull($deliveryStage->started_at);
         $this->assertNull($deliveryStage->completed_at);
 
         $event = StageEvent::query()
@@ -162,7 +164,7 @@ class InvoiceStageTest extends TestCase
             ->where('event_type', 'invoice.issued')
             ->firstOrFail();
         $this->assertEqualsCanonicalizing(
-            ['invoice_id', 'invoice_number', 'si_date', 'total'],
+            ['invoice_id', 'invoice_number', 'si_date', 'total', 'document_type'],
             array_keys($event->payload),
         );
         $this->assertSame($invoice->invoice_id, $event->payload['invoice_id']);
@@ -171,16 +173,10 @@ class InvoiceStageTest extends TestCase
         $this->assertSame('198.21', $event->payload['total']);
 
         Event::assertDispatchedTimes(TrackingActionCompleted::class, 1);
-        Event::assertDispatchedTimes(DealStageCompleted::class, 1);
+        Event::assertNotDispatched(DealStageCompleted::class);
         Event::assertDispatched(TrackingActionCompleted::class, function (TrackingActionCompleted $event) use ($deal, $actor): bool {
             return $event->deal?->deal_id === $deal->deal_id
                 && $event->stage === 'invoice'
-                && $event->actor?->id === $actor->id
-                && $event->eventType === 'invoice.issued';
-        });
-        Event::assertDispatched(DealStageCompleted::class, function (DealStageCompleted $event) use ($deal, $actor): bool {
-            return $event->deal->deal_id === $deal->deal_id
-                && $event->stage->stage === 'invoice'
                 && $event->actor?->id === $actor->id
                 && $event->eventType === 'invoice.issued';
         });
@@ -413,7 +409,8 @@ class InvoiceStageTest extends TestCase
                 'si_date' => '2026-12-20',
             ])
             ->assertCreated()
-            ->assertJsonPath('stages.delivery', 'in_progress');
+            ->assertJsonPath('stages.invoice', 'ready')
+            ->assertJsonPath('stages.delivery', 'not_started');
     }
 
     public function test_ac206_the_invoice_keeps_its_selections_and_the_deal_shows_it(): void
@@ -441,8 +438,11 @@ class InvoiceStageTest extends TestCase
             'invoice_id', 'invoice_number', 'si_date', 'status',
             'payment_mode_id', 'payment_term_id', 'vat_type_id', 'sale_category', 'is_government',
             'gross', 'vat_amount', 'net', 'withholding_amount', 'total',
+            'document_type', 'dr_number',
         ], array_keys($shown));
         $this->assertSame('SI-AC206', $shown['invoice_number']);
+        $this->assertSame('si', $shown['document_type']);
+        $this->assertSame('DR-0000001', $shown['dr_number']);
         $this->assertSame('2026-12-20', $shown['si_date']);
         $this->assertSame($selections['payment_mode_id'], $shown['payment_mode_id']);
         $this->assertTrue($shown['is_government']);

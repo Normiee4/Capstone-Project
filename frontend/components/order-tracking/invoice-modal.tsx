@@ -7,7 +7,10 @@ import {
   useInvoicePreview,
   useIssueInvoice,
 } from "@/lib/order-tracking/queries"
-import type { InvoiceSelections } from "@/lib/order-tracking/types"
+import type {
+  InvoiceDocumentType,
+  InvoiceSelections,
+} from "@/lib/order-tracking/types"
 import { useWorkspace } from "@/lib/workspace/store"
 import { InvoiceAmounts } from "./invoice-amounts"
 import { InvoiceFields, type InvoiceFieldValues } from "./invoice-fields"
@@ -15,6 +18,23 @@ import { FIELD_CLASS } from "./search-picker"
 
 // Today in local time as YYYY-MM-DD.
 const today = () => new Date().toLocaleDateString("en-CA")
+
+const DOCUMENT_TYPES: {
+  value: InvoiceDocumentType
+  label: string
+  hint: string
+}[] = [
+  {
+    value: "si",
+    label: "Sales invoice",
+    hint: "Prints with a delivery receipt. Type the number from the invoice pad.",
+  },
+  {
+    value: "wr",
+    label: "Warranty receipt",
+    hint: "Issued instead of a sales invoice. Zentra gives it the next WR number.",
+  },
+]
 
 export function InvoiceModal({
   dealId,
@@ -33,7 +53,10 @@ export function InvoiceModal({
     saleCategory: serviceOnly ? "services" : "products",
     isGovernment: false,
   })
+  const [documentType, setDocumentType] =
+    React.useState<InvoiceDocumentType>("si")
   const [invoiceNumber, setInvoiceNumber] = React.useState("")
+  const isWarranty = documentType === "wr"
   const [siDate, setSiDate] = React.useState(today)
 
   const selections: InvoiceSelections | null =
@@ -59,7 +82,7 @@ export function InvoiceModal({
     selections !== null &&
     preview.isSuccess &&
     !preview.isFetching &&
-    invoiceNumber.trim() !== "" &&
+    (isWarranty || invoiceNumber.trim() !== "") &&
     siDate !== "" &&
     !issue.isPending
 
@@ -69,14 +92,18 @@ export function InvoiceModal({
     issue.mutate(
       {
         ...selections,
-        invoice_number: invoiceNumber.trim(),
+        document_type: documentType,
+        ...(isWarranty ? {} : { invoice_number: invoiceNumber.trim() }),
         si_date: siDate,
       },
       {
         onSuccess: (invoice) => {
           pushToast({
             tone: "ok",
-            title: `Invoice ${invoice.invoice_number} issued`,
+            title:
+              invoice.document_type === "wr"
+                ? `Warranty receipt ${invoice.invoice_number} issued`
+                : `Invoice ${invoice.invoice_number} and ${invoice.dr_number} issued`,
           })
           onClose()
         },
@@ -90,8 +117,8 @@ export function InvoiceModal({
       onClose={() => {
         if (!issue.isPending) onClose()
       }}
-      title="New sales invoice"
-      subtitle="Issuing the invoice starts Delivery. You cannot edit it afterwards."
+      title="New invoice"
+      subtitle="Issuing it finishes Invoicing. You cannot edit it afterwards."
       footer={
         <>
           <PillButton
@@ -109,13 +136,52 @@ export function InvoiceModal({
             size="sm"
             disabled={!canIssue}
           >
-            {issue.isPending ? "Issuing…" : "Issue invoice"}
+            {issue.isPending
+              ? "Issuing…"
+              : isWarranty
+                ? "Issue warranty receipt"
+                : "Issue invoice"}
           </PillButton>
         </>
       }
     >
       <form id="issue-invoice-form" onSubmit={submit} className="space-y-5">
         {failure ? <Banner tone="danger" {...failure} /> : null}
+
+        <fieldset className="space-y-2">
+          <legend className="text-xs font-medium text-foreground-2">
+            Document
+          </legend>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {DOCUMENT_TYPES.map((option) => (
+              <label
+                key={option.value}
+                className="flex cursor-pointer gap-3 rounded-xl border border-border-soft p-3 hover:border-border has-[:checked]:border-signal has-[:checked]:bg-signal-soft/60"
+              >
+                <input
+                  type="radio"
+                  name="document_type"
+                  value={option.value}
+                  checked={documentType === option.value}
+                  disabled={issue.isPending}
+                  onChange={() => {
+                    issue.reset()
+                    setDocumentType(option.value)
+                  }}
+                  className="mt-0.5 accent-signal"
+                />
+                <span className="space-y-0.5">
+                  <span className="block text-sm font-medium text-foreground">
+                    {option.label}
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    {option.hint}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
 
         <InvoiceFields
           values={values}
@@ -127,24 +193,35 @@ export function InvoiceModal({
         />
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {isWarranty ? (
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium text-foreground-2">
+                Warranty receipt number
+              </span>
+              <p className="flex h-10 items-center text-sm text-muted-foreground">
+                Given when you issue it
+              </p>
+            </div>
+          ) : (
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-foreground-2">
+                Invoice number *
+              </span>
+              <input
+                value={invoiceNumber}
+                maxLength={100}
+                disabled={issue.isPending}
+                onChange={(event) => {
+                  issue.reset()
+                  setInvoiceNumber(event.target.value)
+                }}
+                className={FIELD_CLASS}
+              />
+            </label>
+          )}
           <label className="block space-y-1.5">
             <span className="text-xs font-medium text-foreground-2">
-              Invoice number *
-            </span>
-            <input
-              value={invoiceNumber}
-              maxLength={100}
-              disabled={issue.isPending}
-              onChange={(event) => {
-                issue.reset()
-                setInvoiceNumber(event.target.value)
-              }}
-              className={FIELD_CLASS}
-            />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-foreground-2">
-              Invoice date *
+              Date *
             </span>
             <input
               type="date"

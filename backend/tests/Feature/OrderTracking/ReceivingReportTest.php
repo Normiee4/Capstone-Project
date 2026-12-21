@@ -117,7 +117,7 @@ class ReceivingReportTest extends TestCase
             ->assertJsonPath('status', 'posted')
             ->assertJsonPath('posted_by', $actor->id)
             ->assertJsonPath('po_status', 'received')
-            ->assertJsonPath('stages.inventory', 'done')
+            ->assertJsonPath('stages.inventory', 'ready')
             ->assertJsonPath('items.0.serials', ['S-1']);
 
         $this->assertNotNull($response->json('posted_at'));

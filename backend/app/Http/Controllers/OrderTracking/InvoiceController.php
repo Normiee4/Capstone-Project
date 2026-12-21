@@ -44,14 +44,18 @@ class InvoiceController extends Controller
         $this->authorizeStage($request, $deal);
 
         $validated = $request->validate([
+            'document_type' => ['sometimes', 'string', Rule::in(['si', 'wr'])],
+            // A warranty receipt's number is generated (v6.0).
             'invoice_number' => [
-                'required',
+                'prohibited_if:document_type,wr',
+                'required_unless:document_type,wr',
                 'string',
                 'max:100',
                 Rule::unique('sales_invoices', 'invoice_number'),
             ],
             'si_date' => ['required', 'date_format:Y-m-d'],
         ]);
+        $validated['document_type'] ??= 'si';
 
         $actor = $request->user();
         abort_unless($actor instanceof User, 401);

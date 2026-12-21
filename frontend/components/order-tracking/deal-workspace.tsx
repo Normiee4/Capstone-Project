@@ -18,6 +18,7 @@ import {
   STAGE_ORDER,
   STAGE_STATUS_META,
   focusStage,
+  isMovable,
   stageOf,
 } from "@/lib/order-tracking/stages"
 import type { DealDetail, StageKey } from "@/lib/order-tracking/types"
@@ -27,6 +28,7 @@ import { ClientDetails } from "./client-details"
 import { DealItemsTable } from "./deal-items-table"
 import { InventoryPanel } from "./inventory-panel"
 import { InvoicePanel } from "./invoice-panel"
+import { MoveStageBar } from "./move-stage-bar"
 import { OrderTimeline } from "./order-timeline"
 import { PurchasingPanel } from "./purchasing-panel"
 import { StageTrack } from "./stage-track"
@@ -56,6 +58,8 @@ export function DealWorkspace({
   // Starts on the current step and then changes only when the user picks one.
   // Finishing a step must not swap the panel while its modal or result is open.
   const [selected, setSelected] = React.useState<StageKey>(current)
+
+  const selectedStatus = stageOf(deal.stages, selected)?.status ?? "not_started"
 
   const returnReason = detail.timelineEvents.findLast(
     (event) => event.type === "review.returned"
@@ -129,6 +133,17 @@ export function DealWorkspace({
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         {/* Panels stay mounted so typed receiving quantities survive a step change. */}
         <div className="flex min-w-0 flex-col gap-6">
+          {isOpen && isMovable(selected) ? (
+            <MoveStageBar
+              key={selected}
+              dealId={detail.dealId}
+              stage={selected}
+              status={selectedStatus}
+              canMove={detail.canMove(selected)}
+              stagePending={detail.stagePending}
+              onMoved={setSelected}
+            />
+          ) : null}
           <div hidden={selected !== "accounting"}>
             <AccountingPanel
               dealId={detail.dealId}

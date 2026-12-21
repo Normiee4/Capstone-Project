@@ -437,7 +437,7 @@ class InventoryStageTest extends TestCase
         $this->assertSame('rr.generated', $dispatched[0]['eventType']);
     }
 
-    public function test_ac107_final_receipt_completes_po_inventory_and_events_after_commit(): void
+    public function test_ac107_final_receipt_makes_inventory_ready_and_dispatches_only_the_tracking_event_after_commit(): void
     {
         $this->assertInventorySchemaExists();
         $actor = $this->inventoryActor();
@@ -481,19 +481,15 @@ class InventoryStageTest extends TestCase
 
         $this->assertSame('posted', $response->json('status'));
         $this->assertSame('received', $response->json('po_status'));
-        $this->assertSame('done', $response->json('stages.inventory'));
+        $this->assertSame('ready', $response->json('stages.inventory'));
         $this->assertSame('received', DB::table('purchase_orders')->where('po_id', $po->po_id)->value('status'));
-        $this->assertSame('done', $deal->stages()->where('stage', 'inventory')->value('status'));
-        $this->assertNotNull($deal->stages()->where('stage', 'inventory')->value('completed_at'));
+        $this->assertSame('ready', $deal->stages()->where('stage', 'inventory')->value('status'));
+        $this->assertNull($deal->stages()->where('stage', 'inventory')->value('completed_at'));
         $this->assertCount(1, $tracking);
         $this->assertSame($baseline, $tracking[0]['transactionLevel']);
         $this->assertSame($baseline, $tracking[0]['baseline']);
         $this->assertSame('rr.generated', $tracking[0]['eventType']);
-        $this->assertCount(1, $stageCompleted);
-        $this->assertSame($baseline, $stageCompleted[0]['transactionLevel']);
-        $this->assertSame($baseline, $stageCompleted[0]['baseline']);
-        $this->assertSame('inventory', $stageCompleted[0]['stage']);
-        $this->assertSame('rr.generated', $stageCompleted[0]['eventType']);
+        $this->assertCount(0, $stageCompleted);
     }
 
     public function test_ac108_other_active_po_keeps_inventory_partial(): void
@@ -523,7 +519,7 @@ class InventoryStageTest extends TestCase
         $this->assertSame('not_started', $deal->stages()->where('stage', 'invoice')->value('status'));
     }
 
-    public function test_ac109_inventory_completion_dispatches_rr_and_stage_events_after_commit(): void
+    public function test_ac109_inventory_ready_dispatches_rr_event_after_commit_and_no_stage_event(): void
     {
         $this->assertInventorySchemaExists();
         $actor = $this->inventoryActor();
@@ -552,7 +548,7 @@ class InventoryStageTest extends TestCase
             ->assertCreated();
 
         $this->assertSame(1, $trackingCount);
-        $this->assertSame(1, $stageCount);
+        $this->assertSame(0, $stageCount);
     }
 
     public function test_ac110_known_po_cor_failure_writes_check_failed_and_no_receiving_changes(): void
@@ -668,12 +664,14 @@ class InventoryStageTest extends TestCase
         $this->assertEquals($before, $this->receivingSnapshot($deal, $po));
 
         $assigned = $this->inventoryActor();
-        $deal->stages()->where('stage', 'inventory')->update(['status' => 'done', 'completed_at' => now()]);
-        $beforeGuard = $this->receivingSnapshot($deal, $po);
-        $this->actingAs($assigned, 'sanctum')
-            ->postJson('/api/v1/order-tracking/receiving-reports', $payload)
-            ->assertForbidden();
-        $this->assertEquals($beforeGuard, $this->receivingSnapshot($deal, $po));
+        foreach (['ready', 'done'] as $status) {
+            $deal->stages()->where('stage', 'inventory')->update(['status' => $status, 'completed_at' => $status === 'done' ? now() : null]);
+            $beforeGuard = $this->receivingSnapshot($deal, $po);
+            $this->actingAs($assigned, 'sanctum')
+                ->postJson('/api/v1/order-tracking/receiving-reports', $payload)
+                ->assertForbidden();
+            $this->assertEquals($beforeGuard, $this->receivingSnapshot($deal, $po));
+        }
         $this->assertSame(0, StageEvent::query()->where('deal_id', $deal->deal_id)->where('event_type', 'check.failed')->count());
     }
 
@@ -725,8 +723,8 @@ class InventoryStageTest extends TestCase
             $this->actingAs($actor, 'sanctum')
                 ->postJson("/api/v1/order-tracking/purchase-orders/{$draft->json('po_id')}/generate")
                 ->assertOk()
-                ->assertJsonPath('stages.purchasing', 'done')
-                ->assertJsonPath('stages.inventory', 'in_progress');
+                ->assertJsonPath('stages.purchasing', 'ready')
+                ->assertJsonPath('stages.inventory', 'not_started');
         }
 
         foreach (['draft', 'superseded', 'cancelled'] as $status) {

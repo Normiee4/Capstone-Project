@@ -155,23 +155,28 @@ class AccountingReturnTest extends TestCase
     public function test_ac55_returning_approved_accounting_returns_409_without_changes(): void
     {
         $approver = $this->actor('super_admin');
-        $deal = $this->deal('done');
-        $review = $this->review($deal, validatedBy: $approver->id, approvedBy: $approver->id);
-        $deal->stages()->where('stage', 'purchasing')->update(['status' => 'in_progress']);
-        $beforeReview = DB::table('deal_reviews')->where('deal_review_id', $review->deal_review_id)->first();
-        $beforeStages = $this->stageSnapshot($deal);
-        $beforeEvents = $this->eventSnapshot($deal);
 
-        $this->actingAs($approver, 'sanctum')
-            ->postJson($this->returnUrl($deal), ['reason' => 'Too late'])
-            ->assertStatus(409);
+        foreach (['ready', 'done'] as $status) {
+            $deal = $this->deal($status);
+            $review = $this->review($deal, validatedBy: $approver->id, approvedBy: $approver->id);
+            if ($status === 'done') {
+                $deal->stages()->where('stage', 'purchasing')->update(['status' => 'in_progress']);
+            }
+            $beforeReview = DB::table('deal_reviews')->where('deal_review_id', $review->deal_review_id)->first();
+            $beforeStages = $this->stageSnapshot($deal);
+            $beforeEvents = $this->eventSnapshot($deal);
 
-        $this->assertEquals(
-            $beforeReview,
-            DB::table('deal_reviews')->where('deal_review_id', $review->deal_review_id)->first(),
-        );
-        $this->assertEquals($beforeStages, $this->stageSnapshot($deal));
-        $this->assertEquals($beforeEvents, $this->eventSnapshot($deal));
+            $this->actingAs($approver, 'sanctum')
+                ->postJson($this->returnUrl($deal), ['reason' => 'Too late'])
+                ->assertStatus(409);
+
+            $this->assertEquals(
+                $beforeReview,
+                DB::table('deal_reviews')->where('deal_review_id', $review->deal_review_id)->first(),
+            );
+            $this->assertEquals($beforeStages, $this->stageSnapshot($deal));
+            $this->assertEquals($beforeEvents, $this->eventSnapshot($deal));
+        }
     }
 
     public function test_ac56_repeat_return_returns_409_without_changes(): void

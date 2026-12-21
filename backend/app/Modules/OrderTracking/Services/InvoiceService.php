@@ -2,10 +2,10 @@
 
 namespace App\Modules\OrderTracking\Services;
 
-use App\Events\DealStageCompleted;
 use App\Events\TrackingActionCompleted;
 use App\Models\OrderTracking\Deal;
 use App\Models\OrderTracking\DealReview;
+use App\Models\OrderTracking\DeliveryReceipt;
 use App\Models\OrderTracking\PurchaseOrderItem;
 use App\Models\OrderTracking\SalesInvoice;
 use App\Models\OrderTracking\StageEvent;
@@ -48,7 +48,7 @@ class InvoiceService
     }
 
     /**
-     * @param  array{invoice_number: string, si_date: string}  $data
+     * @param  array{document_type: string, invoice_number?: string, si_date: string}  $data
      * @param  array<string, mixed>  $selections
      */
     public function issue(Deal $deal, User $actor, array $data, array $selections): array
@@ -60,7 +60,6 @@ class InvoiceService
                 ->firstOrFail();
             $deliveryStage = $deal->stages()
                 ->where('stage', 'delivery')
-                ->lockForUpdate()
                 ->firstOrFail();
 
             $review = DealReview::query()
@@ -87,9 +86,15 @@ class InvoiceService
 
             $amounts = $this->amounts($deal, $context);
             $siDate = $data['si_date'];
+            $documentType = $data['document_type'];
+            $invoiceNumber = $documentType === 'wr'
+                ? $this->nextWarrantyNumber()
+                : $data['invoice_number'];
+            $drNumber = $documentType === 'si' ? $this->nextDeliveryReceiptNumber() : null;
 
             $invoice = SalesInvoice::create([
-                'invoice_number' => $data['invoice_number'],
+                'invoice_number' => $invoiceNumber,
+                'document_type' => $documentType,
                 'deal_id' => $deal->deal_id,
                 'si_date' => $siDate,
                 ...$this->selections($context),
@@ -104,22 +109,24 @@ class InvoiceService
                 'status' => 'issued',
             ]);
 
-            $issuedAt = now();
+            if ($drNumber !== null) {
+                DeliveryReceipt::create([
+                    'dr_number' => $drNumber,
+                    'deal_id' => $deal->deal_id,
+                    'invoice_id' => $invoice->invoice_id,
+                ]);
+            }
 
-            $invoiceStage->status = 'done';
-            $invoiceStage->completed_at = $issuedAt;
+            // v6.0: Delivery starts when the deal is moved (StageMoveService).
+            $invoiceStage->status = 'ready';
             $invoiceStage->save();
-
-            $deliveryStage->status = 'in_progress';
-            $deliveryStage->started_at ??= $issuedAt;
-            $deliveryStage->completed_at = null;
-            $deliveryStage->save();
 
             $eventPayload = [
                 'invoice_id' => $invoice->invoice_id,
                 'invoice_number' => $invoice->invoice_number,
                 'si_date' => $siDate,
                 'total' => $amounts['total'],
+                'document_type' => $documentType,
             ];
 
             StageEvent::create([
@@ -130,17 +137,10 @@ class InvoiceService
                 'payload' => $eventPayload,
             ]);
 
-            DB::afterCommit(function () use ($deal, $invoiceStage, $actor, $eventPayload): void {
+            DB::afterCommit(function () use ($deal, $actor, $eventPayload): void {
                 event(new TrackingActionCompleted(
                     $deal,
                     'invoice',
-                    $actor,
-                    'invoice.issued',
-                    $eventPayload,
-                ));
-                event(new DealStageCompleted(
-                    $deal,
-                    $invoiceStage,
                     $actor,
                     'invoice.issued',
                     $eventPayload,
@@ -152,6 +152,8 @@ class InvoiceService
             $response['invoice_number'] = $invoice->invoice_number;
             $response['si_date'] = $siDate;
             $response['status'] = $invoice->status;
+            $response['document_type'] = $documentType;
+            $response['dr_number'] = $drNumber;
             $response['stages'] = [
                 'invoice' => $invoiceStage->status,
                 'delivery' => $deliveryStage->status,
@@ -159,6 +161,44 @@ class InvoiceService
 
             return $response;
         });
+    }
+
+    private function nextDeliveryReceiptNumber(): string
+    {
+        $highest = DeliveryReceipt::query()
+            ->where('dr_number', 'like', 'DR-%')
+            ->orderByDesc('dr_number')
+            ->lockForUpdate()
+            ->value('dr_number');
+
+        return $this->nextNumber('DR-', 7, $highest);
+    }
+
+    private function nextWarrantyNumber(): string
+    {
+        $highest = SalesInvoice::query()
+            ->where('document_type', 'wr')
+            ->where('invoice_number', 'like', 'WR1-%')
+            ->orderByDesc('invoice_number')
+            ->lockForUpdate()
+            ->value('invoice_number');
+
+        return $this->nextNumber('WR1-', 6, $highest);
+    }
+
+    /**
+     * The highest number used plus one. The digits are zero-padded to a fixed
+     * width, so the highest number also sorts last. Open Item 70 holds the
+     * starting numbers.
+     */
+    private function nextNumber(string $prefix, int $digits, ?string $highest): string
+    {
+        $used = $highest === null ? 0 : (int) substr($highest, strlen($prefix));
+        $next = $used + 1;
+
+        abort_if(strlen((string) $next) > $digits, 422, 'No '.$prefix.' numbers are left.');
+
+        return $prefix.str_pad((string) $next, $digits, '0', STR_PAD_LEFT);
     }
 
     private function recordFailure(Deal $deal, User $actor, array $failure): array

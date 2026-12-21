@@ -337,14 +337,15 @@ class PurchasingStageTest extends TestCase
 
         $this->assertSame('25.00', $generated->json('total'));
         $this->assertSame('generated', $generated->json('status'));
-        $this->assertSame('done', $generated->json('stages.purchasing'));
-        $this->assertSame('in_progress', $generated->json('stages.inventory'));
+        $this->assertSame('ready', $generated->json('stages.purchasing'));
+        $this->assertSame('not_started', $generated->json('stages.inventory'));
         $this->assertSame(
             [...self::PREVIEW_KEYS, 'stages'],
             array_keys($generated->json()),
         );
-        $this->assertSame('done', $deal->stages()->where('stage', 'purchasing')->value('status'));
-        $this->assertSame('in_progress', $deal->stages()->where('stage', 'inventory')->value('status'));
+        $this->assertSame('ready', $deal->stages()->where('stage', 'purchasing')->value('status'));
+        $this->assertNull($deal->stages()->where('stage', 'purchasing')->value('completed_at'));
+        $this->assertSame('not_started', $deal->stages()->where('stage', 'inventory')->value('status'));
         $this->assertSame('generated', DB::table('purchase_orders')->where('po_id', $poId)->value('status'));
         $this->assertSame(1, StageEvent::query()
             ->where('deal_id', $deal->deal_id)
@@ -353,7 +354,7 @@ class PurchasingStageTest extends TestCase
             ->count());
     }
 
-    public function test_ac75_split_items_across_pos_move_from_partial_to_done(): void
+    public function test_ac75_split_items_across_pos_move_from_partial_to_ready(): void
     {
         $this->assertPurchasingSchemaExists();
         $actor = $this->actor('super_admin');
@@ -397,10 +398,10 @@ class PurchasingStageTest extends TestCase
             ->postJson("/api/v1/order-tracking/purchase-orders/{$secondPo->json('po_id')}/generate")
             ->assertOk();
 
-        $this->assertSame('done', $secondGenerated->json('stages.purchasing'));
-        $this->assertSame('in_progress', $secondGenerated->json('stages.inventory'));
-        $this->assertSame('done', $deal->stages()->where('stage', 'purchasing')->value('status'));
-        $this->assertSame('in_progress', $deal->stages()->where('stage', 'inventory')->value('status'));
+        $this->assertSame('ready', $secondGenerated->json('stages.purchasing'));
+        $this->assertSame('not_started', $secondGenerated->json('stages.inventory'));
+        $this->assertSame('ready', $deal->stages()->where('stage', 'purchasing')->value('status'));
+        $this->assertSame('not_started', $deal->stages()->where('stage', 'inventory')->value('status'));
         $this->assertSame(2, StageEvent::query()
             ->where('deal_id', $deal->deal_id)
             ->where('stage', 'purchasing')
@@ -470,13 +471,16 @@ class PurchasingStageTest extends TestCase
 
         $assigned = $this->actor('employee');
         StageAssignment::create(['user_id' => $assigned->id, 'stage' => 'purchasing']);
-        $deal->stages()->where('stage', 'purchasing')->update(['status' => 'done']);
 
-        $donePayload = $this->validCreatePayload($deal, $item);
-        $donePayload['po_number'] = 'PO-AC77-DONE-'.$deal->deal_id;
-        $this->actingAs($assigned, 'sanctum')
-            ->postJson($this->createUrl($deal), $donePayload)
-            ->assertForbidden();
+        foreach (['ready', 'done'] as $status) {
+            $deal->stages()->where('stage', 'purchasing')->update(['status' => $status]);
+
+            $donePayload = $this->validCreatePayload($deal, $item);
+            $donePayload['po_number'] = 'PO-AC77-'.strtoupper($status).'-'.$deal->deal_id;
+            $this->actingAs($assigned, 'sanctum')
+                ->postJson($this->createUrl($deal), $donePayload)
+                ->assertForbidden();
+        }
     }
 
     public function test_ac134_deal_purchase_order_list_includes_mixed_statuses_in_po_id_order(): void

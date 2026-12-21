@@ -2,7 +2,6 @@
 
 namespace App\Modules\OrderTracking\Services;
 
-use App\Events\DealStageCompleted;
 use App\Events\TrackingActionCompleted;
 use App\Models\OrderTracking\Deal;
 use App\Models\OrderTracking\DealReview;
@@ -84,7 +83,7 @@ class PurchaseOrderService
                 ->map(static fn ($id): int => (int) $id)
                 ->all();
 
-            if ($purchasingStage->status === 'done') {
+            if (in_array($purchasingStage->status, ['ready', 'done'], true)) {
                 $duplicateFailure = (new ChainRunner([
                     new DuplicatePo,
                 ]))->run([
@@ -333,24 +332,15 @@ class PurchaseOrderService
             $allCovered = count($dealItemIds) > 0
                 && count(array_diff($dealItemIds, $generatedDealItemIds)) === 0;
 
-            $purchasingStage->status = $allCovered ? 'done' : 'partial';
-            if ($allCovered) {
-                $purchasingStage->completed_at = $generatedAt;
-            } else {
-                $purchasingStage->completed_at = null;
-                $purchasingStage->started_at ??= $generatedAt;
-            }
+            // v6.0: Inventory starts when the deal is moved (StageMoveService).
+            $purchasingStage->status = $allCovered ? 'ready' : 'partial';
+            $purchasingStage->completed_at = null;
+            $purchasingStage->started_at ??= $generatedAt;
             $purchasingStage->save();
 
             $inventoryStage = $deal->stages()
                 ->where('stage', 'inventory')
-                ->lockForUpdate()
                 ->firstOrFail();
-            if ($allCovered) {
-                $inventoryStage->status = 'in_progress';
-                $inventoryStage->started_at ??= $generatedAt;
-                $inventoryStage->save();
-            }
 
             $eventPayload = [
                 'po_id' => $lockedPo->po_id,
@@ -364,7 +354,7 @@ class PurchaseOrderService
                 'payload' => $eventPayload,
             ]);
 
-            DB::afterCommit(function () use ($deal, $purchasingStage, $actor, $eventPayload, $allCovered): void {
+            DB::afterCommit(function () use ($deal, $actor, $eventPayload): void {
                 event(new TrackingActionCompleted(
                     $deal,
                     'purchasing',
@@ -372,15 +362,6 @@ class PurchaseOrderService
                     'po.generated',
                     $eventPayload,
                 ));
-                if ($allCovered) {
-                    event(new DealStageCompleted(
-                        $deal,
-                        $purchasingStage,
-                        $actor,
-                        'po.generated',
-                        $eventPayload,
-                    ));
-                }
             });
 
             $response = $this->previewShape($lockedPo);

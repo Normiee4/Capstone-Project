@@ -193,6 +193,7 @@ class DealController extends Controller
                 'rr.started',
                 'rr.generated',
                 'rr.cost_mismatch',
+                'stage.moved',
             ])
             ->orderBy('created_at')
             ->orderBy('event_id')
@@ -338,6 +339,8 @@ class DealController extends Controller
             'net' => (string) $invoice->net,
             'withholding_amount' => (string) $invoice->withholding_amount,
             'total' => (string) $invoice->total,
+            'document_type' => $invoice->document_type,
+            'dr_number' => $invoice->deliveryReceipt?->dr_number,
         ];
     }
 }

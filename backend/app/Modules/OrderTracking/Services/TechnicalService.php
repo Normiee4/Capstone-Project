@@ -2,7 +2,6 @@
 
 namespace App\Modules\OrderTracking\Services;
 
-use App\Events\DealStageCompleted;
 use App\Events\TrackingActionCompleted;
 use App\Models\OrderTracking\Deal;
 use App\Models\OrderTracking\StageEvent;
@@ -69,7 +68,7 @@ class TechnicalService
                 'payload' => $eventPayload,
             ]);
 
-            DB::afterCommit(function () use ($deal, $inventoryStage, $actor, $eventPayload): void {
+            DB::afterCommit(function () use ($deal, $actor, $eventPayload): void {
                 event(new TrackingActionCompleted(
                     $deal,
                     'inventory',
@@ -100,10 +99,9 @@ class TechnicalService
                 ->firstOrFail();
             $invoiceStage = $deal->stages()
                 ->where('stage', 'invoice')
-                ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($technicalStage->status === 'done') {
+            if (in_array($technicalStage->status, ['ready', 'done'], true)) {
                 abort(409);
             }
 
@@ -114,14 +112,9 @@ class TechnicalService
             $approvedAt = now();
             $approvedAtIso = $approvedAt->toISOString();
 
-            $technicalStage->status = 'done';
-            $technicalStage->completed_at = $approvedAt;
+            // v6.0: Invoicing starts when the deal is moved (StageMoveService).
+            $technicalStage->status = 'ready';
             $technicalStage->save();
-
-            $invoiceStage->status = 'in_progress';
-            $invoiceStage->started_at ??= $approvedAt;
-            $invoiceStage->completed_at = null;
-            $invoiceStage->save();
 
             $eventPayload = [
                 'approved_by' => $actor->getKey(),
@@ -136,17 +129,10 @@ class TechnicalService
                 'payload' => $eventPayload,
             ]);
 
-            DB::afterCommit(function () use ($deal, $technicalStage, $actor, $eventPayload): void {
+            DB::afterCommit(function () use ($deal, $actor, $eventPayload): void {
                 event(new TrackingActionCompleted(
                     $deal,
                     'technical',
-                    $actor,
-                    'technical.approved',
-                    $eventPayload,
-                ));
-                event(new DealStageCompleted(
-                    $deal,
-                    $technicalStage,
                     $actor,
                     'technical.approved',
                     $eventPayload,

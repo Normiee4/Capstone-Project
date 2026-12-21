@@ -2,7 +2,6 @@
 
 namespace App\Modules\OrderTracking\Services;
 
-use App\Events\DealStageCompleted;
 use App\Events\TrackingActionCompleted;
 use App\Models\OrderTracking\Deal;
 use App\Models\OrderTracking\DealStage;
@@ -317,7 +316,8 @@ class InventoryService
     }
 
     /**
-     * Inventory is done when every active PO of the deal is fully received.
+     * Inventory is ready when every active PO of the deal is fully received.
+     * v6.0: the deal moves on only through the move action (StageMoveService).
      */
     private function finishForDeal(
         ReceivingReport $report,
@@ -326,15 +326,15 @@ class InventoryService
         User $actor,
         array $mismatches,
     ): void {
-        $stageDone = PurchaseOrder::query()
+        $stageReady = PurchaseOrder::query()
             ->where('deal_id', $stage->deal_id)
             ->whereIn('status', ['generated', 'partially_received', 'received'])
             ->lockForUpdate()
             ->get()
             ->every(static fn (PurchaseOrder $activePo): bool => $activePo->status === 'received');
 
-        $stage->status = $stageDone ? 'done' : 'partial';
-        $stage->completed_at = $stageDone ? now() : null;
+        $stage->status = $stageReady ? 'ready' : 'partial';
+        $stage->completed_at = null;
         $stage->save();
 
         $payload = $this->eventPayload($report);
@@ -346,11 +346,6 @@ class InventoryService
                 'po_number' => $po->po_number,
                 'items' => $mismatches,
             ]);
-        }
-        if ($stageDone) {
-            DB::afterCommit(static function () use ($po, $stage, $actor, $payload): void {
-                event(new DealStageCompleted($po->deal, $stage, $actor, 'rr.generated', $payload));
-            });
         }
     }
 

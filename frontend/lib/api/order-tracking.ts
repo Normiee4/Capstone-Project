@@ -16,7 +16,12 @@ import type {
   IssueInvoicePayload,
   IssueInvoiceResponse,
   LookupItem,
+  MovableStage,
+  MoveStagePayload,
+  MoveStageResponse,
   MyStage,
+  PrintableDocument,
+  PrintableDocumentType,
   Product,
   PurchaseOrderLookup,
   PurchaseOrderPreview,
@@ -254,6 +259,19 @@ export const orderTrackingApi = {
     return apiRequest<IssueInvoiceResponse>(
       `/order-tracking/deals/${dealId}/invoice/issue`,
       { method: "POST", body: payload }
+    )
+  },
+
+  moveStage(dealId: string, stage: MovableStage, payload: MoveStagePayload) {
+    return apiRequest<MoveStageResponse>(
+      `/order-tracking/deals/${dealId}/stages/${stage}/move`,
+      { method: "POST", body: payload }
+    )
+  },
+
+  document(dealId: string, type: PrintableDocumentType) {
+    return apiRequest<PrintableDocument>(
+      `/order-tracking/deals/${dealId}/documents/${type}`
     )
   },
 }
