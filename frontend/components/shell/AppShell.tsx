@@ -144,6 +144,12 @@ function getPageMeta(pathname: string, moduleName?: string) {
       subtitle: "Deals, stage progress, and Accounting review actions",
     }
   }
+  if (pathname === "/order-tracking/mentions") {
+    return {
+      title: "My mentions",
+      subtitle: "Stage comments that mention you",
+    }
+  }
   if (pathname === "/order-tracking/unpaid") {
     return {
       title: "Unpaid report",
