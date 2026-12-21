@@ -144,7 +144,7 @@ export default function DeliveryBoardPage() {
             compact
             icon={<Truck className="size-5" />}
             title="No deliveries on this day"
-            description="Deliveries show here once Delivery schedules them for this date."
+            description="Deliveries scheduled for this date show here."
           />
         ) : (
           <BoardTable rows={rows} />

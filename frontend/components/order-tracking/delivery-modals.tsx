@@ -23,10 +23,12 @@ function today(): string {
 function Field({
   label,
   hint,
+  invalid = false,
   children,
 }: {
   label: string
   hint?: string
+  invalid?: boolean
   children: React.ReactNode
 }) {
   return (
@@ -34,7 +36,11 @@ function Field({
       <span className="text-xs font-medium text-foreground-2">{label}</span>
       {children}
       {hint ? (
-        <span className="block text-[11px] text-muted-foreground">{hint}</span>
+        <span
+          className={`block text-[11px] ${invalid ? "text-danger" : "text-muted-foreground"}`}
+        >
+          {hint}
+        </span>
       ) : null}
     </label>
   )
@@ -193,7 +199,12 @@ export function ScheduleDeliveryModal({ onClose }: { onClose: () => void }) {
 
         <Field
           label="Delivery crew *"
-          hint="Separate names with commas, up to 10."
+          invalid={crew.length > 10}
+          hint={
+            crew.length > 10
+              ? `${crew.length} names entered. A delivery takes up to 10.`
+              : "Separate names with commas, up to 10."
+          }
         >
           <input
             required
@@ -309,7 +320,7 @@ export function ConfirmDeliveryModal({ onClose }: { onClose: () => void }) {
         if (!confirming) onClose()
       }}
       title="Confirm delivery"
-      subtitle="Confirming removes the items from stock and marks Delivery as ready."
+      subtitle="Confirming removes the items from stock and marks Delivery as ready. You cannot undo it."
       footer={
         <>
           <PillButton

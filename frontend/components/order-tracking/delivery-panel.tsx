@@ -31,9 +31,18 @@ export function DeliveryPanel() {
   const meta = STAGE_STATUS_META[status]
   const inProgress = status === "in_progress"
   const sticker = delivery?.stickers[0]
+  // The one action the stage needs next; undefined while the delivery loads.
+  const nextAction =
+    canAct && inProgress && delivery !== undefined
+      ? delivery === null
+        ? "schedule"
+        : "confirm"
+      : null
 
   const subtitle = delivered
-    ? "Delivered"
+    ? delivery
+      ? `Delivery ${delivery.delivery_id} was delivered`
+      : "Delivered"
     : delivery
       ? `Delivery ${delivery.delivery_id} is scheduled`
       : inProgress
@@ -48,9 +57,9 @@ export function DeliveryPanel() {
         actions={<StatusChip dot tone={meta.tone} label={meta.label} />}
       />
 
-      {(canAct && inProgress && !isLoading && !error) || delivery ? (
+      {nextAction || delivery ? (
         <div className="flex flex-wrap gap-2 border-b border-border-soft px-6 py-4">
-          {canAct && inProgress && delivery === null ? (
+          {nextAction ? (
             <PillButton
               size="sm"
               disabled={stagePending}
@@ -59,23 +68,11 @@ export function DeliveryPanel() {
                   ? "Checking your Delivery stage assignment…"
                   : undefined
               }
-              onClick={() => setModal("schedule")}
+              onClick={() => setModal(nextAction)}
             >
-              Schedule delivery
-            </PillButton>
-          ) : null}
-          {canAct && inProgress && delivery ? (
-            <PillButton
-              size="sm"
-              disabled={stagePending}
-              title={
-                stagePending
-                  ? "Checking your Delivery stage assignment…"
-                  : undefined
-              }
-              onClick={() => setModal("confirm")}
-            >
-              Confirm delivery
+              {nextAction === "schedule"
+                ? "Schedule delivery"
+                : "Confirm delivery"}
             </PillButton>
           ) : null}
           {delivery ? (
