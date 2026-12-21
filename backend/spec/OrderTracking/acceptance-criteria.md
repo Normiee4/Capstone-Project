@@ -353,7 +353,7 @@
 | AC-317 | An employee assigned to Accounting | They validate, then try to approve, hold, return and move | Validate succeeds; the others answer `403` |
 | AC-318 | An Accounting employee with no assignment | They validate | `403` |
 | AC-319 | The Technical head, and an employee assigned to Technical | Each approves the technical work | The head gets `200`; the employee gets `403` |
-| AC-320 | A `super_admin` | Any stage action, move or close, restock approval, or import retry | `403`; viewing deals still works |
+| AC-320 | A `super_admin` | Any stage action, move or close, or restock PO | `403`; viewing deals, importing deals and retrying an import still work |
 | AC-321 | The Purchasing head and a Purchasing stage that is not `ready` | They move it | `422` `StageReady` and `check.failed` written (permission passed, data failed) |
 | AC-322 | An employee | They move any stage | `403`, and no `check.failed` is written |
 | AC-323 | A deal whose payment makes the invoice `paid` | The payment is recorded | Collection is `ready`, the deal stays `active`, no `collection.completed` yet |

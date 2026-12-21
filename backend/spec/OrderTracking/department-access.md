@@ -10,13 +10,15 @@ Until v7.2 a department head held `tracking.act` and `tracking.stage.approve` wi
 
 | Role | View deals | Work on a stage (`tracking.act`) | Approve (`tracking.stage.approve`) | Move or close (`tracking.stage.move`, new) |
 | --- | --- | --- | --- | --- |
-| `super_admin` | all, read-only | none | none | none |
+| `super_admin` | all, read-only (may import and retry deals) | none | none | none |
 | `dept_head` | all, read-only outside their stage | their department's stage | their department's stage | their department's stage |
 | `employee` | won deals (sales), or every deal once assigned to a stage | the stage they are assigned to | none | none |
 
 - **"Work"** is every stage action other than approve and move: validate and reading the client's unpaid deals in Accounting; drafting, generating and changing POs and supplier cheques in Purchasing; receiving in Inventory; routing to Technical; issuing the invoice; scheduling and confirming the delivery; recording payments and the 2307.
 - **Approve** is every decision on a deal: Accounting "Approve deal", "Put on hold", "Release hold" and "Return deal" (these already checked `tracking.stage.approve` before v7.2), and Technical "Approve technical work". Employees lose this right in v7.2.
 - **Move** is "Move to next stage" for Accounting to Delivery, and "Close deal" for Collection (below).
+- **Importing deals** (`tracking.import.retry`) is not stage work. A `super_admin` keeps it, because uploading a CSV into a deal-creating registry module is module management, and a `dept_head` keeps it as before.
+- **Restock POs** belong to Purchasing: only the Purchasing head creates, changes and generates them and records their cheques (`tracking.act` on Purchasing plus `tracking.approve_process`).
 - **Lead CRM** has no actions in Zentra: deals arrive from Bitrix24. Its department gets no stage assignments. Lead CRM employees see the deals they won, as before.
 - **An absent head** is covered through existing user management: a `super_admin` makes another member of the department its head for the time being. No delegation feature is added.
 - **The Bitrix24 mirror is exempt.** A mirrored move (`bitrix-mirror.md`) records what already happened in Bitrix24, has no user (`actor_user_id = null`) and is not checked against these rules. This includes mirroring Bitrix24 "Done", which completes a deal without a head closing it (Open Item 88).

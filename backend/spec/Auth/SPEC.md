@@ -11,7 +11,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
-| v1.3 | **Modified (2026-12-21). Breaking.** Department access for Order Tracking (`OrderTracking/department-access.md`, v7.2). `departments` gains `stage`. New action `tracking.stage.move`. `dept_head` acts, approves and moves only on their department's stage (scope `department`); `employee` keeps `tracking.act` (`own`, through an assignment) and loses `tracking.stage.approve`; `super_admin` keeps `tracking.view` and `tracking.assign` only. Section 4A gains the `department` rule for `DealStage`. AU-07 is restated; AU-13 to AU-16 are added. | 3, 4, 4A, 8 |
+| v1.3 | **Modified (2026-12-21). Breaking.** Department access for Order Tracking (`OrderTracking/department-access.md`, v7.2). `departments` gains `stage`. New action `tracking.stage.move`. `dept_head` acts, approves and moves only on their department's stage (scope `department`); `employee` keeps `tracking.act` (`own`, through an assignment) and loses `tracking.stage.approve`; `super_admin` keeps `tracking.view`, `tracking.import.retry` and `tracking.assign` only. Section 4A gains the `department` rule for `DealStage`. AU-07 is restated; AU-13 to AU-16 are added. | 3, 4, 4A, 8 |
 | v1.2 | **Modified.** Added the Order Tracking extension: six `tracking.*` actions, seeded permission rows, scope resolution for deals and stages (Section 4A), stage assignment management (`tracking.assign`), user story 8 and acceptance tests AU-01 to AU-12. | 2, 3, 4, 4A, 5, 6, 7, 8 |
 | v1.1 | Previous version (implemented): authentication, token refresh, password reset, role-based permissions and user management. | all |
 
@@ -108,7 +108,7 @@
 | `dept_head` | `modules.manage`, `pipeline.run`, `backups.manage`, `monitoring.view` | `all` |
 | `employee` | `monitoring.view` | `department` |
 | `employee` | `records.view`, `records.create`, `records.update`, `records.archive`, `records.approve` | `own` |
-| `super_admin` | `tracking.view`, `tracking.assign` | `all` (v1.3: read-only in Order Tracking) |
+| `super_admin` | `tracking.view`, `tracking.import.retry`, `tracking.assign` | `all` (v1.3: no stage work in Order Tracking) |
 | `dept_head` | `tracking.view`, `tracking.approve_process`, `tracking.import.retry` | `all` |
 | `dept_head` | `tracking.act`, `tracking.stage.approve`, `tracking.stage.move`, `tracking.assign` | `department` (v1.3) |
 | `employee` | `tracking.view`, `tracking.act` | `own` (v1.3: no `tracking.stage.approve`) |
