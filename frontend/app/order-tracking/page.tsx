@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { Lock } from "lucide-react"
+import { Lock, Truck } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import { useDealsList } from "@/lib/order-tracking/hooks/use-deals-list"
 import {
@@ -81,6 +81,15 @@ export default function OrderTrackingListPage() {
 
   return (
     <div className="space-y-6">
+      <div className="flex justify-end">
+        <Link
+          href="/order-tracking/deliveries"
+          className="inline-flex h-9 items-center gap-2 rounded-lg border border-border-soft bg-surface-warm px-3.5 text-xs font-medium text-foreground-2 transition-colors duration-150 hover:border-border"
+        >
+          <Truck aria-hidden="true" className="size-3.5" />
+          Delivery board
+        </Link>
+      </div>
       {hasAction("tracking.import.retry") ? <ImportFailures /> : null}
       <Panel>
         <DealFilters

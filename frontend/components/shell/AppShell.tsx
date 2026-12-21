@@ -144,6 +144,12 @@ function getPageMeta(pathname: string, moduleName?: string) {
       subtitle: "Deals, stage progress, and Accounting review actions",
     }
   }
+  if (pathname === "/order-tracking/deliveries") {
+    return {
+      title: "Delivery board",
+      subtitle: "Deliveries scheduled for a day, with a CSV download",
+    }
+  }
   if (pathname.startsWith("/order-tracking/")) {
     return {
       title: "Deal details",

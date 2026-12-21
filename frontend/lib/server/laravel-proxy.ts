@@ -59,10 +59,15 @@ export async function proxyToLaravel(
       return NextResponse.json(data, { status: upstream.status })
     }
 
-    const text = await upstream.text()
-    return new NextResponse(text, {
+    // Bytes, not text, so photos and CSV downloads arrive intact.
+    const responseHeaders = new Headers({
+      "Content-Type": upstreamType || "text/plain",
+    })
+    const disposition = upstream.headers.get("content-disposition")
+    if (disposition) responseHeaders.set("Content-Disposition", disposition)
+    return new NextResponse(await upstream.arrayBuffer(), {
       status: upstream.status,
-      headers: { "Content-Type": upstreamType || "text/plain" },
+      headers: responseHeaders,
     })
   } catch {
     return NextResponse.json(

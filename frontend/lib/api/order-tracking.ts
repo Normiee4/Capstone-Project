@@ -1,6 +1,7 @@
-import { apiRequest } from "./client"
+import { apiBlob, apiRequest } from "./client"
 import type {
   ApprovePayload,
+  ConfirmDeliveryResponse,
   ApproveTechnicalResponse,
   ApproveResponse,
   CreatePoPayload,
@@ -31,8 +32,12 @@ import type {
   ReceivingReport,
   ReasonPayload,
   ReturnResponse,
+  ScheduleDeliveryPayload,
   StageKey,
   DealStatus,
+  Delivery,
+  DeliveryBoard,
+  DeliveryStickers,
   Supplier,
   TechnicalDetail,
   TimelineResponse,
@@ -274,6 +279,51 @@ export const orderTrackingApi = {
     return apiRequest<IssueInvoiceResponse>(
       `/order-tracking/deals/${dealId}/invoice/issue`,
       { method: "POST", body: payload }
+    )
+  },
+
+  scheduleDelivery(dealId: string, payload: ScheduleDeliveryPayload) {
+    return apiRequest<Delivery>(`/order-tracking/deals/${dealId}/deliveries`, {
+      method: "POST",
+      body: payload,
+    })
+  },
+
+  confirmDelivery(
+    deliveryId: number,
+    payload: { proofPhoto: File; codCollectedAmount: string | null }
+  ) {
+    const form = new FormData()
+    form.append("proof_photo", payload.proofPhoto)
+    if (payload.codCollectedAmount !== null) {
+      form.append("cod_collected_amount", payload.codCollectedAmount)
+    }
+    return apiRequest<ConfirmDeliveryResponse>(
+      `/order-tracking/deliveries/${deliveryId}/confirm`,
+      { method: "POST", body: form }
+    )
+  },
+
+  // 404 until the deal has a delivery.
+  deliveryStickers(dealId: string) {
+    return apiRequest<DeliveryStickers>(
+      `/order-tracking/deals/${dealId}/delivery/stickers`
+    )
+  },
+
+  deliveryProofPhoto(dealId: string) {
+    return apiBlob(`/order-tracking/deals/${dealId}/delivery/proof-photo`)
+  },
+
+  deliveryBoard(date: string) {
+    return apiRequest<DeliveryBoard>(
+      `/order-tracking/deliveries?${new URLSearchParams({ date })}`
+    )
+  },
+
+  deliveryBoardCsv(date: string) {
+    return apiBlob(
+      `/order-tracking/deliveries?${new URLSearchParams({ date, format: "csv" })}`
     )
   },
 

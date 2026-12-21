@@ -26,6 +26,8 @@ import { dateFull } from "@/lib/workspace/format"
 import { AccountingPanel } from "./accounting-panel"
 import { ClientDetails } from "./client-details"
 import { DealItemsTable } from "./deal-items-table"
+import { DeliveryPanel } from "./delivery-panel"
+import { DeliveryProvider } from "./DeliveryProvider"
 import { InventoryPanel } from "./inventory-panel"
 import { InvoicePanel } from "./invoice-panel"
 import { MoveStageBar } from "./move-stage-bar"
@@ -43,6 +45,7 @@ const STAGES_WITH_CONTENT: StageKey[] = [
   "inventory",
   "technical",
   "invoice",
+  "delivery",
 ]
 
 export function DealWorkspace({
@@ -197,6 +200,17 @@ export function DealWorkspace({
               canInvoice={detail.canInvoice}
               stagePending={detail.stagePending}
             />
+          </div>
+          <div hidden={selected !== "delivery"}>
+            <DeliveryProvider
+              dealId={detail.dealId}
+              deal={deal}
+              status={detail.deliveryStage?.status ?? "not_started"}
+              canAct={detail.canDeliver}
+              stagePending={detail.stagePending}
+            >
+              <DeliveryPanel />
+            </DeliveryProvider>
           </div>
           {selected === "lead_crm" ? <ClientDetails deal={deal} /> : null}
           {selected === "lead_crm" || selected === "accounting" ? (

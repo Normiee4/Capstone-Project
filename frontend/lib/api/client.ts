@@ -180,3 +180,33 @@ export async function apiRequest<T>(
 
   return payload as T
 }
+
+// For files behind auth (photos, CSV downloads): an <img> or <a> cannot send
+// the bearer token, so fetch the bytes and hand back a Blob.
+export async function apiBlob(path: string, retried = false): Promise<Blob> {
+  const headers = new Headers()
+  const token = getAccessToken()
+  if (token) headers.set("Authorization", `Bearer ${token}`)
+
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`
+  const response = await fetch(`${API_BASE_URL}${normalizedPath}`, { headers })
+
+  if (response.status === 401 && !retried && getRefreshToken()) {
+    if (await refreshAccessToken()) return apiBlob(path, true)
+  }
+
+  if (!response.ok) {
+    const contentType = response.headers.get("content-type") ?? ""
+    const payload = contentType.includes("application/json")
+      ? ((await response.json()) as { message?: string })
+      : null
+    throw new ApiError(
+      payload?.message || `Request failed with status ${response.status}.`,
+      response.status,
+      undefined,
+      payload
+    )
+  }
+
+  return response.blob()
+}
