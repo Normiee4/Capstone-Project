@@ -24,6 +24,7 @@ use Tests\TestCase;
 class ReceivingReportTest extends TestCase
 {
     use CreatesCatalog;
+    use CreatesStageHeads;
     use RefreshDatabase;
 
     private const URL = '/api/v1/order-tracking';
@@ -250,7 +251,7 @@ class ReceivingReportTest extends TestCase
         $this->postJson(self::URL."/purchase-orders/{$po->po_id}/generate")->assertForbidden();
         $this->assertSame('draft', $po->refresh()->status);
 
-        $this->actingAs($this->user('super_admin'), 'sanctum');
+        $this->actingAs($this->stageHead('purchasing'), 'sanctum');
         $this->postJson(self::URL."/purchase-orders/{$po->po_id}/generate")
             ->assertOk()
             ->assertJsonPath('status', 'generated')

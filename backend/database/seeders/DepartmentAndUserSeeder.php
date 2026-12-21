@@ -30,7 +30,7 @@ class DepartmentAndUserSeeder extends Seeder
             ['name' => 'Purchasing', 'slug' => 'purchasing'],
             ['name' => 'Inventory',  'slug' => 'inventory'],
             ['name' => 'Technical',  'slug' => 'technical'],
-            ['name' => 'Invoicing',  'slug' => 'invoicing'],
+            ['name' => 'Invoicing',  'slug' => 'invoicing', 'stage' => 'invoice'],
             ['name' => 'Delivery',   'slug' => 'delivery'],
             ['name' => 'Collection', 'slug' => 'collection'],
         ];
@@ -60,6 +60,7 @@ class DepartmentAndUserSeeder extends Seeder
                     'department_status' => 'active',
                 ]
             );
+            $department->update(['stage' => $stage['stage'] ?? $stage['slug']]);
 
             User::updateOrCreate(
                 ['email' => "{$stage['slug']}.head@example.com"],

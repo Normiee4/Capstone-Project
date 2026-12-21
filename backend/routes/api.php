@@ -22,6 +22,7 @@ use App\Http\Controllers\OrderTracking\InvoiceDocumentController;
 use App\Http\Controllers\OrderTracking\LookupController;
 use App\Http\Controllers\OrderTracking\ProductController;
 use App\Http\Controllers\OrderTracking\PurchaseOrderController;
+use App\Http\Controllers\OrderTracking\StageAssignmentController;
 use App\Http\Controllers\OrderTracking\StageMoveController;
 use App\Http\Controllers\OrderTracking\SupplierController;
 use App\Http\Controllers\OrderTracking\TechnicalController;
@@ -60,6 +61,10 @@ Route::prefix('v1')->group(function () {
                 ->middleware('can:tracking.view');
             Route::get('/my-stages', [DealController::class, 'myStages'])
                 ->middleware('can:tracking.view');
+            Route::get('/stage-assignments', [StageAssignmentController::class, 'index'])
+                ->middleware('can:tracking.assign');
+            Route::put('/stage-assignments/{user}', [StageAssignmentController::class, 'update'])
+                ->middleware('can:tracking.assign');
 
             Route::get('/deals/{deal}/accounting/unpaid-deals', [AccountingApprovalController::class, 'unpaidDeals'])
                 ->middleware('can:tracking.act');

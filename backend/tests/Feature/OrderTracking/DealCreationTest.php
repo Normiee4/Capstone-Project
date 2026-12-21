@@ -46,7 +46,7 @@ class DealCreationTest extends TestCase
 
     public function test_post_deals_creates_a_synthetic_deal_with_detail_shape(): void
     {
-        $admin = $this->actor('super_admin');
+        $admin = $this->actor('dept_head');
 
         $response = $this->actingAs($admin, 'sanctum')
             ->postJson('/api/v1/order-tracking/deals', $this->payload())
@@ -86,7 +86,7 @@ class DealCreationTest extends TestCase
     {
         $payload = $this->payload();
         $payload['items'][0]['quantity'] = 0;
-        $admin = $this->actor('super_admin');
+        $admin = $this->actor('dept_head');
 
         $response = $this->actingAs($admin, 'sanctum')
             ->postJson('/api/v1/order-tracking/deals', $payload)
@@ -121,7 +121,7 @@ class DealCreationTest extends TestCase
 
     public function test_post_deals_rejects_structural_errors_and_alias_keys(): void
     {
-        $admin = $this->actor('super_admin');
+        $admin = $this->actor('dept_head');
         $payload = $this->payload();
         unset($payload['deal_number']);
 
@@ -145,7 +145,7 @@ class DealCreationTest extends TestCase
 
     public function test_post_deals_rejects_mysql_over_limit_values_without_writes(): void
     {
-        $admin = $this->actor('super_admin');
+        $admin = $this->actor('dept_head');
         $cases = [
             ['bitrix_deal_id', 'bitrix_deal_id', str_repeat('a', 51)],
             ['deal_number', 'deal_number', str_repeat('d', 101)],
@@ -181,7 +181,7 @@ class DealCreationTest extends TestCase
 
     public function test_post_deals_accepts_values_at_mysql_field_limits(): void
     {
-        $admin = $this->actor('super_admin');
+        $admin = $this->actor('dept_head');
         $payload = $this->payload();
         $payload['bitrix_deal_id'] = str_repeat('b', 50);
         $payload['deal_number'] = str_repeat('n', 100);

@@ -19,6 +19,7 @@ use Tests\TestCase;
 
 class AccountingValidationTest extends TestCase
 {
+    use CreatesStageHeads;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -51,7 +52,7 @@ class AccountingValidationTest extends TestCase
 
     public function test_validation_records_remarks_and_returns_the_review(): void
     {
-        $validator = $this->actor('super_admin');
+        $validator = $this->stageHead('accounting');
         $deal = $this->dealWithItem('112.00');
 
         $response = $this->actingAs($validator, 'sanctum')
@@ -84,7 +85,7 @@ class AccountingValidationTest extends TestCase
 
     public function test_invalid_remarks_write_nothing(): void
     {
-        $validator = $this->actor('super_admin');
+        $validator = $this->stageHead('accounting');
         $deal = $this->dealWithItem('112.00');
 
         foreach ([['not', 'text'], str_repeat('a', 1001)] as $remarks) {
@@ -100,7 +101,7 @@ class AccountingValidationTest extends TestCase
 
     public function test_ac38_blocking_check_returns_its_name_and_records_no_review(): void
     {
-        $validator = $this->actor('super_admin');
+        $validator = $this->stageHead('accounting');
         $deal = $this->dealWithItem('112.00');
         $deal->items()->delete();
 
@@ -115,8 +116,8 @@ class AccountingValidationTest extends TestCase
 
     public function test_ac39_revalidation_overwrites_the_single_review_with_latest_values(): void
     {
-        $firstValidator = $this->actor('super_admin');
-        $secondValidator = $this->actor('dept_head');
+        $firstValidator = $this->stageHead('accounting');
+        $secondValidator = $this->stageHead('accounting');
         $deal = $this->dealWithItem('112.00');
 
         $firstResponse = $this->actingAs($firstValidator, 'sanctum')
@@ -143,7 +144,7 @@ class AccountingValidationTest extends TestCase
 
     public function test_failed_revalidation_leaves_the_existing_review_unchanged(): void
     {
-        $validator = $this->actor('super_admin');
+        $validator = $this->stageHead('accounting');
         $deal = $this->dealWithItem('112.00');
 
         $this->actingAs($validator, 'sanctum')
@@ -166,7 +167,7 @@ class AccountingValidationTest extends TestCase
 
     public function test_ac40_validation_after_approval_returns_409_without_changes(): void
     {
-        $validator = $this->actor('super_admin');
+        $validator = $this->stageHead('accounting');
         $deal = $this->dealWithItem('112.00');
         $this->approvedReview($deal, $validator->id);
         $deal->stages()->where('stage', 'accounting')->update(['status' => 'ready']);
@@ -188,7 +189,7 @@ class AccountingValidationTest extends TestCase
 
     public function test_ac44_same_user_can_validate_and_then_approve(): void
     {
-        $user = $this->actor('super_admin');
+        $user = $this->stageHead('accounting');
         $deal = $this->dealWithItem('112.00');
 
         $this->actingAs($user, 'sanctum')
@@ -209,7 +210,7 @@ class AccountingValidationTest extends TestCase
 
     public function test_validation_event_write_failure_rolls_back_review_fields_and_events(): void
     {
-        $validator = $this->actor('super_admin');
+        $validator = $this->stageHead('accounting');
         $deal = $this->dealWithItem('112.00');
         $beforeStages = $this->stageSnapshot($deal);
         $beforeEvents = $this->eventSnapshot($deal);

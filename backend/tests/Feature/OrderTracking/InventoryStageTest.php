@@ -21,6 +21,7 @@ use Tests\TestCase;
 class InventoryStageTest extends TestCase
 {
     use CreatesCatalog;
+    use CreatesStageHeads;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -678,7 +679,7 @@ class InventoryStageTest extends TestCase
     public function test_ac114_active_statuses_claim_items_inactive_statuses_do_not(): void
     {
         $this->assertInventorySchemaExists();
-        $actor = $this->actor('super_admin');
+        $actor = $this->stageHead('purchasing');
 
         foreach (['generated', 'partially_received', 'received'] as $status) {
             $deal = $this->deal('not_started');

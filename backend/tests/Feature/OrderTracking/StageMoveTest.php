@@ -5,7 +5,6 @@ namespace Tests\Feature\OrderTracking;
 use App\Events\DealStageCompleted;
 use App\Events\TrackingActionCompleted;
 use App\Models\OrderTracking\Deal;
-use App\Models\OrderTracking\StageAssignment;
 use App\Models\OrderTracking\StageEvent;
 use App\Models\Role;
 use App\Models\User;
@@ -21,6 +20,7 @@ use Tests\TestCase;
 class StageMoveTest extends TestCase
 {
     use CreatesCatalog;
+    use CreatesStageHeads;
     use RefreshDatabase;
 
     private const STAGES = [
@@ -185,7 +185,6 @@ class StageMoveTest extends TestCase
 
     public function test_ac239_technical_invoicing_and_delivery_move_in_turn(): void
     {
-        $actor = $this->actor('dept_head');
         $deal = $this->deal([
             'accounting' => 'done',
             'purchasing' => 'done',
@@ -195,21 +194,22 @@ class StageMoveTest extends TestCase
         $this->stage($deal, 'technical')->forceFill(['started_at' => Carbon::parse('2026-12-21 08:00:00')])->save();
         Carbon::setTestNow(Carbon::parse('2026-12-21 08:30:00'));
 
-        $this->move($actor, $deal, 'technical')->assertOk()->assertJson(['next_stage' => 'invoice']);
+        $this->move($this->stageHead('technical'), $deal, 'technical')->assertOk()->assertJson(['next_stage' => 'invoice']);
         $technical = $this->stage($deal, 'technical');
         $this->assertSame('done', $technical->status);
         $this->assertTrue($technical->completed_at->equalTo(Carbon::getTestNow()));
-        $this->getJson("/api/v1/order-tracking/deals/{$deal->deal_id}/technical")
+        $this->actingAs($this->actor('super_admin'), 'sanctum')
+            ->getJson("/api/v1/order-tracking/deals/{$deal->deal_id}/technical")
             ->assertOk()
             ->assertJson(['duration_seconds' => 1800]);
 
         $this->setStatus($deal, 'invoice', 'ready');
-        $this->move($actor, $deal, 'invoice')->assertOk()->assertJson(['next_stage' => 'delivery']);
+        $this->move($this->stageHead('invoice'), $deal, 'invoice')->assertOk()->assertJson(['next_stage' => 'delivery']);
         $this->assertSame('done', $this->statusOf($deal, 'invoice'));
         $this->assertSame('in_progress', $this->statusOf($deal, 'delivery'));
 
         $this->setStatus($deal, 'delivery', 'ready');
-        $this->move($actor, $deal, 'delivery')->assertOk()->assertJson(['next_stage' => 'collection']);
+        $this->move($this->stageHead('delivery'), $deal, 'delivery')->assertOk()->assertJson(['next_stage' => 'collection']);
         $this->assertSame('done', $this->statusOf($deal, 'delivery'));
         $this->assertNotNull($this->stage($deal, 'delivery')->completed_at);
         $this->assertSame('in_progress', $this->statusOf($deal, 'collection'));
@@ -217,7 +217,6 @@ class StageMoveTest extends TestCase
 
     public function test_ac240_unfinished_stages_fail_stage_ready_with_their_reason(): void
     {
-        $actor = $this->actor('super_admin');
         $cases = [
             ['technical', 'in_progress', 'Approve the technical work before moving the deal.'],
             ['invoice', 'partial', 'Issue the invoice before moving the deal.'],
@@ -230,7 +229,7 @@ class StageMoveTest extends TestCase
             $deal = $this->deal([$stageKey => $status]);
             $body = $stageKey === 'inventory' ? ['technical_required' => false] : [];
 
-            $this->move($actor, $deal, $stageKey, $body)
+            $this->move($this->stageHead($stageKey), $deal, $stageKey, $body)
                 ->assertStatus(422)
                 ->assertExactJson(['check_name' => 'StageReady', 'reason' => $reason]);
 
@@ -245,28 +244,29 @@ class StageMoveTest extends TestCase
 
     public function test_ac241_done_skipped_or_inactive_deals_return_409(): void
     {
-        $actor = $this->actor('super_admin');
+        $accountingHead = $this->stageHead('accounting');
         $done = $this->deal(['accounting' => 'done']);
         $skipped = $this->deal(['accounting' => 'done', 'technical' => 'not_required']);
         $cancelled = $this->deal(['accounting' => 'ready']);
         $cancelled->forceFill(['status' => 'cancelled'])->save();
         $eventsBefore = StageEvent::query()->count();
 
-        $this->move($actor, $done, 'accounting')->assertStatus(409);
-        $this->move($actor, $skipped, 'technical')->assertStatus(409);
-        $this->move($actor, $cancelled, 'accounting')->assertStatus(409);
+        $this->move($accountingHead, $done, 'accounting')->assertStatus(409);
+        $this->move($this->stageHead('technical'), $skipped, 'technical')->assertStatus(409);
+        $this->move($accountingHead, $cancelled, 'accounting')->assertStatus(409);
 
         $this->assertSame($eventsBefore, StageEvent::query()->count());
         $this->assertSame('ready', $this->statusOf($cancelled, 'accounting'));
     }
 
-    public function test_ac242_lead_crm_collection_and_unknown_stages_return_404(): void
+    public function test_ac242_lead_crm_and_unknown_stages_return_404(): void
     {
-        $actor = $this->actor('super_admin');
+        // Collection is movable since v7.2 ("Close deal", DepartmentAccessTest).
+        $actor = $this->stageHead('collection');
         $deal = $this->deal(['collection' => 'in_progress']);
         $eventsBefore = StageEvent::query()->count();
 
-        foreach (['lead_crm', 'collection', 'shipping'] as $stageKey) {
+        foreach (['lead_crm', 'shipping'] as $stageKey) {
             $this->move($actor, $deal, $stageKey)->assertNotFound();
         }
 
@@ -285,9 +285,10 @@ class StageMoveTest extends TestCase
 
         $this->move($this->stageActor('purchasing'), $deal, 'purchasing')->assertOk();
 
+        // v7.2: a head without that department, and a super admin, may not move it.
         foreach (['dept_head', 'super_admin'] as $role) {
             $other = $this->deal(['accounting' => 'done', 'purchasing' => 'ready']);
-            $this->move($this->actor($role), $other, 'purchasing')->assertOk();
+            $this->move($this->actor($role), $other, 'purchasing')->assertForbidden();
         }
     }
 
@@ -319,9 +320,7 @@ class StageMoveTest extends TestCase
         $this->assertSame(0, $purchasing->purchaseOrders()->count());
 
         $technical = $this->deal(['inventory' => 'done', 'technical' => 'ready']);
-        $technicalActor = $this->actor('employee');
-        StageAssignment::create(['user_id' => $technicalActor->id, 'stage' => 'technical']);
-        $this->actingAs($technicalActor, 'sanctum')
+        $this->actingAs($this->stageHead('technical'), 'sanctum')
             ->postJson("/api/v1/order-tracking/deals/{$technical->deal_id}/technical/approve")
             ->assertStatus(409);
         $this->assertSame('ready', $this->statusOf($technical, 'technical'));
@@ -364,12 +363,12 @@ class StageMoveTest extends TestCase
         ]);
     }
 
+    /**
+     * Only the stage's department head moves it (v7.2).
+     */
     private function stageActor(string $stageKey): User
     {
-        $actor = $this->actor('employee');
-        StageAssignment::create(['user_id' => $actor->id, 'stage' => $stageKey]);
-
-        return $actor;
+        return $this->stageHead($stageKey);
     }
 
     /**

@@ -15,6 +15,7 @@ class StageReady implements Handler
         'technical' => 'Approve the technical work before moving the deal.',
         'invoice' => 'Issue the invoice before moving the deal.',
         'delivery' => 'Confirm the delivery before moving the deal.',
+        'collection' => 'Record full payment and the 2307 before closing the deal.',
     ];
 
     public function handle(array $payload): ?CheckFailure

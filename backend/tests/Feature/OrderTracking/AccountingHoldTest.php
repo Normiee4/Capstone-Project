@@ -18,6 +18,7 @@ use Tests\TestCase;
 
 class AccountingHoldTest extends TestCase
 {
+    use CreatesStageHeads;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -257,7 +258,7 @@ class AccountingHoldTest extends TestCase
 
     private function accountingActor(): User
     {
-        return $this->stageEmployee('accounting');
+        return $this->stageHead('accounting');
     }
 
     private function purchaser(): User

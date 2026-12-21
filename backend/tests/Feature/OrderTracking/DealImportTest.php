@@ -302,7 +302,7 @@ class DealImportTest extends TestCase
     public function test_retry_returns_503_without_changing_the_failure_when_bitrix_is_disconnected(): void
     {
         $failure = $this->failure();
-        $admin = $this->actor('super_admin');
+        $admin = $this->actor('dept_head');
         $lastAttemptAt = $failure->last_attempt_at->toISOString();
 
         $this->actingAs($admin, 'sanctum')
@@ -320,7 +320,7 @@ class DealImportTest extends TestCase
         $failure = $this->failure();
         $failure->update(['status' => 'resolved']);
 
-        $this->actingAs($this->actor('super_admin'), 'sanctum')
+        $this->actingAs($this->actor('dept_head'), 'sanctum')
             ->postJson("/api/v1/order-tracking/import-failures/{$failure->import_failure_id}/retry")
             ->assertOk();
 
@@ -333,7 +333,7 @@ class DealImportTest extends TestCase
         $failure = $this->failure();
         $this->bindFakeSource($this->payload());
 
-        $this->actingAs($this->actor('super_admin'), 'sanctum')
+        $this->actingAs($this->actor('dept_head'), 'sanctum')
             ->postJson("/api/v1/order-tracking/import-failures/{$failure->import_failure_id}/retry")
             ->assertOk();
 
@@ -350,7 +350,7 @@ class DealImportTest extends TestCase
         $invalidPayload['stage_name'] = 'In Progress';
         $this->bindFakeSource($invalidPayload);
 
-        $this->actingAs($this->actor('super_admin'), 'sanctum')
+        $this->actingAs($this->actor('dept_head'), 'sanctum')
             ->postJson("/api/v1/order-tracking/import-failures/{$failure->import_failure_id}/retry")
             ->assertUnprocessable();
 
