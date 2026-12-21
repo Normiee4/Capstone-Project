@@ -11,16 +11,15 @@ import {
   StatusChip,
 } from "@/components/ui/workspace-ui"
 import { usePurchaseOrders } from "@/lib/order-tracking/queries"
-import {
-  PO_STATUS_META,
-  STAGE_STATUS_META,
-} from "@/lib/order-tracking/stages"
+import { PO_STATUS_META, STAGE_STATUS_META } from "@/lib/order-tracking/stages"
 import type {
   DealDetail,
   PurchaseOrderPreview,
   StageDetail,
 } from "@/lib/order-tracking/types"
 import { fmtDec } from "@/lib/workspace/format"
+import { ChequesModal } from "./cheques-modal"
+import { ChequesProvider, isChequeable } from "./ChequesProvider"
 import { CreatePoModal } from "./create-po-modal"
 import { PoPreviewModal } from "./po-preview-modal"
 
@@ -42,6 +41,9 @@ export function PurchasingPanel({
   const pos = usePurchaseOrders(dealId)
   const [createOpen, setCreateOpen] = React.useState(false)
   const [previewPo, setPreviewPo] = React.useState<PurchaseOrderPreview | null>(
+    null
+  )
+  const [chequesPo, setChequesPo] = React.useState<PurchaseOrderPreview | null>(
     null
   )
 
@@ -69,7 +71,9 @@ export function PurchasingPanel({
       <PanelHeader
         title="Purchase orders"
         subtitle={
-          list.length === 0 ? "No POs yet" : `${list.length} PO${list.length === 1 ? "" : "s"}`
+          list.length === 0
+            ? "No POs yet"
+            : `${list.length} PO${list.length === 1 ? "" : "s"}`
         }
         actions={
           <StatusChip dot tone={stageMeta.tone} label={stageMeta.label} />
@@ -167,13 +171,26 @@ export function PurchasingPanel({
                       ₱{fmtDec(po.total, 2)}
                     </td>
                     <td className="py-3.5 pr-6 pl-3 text-right">
-                      <PillButton
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setPreviewPo(po)}
-                      >
-                        Preview
-                      </PillButton>
+                      <div className="flex justify-end gap-2">
+                        {isChequeable(po) ? (
+                          <PillButton
+                            variant="secondary"
+                            size="sm"
+                            aria-label={`Cheques for ${po.po_number}`}
+                            onClick={() => setChequesPo(po)}
+                          >
+                            Cheques
+                          </PillButton>
+                        ) : null}
+                        <PillButton
+                          variant="secondary"
+                          size="sm"
+                          aria-label={`Preview ${po.po_number}`}
+                          onClick={() => setPreviewPo(po)}
+                        >
+                          Preview
+                        </PillButton>
+                      </div>
                     </td>
                   </tr>
                 )
@@ -190,6 +207,15 @@ export function PurchasingPanel({
         deal={deal}
         pos={list}
       />
+      {chequesPo ? (
+        <ChequesProvider
+          dealId={dealId}
+          po={chequesPo}
+          canPurchase={canPurchase}
+        >
+          <ChequesModal onClose={() => setChequesPo(null)} />
+        </ChequesProvider>
+      ) : null}
       <PoPreviewModal
         po={previewPo}
         dealId={dealId}

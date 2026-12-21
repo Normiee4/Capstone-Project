@@ -2,6 +2,7 @@ import { apiBlob, apiRequest } from "./client"
 import type {
   AddCommentPayload,
   ApprovePayload,
+  CreateChequePayload,
   Collection,
   ConfirmDeliveryResponse,
   ApproveTechnicalResponse,
@@ -25,6 +26,7 @@ import type {
   MoveStagePayload,
   MoveStageResponse,
   MyStage,
+  PrintableCheque,
   PrintableDocument,
   PrintableDocumentType,
   Product,
@@ -45,6 +47,7 @@ import type {
   DeliveryStickers,
   StageComment,
   Supplier,
+  SupplierCheque,
   TechnicalDetail,
   TimelineResponse,
   UnpaidDeal,
@@ -390,6 +393,26 @@ export const orderTrackingApi = {
   mentions(page: number) {
     return apiRequest<MentionList>(
       `/order-tracking/mentions?${new URLSearchParams({ page: String(page) })}`
+    )
+  },
+
+  async cheques(poId: number) {
+    const res = await apiRequest<{ data: SupplierCheque[] }>(
+      `/order-tracking/purchase-orders/${poId}/cheques`
+    )
+    return res.data
+  },
+
+  createCheque(poId: number, payload: CreateChequePayload) {
+    return apiRequest<SupplierCheque>(
+      `/order-tracking/purchase-orders/${poId}/cheques`,
+      { method: "POST", body: payload }
+    )
+  },
+
+  printCheque(chequeId: string) {
+    return apiRequest<PrintableCheque>(
+      `/order-tracking/cheques/${chequeId}/print`
     )
   },
 

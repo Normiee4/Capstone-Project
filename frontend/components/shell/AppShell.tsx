@@ -144,6 +144,12 @@ function getPageMeta(pathname: string, moduleName?: string) {
       subtitle: "Deals, stage progress, and Accounting review actions",
     }
   }
+  if (pathname.startsWith("/order-tracking/cheques/")) {
+    return {
+      title: "Supplier cheque",
+      subtitle: "Print the cheque on the bank's cheque form",
+    }
+  }
   if (pathname === "/order-tracking/mentions") {
     return {
       title: "My mentions",
