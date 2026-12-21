@@ -12,6 +12,7 @@ import { orderTrackingApi, type DealListParams } from "@/lib/api/order-tracking"
 import type {
   AddCommentPayload,
   ApprovePayload,
+  CreateChequePayload,
   Collection,
   ConfirmDeliveryResponse,
   ApproveResponse,
@@ -37,6 +38,7 @@ import type {
   MoveStagePayload,
   MoveStageResponse,
   MyStage,
+  PrintableCheque,
   PrintableDocument,
   PrintableDocumentType,
   Product,
@@ -53,6 +55,7 @@ import type {
   StageComment,
   StageKey,
   Supplier,
+  SupplierCheque,
   TimelineResponse,
   UnpaidDeal,
   UnpaidReport,
@@ -97,6 +100,9 @@ export const otKeys = {
   assignees: (dealId: string, stage: StageKey) =>
     [...otKeys.all, "assignees", dealId, stage] as const,
   mentions: (page: number) => [...otKeys.all, "mentions", page] as const,
+  cheques: (poId: number) => [...otKeys.all, "cheques", poId] as const,
+  printCheque: (chequeId: string) =>
+    [...otKeys.all, "print-cheque", chequeId] as const,
   document: (dealId: string, type: PrintableDocumentType) =>
     [...otKeys.all, "document", dealId, type] as const,
 }
@@ -619,5 +625,34 @@ export function useMentions(page: number) {
     queryKey: otKeys.mentions(page),
     queryFn: () => orderTrackingApi.mentions(page),
     placeholderData: keepPreviousData,
+  })
+}
+
+export function useCheques(poId: number) {
+  return useQuery<SupplierCheque[], ApiError>({
+    queryKey: otKeys.cheques(poId),
+    queryFn: () => orderTrackingApi.cheques(poId),
+  })
+}
+
+export function usePrintCheque(chequeId: string) {
+  return useQuery<PrintableCheque, ApiError>({
+    queryKey: otKeys.printCheque(chequeId),
+    queryFn: () => orderTrackingApi.printCheque(chequeId),
+    enabled: !!chequeId,
+    retry: false,
+  })
+}
+
+export function useCreateCheque(dealId: string, poId: number) {
+  const queryClient = useQueryClient()
+  return useMutation<SupplierCheque, ApiError, CreateChequePayload>({
+    mutationFn: (payload) => orderTrackingApi.createCheque(poId, payload),
+    retry: false,
+    // cheque.created and check.failed both land on the deal's timeline.
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: otKeys.cheques(poId) })
+      void queryClient.invalidateQueries({ queryKey: otKeys.timeline(dealId) })
+    },
   })
 }

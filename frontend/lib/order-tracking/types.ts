@@ -359,6 +359,30 @@ export interface MentionList {
   meta: DealListResponse["meta"]
 }
 
+export interface SupplierCheque {
+  cheque_id: number
+  po_id: number
+  po_number: string
+  cheque_number: string
+  cheque_date: string
+  bank: string | null
+  payee: string | null
+  amount: string
+  created_by: UserRef
+  created_at: string
+}
+
+export interface PrintableCheque extends SupplierCheque {
+  amount_in_words: string // "... PESOS AND 50/100 ONLY"
+}
+
+export interface CreateChequePayload {
+  cheque_number: string
+  cheque_date: string
+  amount: string
+  bank?: string
+}
+
 export interface MoveStageResponse {
   deal_id: number
   stage: MovableStage
