@@ -12,6 +12,7 @@ export type StageStatus =
   | "not_started"
   | "in_progress"
   | "partial"
+  | "ready" // work finished, waiting for "Move to next stage" (v6.0)
   | "done"
   | "returned"
   | "not_required"
@@ -127,7 +128,12 @@ export interface SalesInvoice extends InvoiceAmounts {
   vat_type_id: number
   sale_category: SaleCategory | null
   is_government: boolean
+  document_type: InvoiceDocumentType
+  dr_number: string | null // null for a warranty receipt
 }
+
+// si = sales invoice issued with a delivery receipt; wr = warranty receipt.
+export type InvoiceDocumentType = "si" | "wr"
 
 export interface InvoicePreview extends InvoiceSelections, InvoiceAmounts {
   deal_id: number
@@ -136,7 +142,8 @@ export interface InvoicePreview extends InvoiceSelections, InvoiceAmounts {
 }
 
 export interface IssueInvoicePayload extends InvoiceSelections {
-  invoice_number: string
+  document_type: InvoiceDocumentType
+  invoice_number?: string // left out for a warranty receipt: the server numbers it
   si_date: string
 }
 
@@ -144,7 +151,84 @@ export interface IssueInvoiceResponse extends InvoicePreview {
   invoice_id: number
   invoice_number: string
   si_date: string
+  document_type: InvoiceDocumentType
+  dr_number: string | null
   stages: { invoice: StageStatus; delivery: StageStatus }
+}
+
+// Stages that have a "Move to next stage" action.
+export type MovableStage =
+  | "accounting"
+  | "purchasing"
+  | "inventory"
+  | "technical"
+  | "invoice"
+  | "delivery"
+
+export interface MoveStagePayload {
+  technical_required?: boolean // Inventory only
+}
+
+export interface MoveStageResponse {
+  deal_id: number
+  stage: MovableStage
+  next_stage: StageKey
+  stages: Record<StageKey, StageStatus>
+}
+
+export type PrintableDocumentType =
+  "sales-invoice" | "delivery-receipt" | "warranty-receipt"
+
+export interface PrintableDocumentItem {
+  line_no: number
+  item_code: string | null
+  description: string
+  quantity: number
+  serials: string[]
+  unit_price?: string // not on a delivery receipt
+  amount?: string
+}
+
+export interface SalesInvoiceTotals {
+  vatable_sales: string
+  vat_amount: string
+  zero_rated_sales: string
+  vat_exempt_sales: string
+  total_sales: string
+  less_vat: string
+  net_of_vat: string
+  withholding_amount: string
+  amount_due: string
+}
+
+export interface WarrantyReceiptTotals {
+  grand_total: string
+  less_vat: string
+  payable: string
+}
+
+export interface PrintableDocument {
+  document_type: PrintableDocumentType
+  number: string
+  date: string
+  invoice_number: string
+  dr_number: string | null
+  deal_id: number
+  deal_number: string
+  sale_remark: string
+  client: {
+    name: string | null
+    contact: string | null
+    phone: string | null
+    email: string | null
+    address: string | null
+    tin: string | null
+  }
+  sales_agent: string | null
+  terms: string | null
+  payment_mode: string | null
+  items: PrintableDocumentItem[]
+  totals: SalesInvoiceTotals | WarrantyReceiptTotals | null
 }
 
 export interface UnpaidDeal {
@@ -192,6 +276,7 @@ export type TimelineEventType =
   | "rr.started"
   | "rr.generated"
   | "rr.cost_mismatch"
+  | "stage.moved"
 
 export interface TimelineEvent {
   event_id: number

@@ -26,7 +26,12 @@ import type {
   IssueInvoicePayload,
   IssueInvoiceResponse,
   LookupItem,
+  MovableStage,
+  MoveStagePayload,
+  MoveStageResponse,
   MyStage,
+  PrintableDocument,
+  PrintableDocumentType,
   Product,
   PurchaseOrderLookup,
   PurchaseOrderPreview,
@@ -64,6 +69,8 @@ export const otKeys = {
     [...otKeys.all, "products", q, supplierId] as const,
   lookup: (type: string, params?: Record<string, string>) =>
     [...otKeys.all, "lookups", type, params ?? {}] as const,
+  document: (dealId: string, type: PrintableDocumentType) =>
+    [...otKeys.all, "document", dealId, type] as const,
 }
 
 function invalidateDeal(queryClient: QueryClient, dealId: string) {
@@ -237,6 +244,31 @@ export function useIssueInvoice(dealId: string) {
         })
       }
     },
+  })
+}
+
+export function useMoveStage(dealId: string, stage: MovableStage) {
+  const queryClient = useQueryClient()
+  return useMutation<MoveStageResponse, ApiError, MoveStagePayload>({
+    mutationFn: (payload) => orderTrackingApi.moveStage(dealId, stage, payload),
+    retry: false,
+    onSuccess: () => invalidateDeal(queryClient, dealId),
+    onError: (error) => {
+      // A failed StageReady check is written to the timeline; a 409 means the
+      // deal changed under us.
+      if (error.status === 422 || error.status === 409) {
+        invalidateDeal(queryClient, dealId)
+      }
+    },
+  })
+}
+
+export function useDocument(dealId: string, type: PrintableDocumentType) {
+  return useQuery<PrintableDocument, ApiError>({
+    queryKey: otKeys.document(dealId, type),
+    queryFn: () => orderTrackingApi.document(dealId, type),
+    enabled: !!dealId,
+    retry: false,
   })
 }
 

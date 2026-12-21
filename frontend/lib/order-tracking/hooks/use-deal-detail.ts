@@ -50,6 +50,9 @@ export function useDealDetail() {
   const canPurchase = hasAction("tracking.act") && stageAssigned("purchasing")
   const canReceive = hasAction("tracking.act") && stageAssigned("inventory")
   const canInvoice = hasAction("tracking.act") && stageAssigned("invoice")
+  // "Move to next stage" needs the same right as working on the stage.
+  const canMove = (stage: StageKey) =>
+    hasAction("tracking.act") && stageAssigned(stage)
 
   const overall = deal ? DEAL_STATUS_META[deal.overall_status] : null
 
@@ -74,5 +77,6 @@ export function useDealDetail() {
     canPurchase,
     canReceive,
     canInvoice,
+    canMove,
   }
 }

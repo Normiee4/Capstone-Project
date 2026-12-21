@@ -11,6 +11,7 @@ const NODE_STYLES: Record<StageStatus, string> = {
   done: "border-success bg-success-soft text-success-text",
   in_progress: "border-signal bg-primary text-primary-foreground",
   partial: "border-signal bg-primary text-primary-foreground",
+  ready: "border-success bg-primary text-primary-foreground",
   returned: "border-warn bg-warn-soft text-warn-text",
   not_required: "border-border bg-muted text-muted-foreground",
   not_started: "border-border bg-card text-muted-foreground",

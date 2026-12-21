@@ -3,6 +3,7 @@ import { dateTime } from "@/lib/workspace/format"
 import type {
   AccountingReview,
   DealStatus,
+  MovableStage,
   PoSourceType,
   PoStatus,
   ReceivingReportStatus,
@@ -41,6 +42,7 @@ export const STAGE_STATUS_META: Record<
   done: { tone: "ok", label: "Done" },
   in_progress: { tone: "signal", label: "In progress" },
   partial: { tone: "signal", label: "Partial" },
+  ready: { tone: "ok", label: "Ready to move" },
   returned: { tone: "warn", label: "Returned" },
   not_required: { tone: "neutral", label: "Skipped" },
   not_started: { tone: "neutral", label: "Pending" },
@@ -92,10 +94,40 @@ export const EVENT_LABELS: Record<TimelineEventType, string> = {
   "rr.started": "Receiving report saved",
   "rr.generated": "Receiving report posted",
   "rr.cost_mismatch": "Supplier cost differs from PO",
+  "stage.moved": "Moved to the next stage",
 }
 
-// Statuses that keep a stage "open" (drives focusStage).
-const ACTIVE_STATUSES: StageStatus[] = ["in_progress", "partial", "returned"]
+export const MOVABLE_STAGES: MovableStage[] = [
+  "accounting",
+  "purchasing",
+  "inventory",
+  "technical",
+  "invoice",
+  "delivery",
+]
+
+export function isMovable(stage: StageKey): stage is MovableStage {
+  return (MOVABLE_STAGES as StageKey[]).includes(stage)
+}
+
+// What has to happen before each stage can move (mirrors the StageReady check).
+export const MOVE_NEEDS: Record<MovableStage, string> = {
+  accounting: "Approve the deal before moving it.",
+  purchasing: "Generate POs for every deal item before moving the deal.",
+  inventory: "Receive every PO in full before moving the deal.",
+  technical: "Approve the technical work before moving the deal.",
+  invoice: "Issue the invoice before moving the deal.",
+  delivery: "Confirm the delivery before moving the deal.",
+}
+
+// Statuses that keep a stage "open" (drives focusStage). A ready stage stays
+// the current step until someone moves the deal on.
+const ACTIVE_STATUSES: StageStatus[] = [
+  "in_progress",
+  "partial",
+  "ready",
+  "returned",
+]
 
 export function stageOf<T extends StageSummary>(
   stages: T[],
