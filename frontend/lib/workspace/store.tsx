@@ -57,7 +57,7 @@ interface WorkspaceContextValue {
   state: WorkspaceState
   hydrated: boolean
   toasts: ToastMessage[]
-  pushToast: (toast: Omit<ToastMessage, "id">) => void
+  pushToast: (toast: Omit<ToastMessage, "id" | "count">) => void
   dismissToast: (id: string) => void
   role: (typeof ROLES)[RoleId]
   can: (perm: keyof RolePermissions) => boolean
@@ -108,6 +108,8 @@ function prependActivity(
   return [item, ...list].slice(0, 30)
 }
 
+const MAX_TOASTS = 5
+
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = React.useState<WorkspaceState>(() =>
     createInitialState()
@@ -146,15 +148,34 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setToasts((prev) => prev.filter((t) => t.id !== id))
   }, [])
 
+  // Each toast runs its own timer (components/shell/toast-stack.tsx), so it
+  // can pause while hovered or focused. Errors stay until dismissed.
   const pushToast = React.useCallback(
-    (toast: Omit<ToastMessage, "id">) => {
-      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-      setToasts((prev) => [...prev, { ...toast, id }].slice(-4))
-      window.setTimeout(() => {
-        dismissToast(id)
-      }, 4500)
+    (toast: Omit<ToastMessage, "id" | "count">) => {
+      setToasts((prev) => {
+        // The same message again replaces the old one and counts the repeat,
+        // instead of stacking copies.
+        const same = prev.find(
+          (t) =>
+            t.tone === toast.tone &&
+            t.title === toast.title &&
+            t.detail === toast.detail
+        )
+        const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+        const next = [
+          ...prev.filter((t) => t !== same),
+          { ...toast, id, count: (same?.count ?? 1) + (same ? 1 : 0) },
+        ]
+        // At most five on screen. Drop the oldest confirmation first, so an
+        // error is never pushed out before someone reads it.
+        while (next.length > MAX_TOASTS) {
+          const oldest = next.findIndex((t) => t.tone !== "danger")
+          next.splice(oldest === -1 ? 0 : oldest, 1)
+        }
+        return next
+      })
     },
-    [dismissToast]
+    []
   )
 
   const role = ROLES[state.role] ?? ROLES.super_admin

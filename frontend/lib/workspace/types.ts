@@ -215,4 +215,8 @@ export interface ToastMessage {
   tone: "info" | "ok" | "warn" | "danger"
   title: string
   detail?: string
+  // One button, such as Retry. Clicking it also dismisses the toast.
+  action?: { label: string; onClick: () => void }
+  // How many times the same message was pushed while it was on screen.
+  count?: number
 }
