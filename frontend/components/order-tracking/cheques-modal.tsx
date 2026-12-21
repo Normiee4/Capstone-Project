@@ -59,7 +59,13 @@ export function ChequesModal({ onClose }: { onClose: () => void }) {
         )}
 
         {/* key: after a cheque is added, start over with what is left. */}
-        {canCreate ? <ChequeForm key={cheques.length} /> : null}
+        {canCreate ? (
+          <ChequeForm key={cheques.length} />
+        ) : !isLoading && !error && cheques.length > 0 && remaining === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            The cheques cover the full PO total.
+          </p>
+        ) : null}
       </div>
     </Modal>
   )
