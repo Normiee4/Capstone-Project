@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { AtSign, Lock, Truck, Wallet } from "lucide-react"
+import { AtSign, Lock, Truck, Users, Wallet } from "lucide-react"
 import { useAuth } from "@/lib/auth"
 import { useDealsList } from "@/lib/order-tracking/hooks/use-deals-list"
 import {
@@ -103,6 +103,15 @@ export default function OrderTrackingListPage() {
           <AtSign aria-hidden="true" className="size-3.5" />
           My mentions
         </Link>
+        {hasAction("tracking.assign") ? (
+          <Link
+            href="/order-tracking/team"
+            className="inline-flex h-9 items-center gap-2 rounded-lg border border-border-soft bg-surface-warm px-3.5 text-xs font-medium text-foreground-2 transition-colors duration-150 hover:border-border"
+          >
+            <Users aria-hidden="true" className="size-3.5" />
+            Stage team
+          </Link>
+        ) : null}
       </div>
       {hasAction("tracking.import.retry") ? <ImportFailures /> : null}
       <Panel>

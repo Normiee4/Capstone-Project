@@ -360,7 +360,7 @@ export function Record2307Modal({
         ) : null}
         <Field
           label="Date received *"
-          hint="When the balance is also paid, recording the 2307 closes the deal."
+          hint="When the balance is also paid, recording the 2307 makes the deal ready to close."
         >
           <input
             autoFocus

@@ -164,6 +164,7 @@ export type MovableStage =
   | "technical"
   | "invoice"
   | "delivery"
+  | "collection"
 
 export interface MoveStagePayload {
   technical_required?: boolean // Inventory only
@@ -386,7 +387,8 @@ export interface CreateChequePayload {
 export interface MoveStageResponse {
   deal_id: number
   stage: MovableStage
-  next_stage: StageKey
+  // null when Collection closes the deal.
+  next_stage: StageKey | null
   stages: Record<StageKey, StageStatus>
 }
 
@@ -534,6 +536,11 @@ export interface StageAssignmentRow {
   user_id: number
   name: string
   assigned: boolean
+}
+
+export interface DepartmentOption {
+  department_id: number
+  name: string
 }
 
 export interface StageAssignmentList {

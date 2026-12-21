@@ -150,6 +150,12 @@ function getPageMeta(pathname: string, moduleName?: string) {
       subtitle: "Print the cheque on the bank's cheque form",
     }
   }
+  if (pathname === "/order-tracking/team") {
+    return {
+      title: "Stage team",
+      subtitle: "Who in the department works on its stage",
+    }
+  }
   if (pathname === "/order-tracking/mentions") {
     return {
       title: "My mentions",

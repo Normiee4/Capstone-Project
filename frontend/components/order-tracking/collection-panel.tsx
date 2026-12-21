@@ -31,7 +31,11 @@ export function CollectionPanel() {
     useCollectionContext()
   const [modal, setModal] = React.useState<"payment" | "2307" | null>(null)
 
-  const stageMeta = STAGE_STATUS_META[status]
+  // Collection is the last stage, so "ready" means ready to close the deal.
+  const stageMeta =
+    status === "ready"
+      ? { ...STAGE_STATUS_META.ready, label: "Ready to close" }
+      : STAGE_STATUS_META[status]
   const inProgress = status === "in_progress"
   const canPay =
     canAct && inProgress && !!collection && Number(collection.unpaid_amount) > 0

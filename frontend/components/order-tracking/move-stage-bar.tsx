@@ -44,6 +44,8 @@ export function MoveStageBar({
   if (!OPEN_STATUSES.includes(status)) return null
 
   const ready = status === "ready"
+  // Moving Collection closes the deal; there is no next stage.
+  const closes = stage === "collection"
   const failure = move.error
     ? move.error.status === 409
       ? {
@@ -58,6 +60,10 @@ export function MoveStageBar({
     move.mutate(payload, {
       onSuccess: (result) => {
         setAskTechnical(false)
+        if (result.next_stage === null) {
+          pushToast({ tone: "ok", title: "Deal closed" })
+          return
+        }
         pushToast({
           tone: "ok",
           title: `Deal moved to ${STAGE_LABELS[result.next_stage]}`,
@@ -69,9 +75,9 @@ export function MoveStageBar({
   }
 
   const disabledReason = stagePending
-    ? `Checking your ${STAGE_LABELS[stage]} stage assignment…`
+    ? `Checking what you can do on ${STAGE_LABELS[stage]}…`
     : !canMove
-      ? `Only people who work on ${STAGE_LABELS[stage]} can move this deal.`
+      ? `Only the ${STAGE_LABELS[stage]} head can ${closes ? "close" : "move"} this deal.`
       : !ready
         ? MOVE_NEEDS[stage]
         : undefined
@@ -86,7 +92,9 @@ export function MoveStageBar({
               <span className="font-semibold text-foreground">
                 {STAGE_LABELS[stage]} is finished.
               </span>{" "}
-              Move the deal to start the next step.
+              {closes
+                ? "Close the deal to complete it."
+                : "Move the deal to start the next step."}
             </>
           ) : (
             MOVE_NEEDS[stage]
@@ -102,8 +110,16 @@ export function MoveStageBar({
             else submit({})
           }}
         >
-          {move.isPending ? "Moving…" : "Move to next stage"}
-          <ArrowRight aria-hidden="true" className="size-3.5" />
+          {closes
+            ? move.isPending
+              ? "Closing…"
+              : "Close deal"
+            : move.isPending
+              ? "Moving…"
+              : "Move to next stage"}
+          {closes ? null : (
+            <ArrowRight aria-hidden="true" className="size-3.5" />
+          )}
         </PillButton>
       </div>
 

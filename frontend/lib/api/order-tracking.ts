@@ -25,6 +25,7 @@ import type {
   MoveStagePayload,
   MoveStageResponse,
   MyStage,
+  DepartmentOption,
   StageAssignmentList,
   StageAssignmentRow,
   PrintableCheque,
@@ -120,6 +121,11 @@ export const orderTrackingApi = {
     return apiRequest<StageAssignmentList>(
       `/order-tracking/stage-assignments${query}`
     )
+  },
+
+  async departments() {
+    const res = await apiRequest<{ data: DepartmentOption[] }>("/departments")
+    return res.data.map(({ department_id, name }) => ({ department_id, name }))
   },
 
   updateStageAssignment(userId: number, assigned: boolean) {
