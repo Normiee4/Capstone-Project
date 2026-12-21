@@ -387,6 +387,7 @@ class TechnicalStageTest extends TestCase
     {
         $actor = $this->actor('employee');
         StageAssignment::create(['user_id' => $actor->id, 'stage' => 'inventory']);
+
         return $actor;
     }
 
@@ -394,6 +395,7 @@ class TechnicalStageTest extends TestCase
     {
         $actor = $this->actor('employee');
         StageAssignment::create(['user_id' => $actor->id, 'stage' => 'technical']);
+
         return $actor;
     }
 
