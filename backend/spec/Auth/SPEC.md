@@ -11,6 +11,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v1.3 | **Modified (2026-12-21). Breaking.** Department access for Order Tracking (`OrderTracking/department-access.md`, v7.2). `departments` gains `stage`. New action `tracking.stage.move`. `dept_head` acts, approves and moves only on their department's stage (scope `department`); `employee` keeps `tracking.act` (`own`, through an assignment) and loses `tracking.stage.approve`; `super_admin` keeps `tracking.view`, `tracking.import.retry` and `tracking.assign` only. Section 4A gains the `department` rule for `DealStage`. AU-07 is restated; AU-13 to AU-16 are added. | 3, 4, 4A, 8 |
 | v1.2 | **Modified.** Added the Order Tracking extension: six `tracking.*` actions, seeded permission rows, scope resolution for deals and stages (Section 4A), stage assignment management (`tracking.assign`), user story 8 and acceptance tests AU-01 to AU-12. | 2, 3, 4, 4A, 5, 6, 7, 8 |
 | v1.1 | Previous version (implemented): authentication, token refresh, password reset, role-based permissions and user management. | all |
 
@@ -49,6 +50,7 @@
 | `department_description` | `text` | nullable | |
 | `department_head` | `string` | nullable | |
 | `department_status` | `string` | | |
+| `stage` | `enum` of the eight Order Tracking stage keys | nullable, unique (v1.3) | The Order Tracking stage this department owns; `null` for none. See `OrderTracking/department-access.md` |
 
 #### `roles`
 | Column | Type | Constraints / Default | Notes |
@@ -95,7 +97,7 @@
 - **User & Access Governance:** `users.view`, `users.invite`, `users.create`, `users.update`, `users.reset_password`, `users.disable`, `users.archive`, `users.delete`, `roles.assign`, `permissions.manage`, `audit.view`
 - **Workspace Operations:** `modules.manage`, `pipeline.run`, `backups.manage`, `monitoring.view`
 - **Business Records:** `records.view`, `records.create`, `records.update`, `records.archive`, `records.approve`
-- **Order Tracking (Draft):** `tracking.view`, `tracking.act`, `tracking.stage.approve`, `tracking.approve_process`, `tracking.import.retry`, `tracking.assign`
+- **Order Tracking (Draft):** `tracking.view`, `tracking.act`, `tracking.stage.approve`, `tracking.stage.move` (v1.3), `tracking.approve_process`, `tracking.import.retry`, `tracking.assign`
 
 ### Seeded Role-Permission Matrix (`RoleSeeder` & `PermissionSeeder`)
 
@@ -106,10 +108,10 @@
 | `dept_head` | `modules.manage`, `pipeline.run`, `backups.manage`, `monitoring.view` | `all` |
 | `employee` | `monitoring.view` | `department` |
 | `employee` | `records.view`, `records.create`, `records.update`, `records.archive`, `records.approve` | `own` |
-| `super_admin` | `tracking.view`, `tracking.act`, `tracking.stage.approve`, `tracking.approve_process`, `tracking.import.retry`, `tracking.assign` | `all` |
-| `dept_head` | `tracking.view`, `tracking.act`, `tracking.stage.approve`, `tracking.approve_process`, `tracking.import.retry` | `all` |
-| `dept_head` | `tracking.assign` | `department` |
-| `employee` | `tracking.view`, `tracking.act`, `tracking.stage.approve` | `own` |
+| `super_admin` | `tracking.view`, `tracking.import.retry`, `tracking.assign` | `all` (v1.3: no stage work in Order Tracking) |
+| `dept_head` | `tracking.view`, `tracking.approve_process`, `tracking.import.retry` | `all` |
+| `dept_head` | `tracking.act`, `tracking.stage.approve`, `tracking.stage.move`, `tracking.assign` | `department` (v1.3) |
+| `employee` | `tracking.view`, `tracking.act` | `own` (v1.3: no `tracking.stage.approve`) |
 
 The last four rows are the Order Tracking additions (Draft). Sales employees are ordinary `employee` users with no stage assignment; the `own` rules in Section 4A are what limit them.
 
@@ -133,14 +135,15 @@ The last four rows are the Order Tracking additions (Draft). Sales employees are
 | Action | Target | `all` | `own` |
 | --- | --- | --- | --- |
 | `tracking.view` | `Deal` | `true` | `true` if `deals.sales_owner_user_id` equals the user's id, **or** the user has at least one `stage_assignments` row (stage staff view every deal, read-only) |
-| `tracking.act`, `tracking.stage.approve` | `DealStage` | `true` | `true` only if the user has a `stage_assignments` row for that `DealStage`'s `stage` |
+| `tracking.act` | `DealStage` | `true` | `true` only if the user has a `stage_assignments` row for that `DealStage`'s `stage`. v1.3: `department` is `true` only if the user's department `stage` equals the `DealStage`'s `stage` |
+| `tracking.stage.approve`, `tracking.stage.move` (v1.3) | `DealStage` | `true` | never granted with `own`. `department`: `true` only if the user's department `stage` equals the `DealStage`'s `stage` |
 | `tracking.approve_process`, `tracking.import.retry` | none or `Deal` | `true` | `false` (never granted with `own`) |
 | `tracking.assign` | `User` (the employee being assigned) | `true` | default rules apply: `department` = same `department_id`; the target must have the `employee` role |
 
-- **Fail closed:** for the `tracking.*` actions, any other scope (including `department` on `tracking.view`, `tracking.act` and `tracking.stage.approve`) returns `false`.
+- **Fail closed:** for the `tracking.*` actions, any other scope returns `false`, including `department` on `tracking.view`, and `own` on `tracking.stage.approve` and `tracking.stage.move`. A user with no department, or whose department has no `stage`, never passes a `department` check.
 - **Null target:** `hasAction('tracking.act')` with no target returns `true` for any granted scope (existing rule). Route middleware such as `can:tracking.act` is therefore **not enough**. Controllers MUST resolve the `DealStage` (or `Deal`) and re-check with it as the target before acting. List endpoints (`GET /deals`) must filter the query by the same rules instead of authorizing each row.
-- **Heads and admins** (`all`) do not need stage assignments.
-- **Assigning stages:** only `tracking.assign` may create or remove `stage_assignments`. A `dept_head` can assign only `employee` users in their own department; `super_admin` can assign any `employee`. Every change is audited as `tracking.assignment.updated`.
+- **Heads** (`department`) do not need stage assignments for their own stage. Since v1.3 no role holds `all` on `tracking.act`, `tracking.stage.approve` or `tracking.stage.move`.
+- **Assigning stages:** only `tracking.assign` may create or remove `stage_assignments`. A `dept_head` can assign only `employee` users in their own department; `super_admin` can assign any `employee`. An employee may be assigned only to their own department's `stage` (v1.3). Every change is audited as `tracking.assignment.updated`.
 
 ### Middleware & Controller Guardrails
 - **`EnsureUserIsActive` (`user.active`):** Rejects unauthenticated or non-`active` users with `403` (`"Account is not active."`).
@@ -221,12 +224,16 @@ The last four rows are the Order Tracking additions (Draft). Sales employees are
 | AU-04 | The same user | `hasAction('tracking.act', $dealStage)` | `false` (no assignment) |
 | AU-05 | An `employee` assigned to Purchasing | Acts on the Purchasing `DealStage`, then the Inventory one | `true`, then `false` |
 | AU-06 | The same employee | Views any deal | `true` (stage staff view all deals read-only) |
-| AU-07 | A `dept_head` and a `super_admin` | Call `tracking.view`, `tracking.act` and `tracking.approve_process` on any deal or stage | `true` |
+| AU-07 | A `dept_head` and a `super_admin` (restated v1.3) | Call `tracking.view` on any deal | `true` for both. `tracking.approve_process` is `true` for the `dept_head` and `false` for the `super_admin` |
 | AU-08 | A `dept_head` | `tracking.assign` on an `employee` in the same department, in another department, and on a non-`employee` | `true`, `false`, `false` |
 | AU-09 | An `employee` | Calls `tracking.assign`, `tracking.approve_process` or `tracking.import.retry` | `false` (not granted) |
 | AU-10 | Any `tracking.*` action | `hasAction($action)` with a null target | `true` if granted (documents why controllers re-check with a target) |
 | AU-11 | A `tracking.*` grant with an undefined scope (for example `department` on `tracking.act`) | Resolved | `false` (fail closed) |
 | AU-12 | A stage assignment is created or removed | The change completes | An `AuditService` entry `tracking.assignment.updated` exists |
+| AU-13 | The Accounting `dept_head` (v1.3) | `tracking.act`, `tracking.stage.approve` and `tracking.stage.move` on an `accounting` and a `purchasing` `DealStage` | `true` on `accounting`, `false` on `purchasing` |
+| AU-14 | A `super_admin` (v1.3) | `tracking.act`, `tracking.stage.approve` and `tracking.stage.move` on any `DealStage` | `false` |
+| AU-15 | An `employee` assigned to `inventory` (v1.3) | `tracking.act`, `tracking.stage.approve` and `tracking.stage.move` on an `inventory` `DealStage` | `true`, `false`, `false` |
+| AU-16 | A `dept_head` with no department, or whose department has no `stage` (v1.3) | `tracking.act` on any `DealStage` | `false` |
 
 Extend `tests/Feature/IAM/UserAuthorizationTest.php` with these cases (or add `tests/Feature/IAM/TrackingScopeTest.php`).
 
