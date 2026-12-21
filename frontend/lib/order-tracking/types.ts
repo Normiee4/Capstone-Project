@@ -508,6 +508,7 @@ export interface TimelineEvent {
   user_id: number | null // null = system
   occurred_at: string
   reason?: string | null // only review.returned and review.held
+  bitrix_stage_id?: string | null // only stage.mirrored
   deal_review_id?: number | null
 }
 
