@@ -201,6 +201,8 @@ class DealController extends Controller
                 'comment.added',
                 'cheque.created',
                 'stage.moved',
+                'stage.mirrored',
+                'deal.cancelled',
             ])
             ->orderBy('created_at')
             ->orderBy('event_id')
@@ -217,6 +219,10 @@ class DealController extends Controller
                 if (in_array($event->event_type, ['review.returned', 'review.held'], true)) {
                     $timelineEvent['reason'] = $event->payload['reason'] ?? null;
                     $timelineEvent['deal_review_id'] = $event->payload['deal_review_id'] ?? null;
+                }
+
+                if ($event->event_type === 'stage.mirrored') {
+                    $timelineEvent['bitrix_stage_id'] = $event->payload['bitrix_stage_id'] ?? null;
                 }
 
                 return $timelineEvent;

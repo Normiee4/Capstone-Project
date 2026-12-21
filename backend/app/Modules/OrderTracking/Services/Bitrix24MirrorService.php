@@ -6,6 +6,7 @@ use App\Events\DealStageCompleted;
 use App\Events\TrackingActionCompleted;
 use App\Models\OrderTracking\Deal;
 use App\Models\OrderTracking\DealStage;
+use App\Models\OrderTracking\PurchaseOrder;
 use App\Models\OrderTracking\StageEvent;
 use App\Modules\ModuleRegistry\Services\Bitrix24Client;
 use Illuminate\Database\Eloquent\Collection;
@@ -55,6 +56,12 @@ class Bitrix24MirrorService
             return;
         }
 
+        if (str_contains(mb_strtolower(TextSanitizer::sanitize((string) ($fields['TITLE'] ?? ''))), 'cancel')) {
+            $this->cancel($deal, $stageId);
+
+            return;
+        }
+
         $target = self::STAGES[$stageId] ?? null;
         if ($target === null) {
             Log::info('Bitrix24 mirror: stage ignored.', ['bitrix_deal_id' => $bitrixDealId, 'stage_id' => $stageId]);
@@ -78,6 +85,37 @@ class Bitrix24MirrorService
         $result = (new Bitrix24Client($endpoint))->request('crm.deal.get', ['id' => $bitrixDealId])['result'];
 
         return is_array($result) ? $result : [];
+    }
+
+    private function cancel(Deal $deal, string $stageId): void
+    {
+        DB::transaction(function () use ($deal, $stageId): void {
+            $locked = Deal::query()->whereKey($deal->deal_id)->lockForUpdate()->firstOrFail();
+            if ($locked->status !== 'active') {
+                return;
+            }
+
+            $stages = $locked->stages()->get()->keyBy('stage');
+            $current = collect(self::ORDER)->first(
+                fn (string $key) => $key === 'done' || ! in_array($stages->get($key)?->status, ['done', 'not_required'], true)
+            );
+            $stage = $current === 'done' ? 'collection' : $current;
+
+            $locked->forceFill(['status' => 'cancelled'])->save();
+            // A generated PO has nothing received yet; partly or fully received POs stay (OT-LC-12).
+            PurchaseOrder::query()->where('deal_id', $locked->deal_id)->where('status', 'generated')->update(['status' => 'cancelled']);
+
+            $payload = ['source' => 'bitrix24', 'bitrix_stage_id' => $stageId];
+            StageEvent::create([
+                'deal_id' => $locked->deal_id,
+                'stage' => $stage,
+                'event_type' => 'deal.cancelled',
+                'actor_user_id' => null,
+                'payload' => $payload,
+            ]);
+
+            DB::afterCommit(fn () => event(new TrackingActionCompleted($locked, $stage, null, 'deal.cancelled', $payload)));
+        });
     }
 
     private function move(Deal $deal, string $target, string $stageId): void
