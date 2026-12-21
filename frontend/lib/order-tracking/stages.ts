@@ -94,6 +94,11 @@ export const EVENT_LABELS: Record<TimelineEventType, string> = {
   "rr.started": "Receiving report saved",
   "rr.generated": "Receiving report posted",
   "rr.cost_mismatch": "Supplier cost differs from PO",
+  "delivery.scheduled": "Delivery scheduled",
+  "delivery.confirmed": "Delivery confirmed",
+  "payment.recorded": "Payment recorded",
+  "collection.2307_received": "2307 received",
+  "collection.completed": "Deal fully paid",
   "stage.moved": "Moved to the next stage",
 }
 
