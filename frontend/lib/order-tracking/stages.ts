@@ -102,6 +102,8 @@ export const EVENT_LABELS: Record<TimelineEventType, string> = {
   "comment.added": "Comment added",
   "cheque.created": "Cheque created",
   "stage.moved": "Moved to the next stage",
+  "stage.mirrored": "Moved in Bitrix24",
+  "deal.cancelled": "Deal cancelled in Bitrix24",
 }
 
 export const MOVABLE_STAGES: MovableStage[] = [
