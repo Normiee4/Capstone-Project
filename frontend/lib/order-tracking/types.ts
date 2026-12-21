@@ -282,6 +282,7 @@ export type TimelineEventType =
   | "collection.2307_received"
   | "collection.completed"
   | "comment.added"
+  | "cheque.created"
   | "stage.moved"
 
 export interface TimelineEvent {
