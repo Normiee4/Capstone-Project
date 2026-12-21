@@ -329,6 +329,36 @@ export interface UnpaidReport {
   data: UnpaidReportRow[]
 }
 
+export interface UserRef {
+  id: number
+  name: string
+}
+
+export interface StageComment {
+  comment_id: number
+  deal_id: number
+  stage: StageKey
+  body: string
+  user: UserRef
+  mentions: { id: number; name: string | null }[]
+  created_at: string // Y-m-d H:i:s
+}
+
+export interface AddCommentPayload {
+  body: string
+  mentions?: number[]
+}
+
+export interface Mention extends StageComment {
+  deal_number: string
+}
+
+export interface MentionList {
+  data: Mention[]
+  links: DealListResponse["links"]
+  meta: DealListResponse["meta"]
+}
+
 export interface MoveStageResponse {
   deal_id: number
   stage: MovableStage
