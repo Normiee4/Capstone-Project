@@ -50,7 +50,7 @@
 | AC-14 | (v3.0) The invoice request has a missing or unsupported VAT type | Issue is called | Stops at `VatType` |
 | AC-15 | COD delivery | Confirm without a collected amount | Stops at `CodAmount` |
 | AC-16 | An invoice with balance 1,000 | Payment of 1,200 is recorded | Stops at `AmountLimit` |
-| AC-17 | Several payments on a deal | The last one clears the balance | Collection `done` and deal `completed` (`closeDeal()`) |
+| AC-17 | Several payments on a deal | The last one clears the balance (v7.0: and no 2307 is pending) | Collection `done` and deal `completed` (`closeDeal()`) |
 | AC-18 | A user not assigned to Purchasing | Calls a Purchasing action | `403`; the same user can still `GET` the deal |
 | AC-19 | A Sales employee | Lists deals | Only deals where they are `sales_owner_user_id`, and every action endpoint returns `403` |
 | AC-20 | Any stage action | Completed | A `stage_events` row exists and cannot be updated or deleted |
@@ -122,7 +122,7 @@
 | AC-91 | Collected amount differs from amount due | Collection records it | The difference is reported to the Delivery manager for Sales to update the deal |
 | AC-92 | An SI has a date and credit terms | Collection calculates due date and overdue status | Due date is counted from SI date; delivery date is recorded; overdue sends an SOA reminder |
 | AC-93 | A deal has an overdue balance | A new deal is considered | Accounting decides whether to hold or continue based on payment terms |
-| AC-94 | A Complete button is used | The PO tagged to the deal is checked | Completeness reflects that PO; a partial PO/payment is marked partial |
+| AC-94 | (v7.0: restated) The invoice is fully paid and no 2307 is pending | The last payment or the 2307 is recorded | The deal completes automatically; there is no Complete button (Open Item 77); a part-paid invoice is `partial` |
 | AC-95 | A client has not given a 2307 after collection | Collection status is recorded | The company is tracked as a 2307 not-yet-given item; no withholding rule or real client name is inferred |
 | AC-96 | `POST /deals` receives a value over a MySQL-compatible field limit, or receives a string value exactly at its maximum length | The request is submitted | Over-limit `bitrix_deal_id`, `deal_number`, `bitrix_client_ref`, `items[].product_name`, `items[].quantity`, or `items[].unit_price` values return Laravel's default `422` with that field in `errors` and create no deal, import failure, deal stage, or stage event; exactly 50, 100, 100, and 255 characters respectively for the string fields are accepted |
 | AC-97 | An active generated or partially received PO is looked up | `GET /purchase-orders/lookup/{po_number}` is called with Inventory-stage `tracking.act` | `200` returns the PO and open-item quantities in the v4.0 lookup shape, with unit costs and `active_report`, and writes no history |
@@ -193,12 +193,12 @@
 | AC-162 | `schedule_date`, `slot`, `address` or `personnel` is missing or invalid | Schedule is called | Laravel's default `422`; no delivery, stage change, history row or event |
 | AC-163 | The deal already has a delivery | Schedule is called again | `422` `NotScheduled`; `check.failed` written; no second delivery |
 | AC-164 | The caller is unauthenticated, lacks Delivery access for the deal, or the Delivery stage is not `in_progress` | Schedule or confirm is called | `401` or `403`; nothing is written. The one exception is a second schedule request on an active Delivery stage (AC-163) |
-| AC-165 | A scheduled delivery on a deal whose payment mode is not COD | Confirm is called with no body | `200`; delivery `delivered` with `delivered_at` set; `cod_collected_amount` is `null`; Delivery `ready` with `completed_at` `null`; Collection unchanged (v6.0); `delivery.confirmed` written; only `TrackingActionCompleted` dispatched after commit |
-| AC-166 | A scheduled delivery on a COD deal | Confirm is called with `cod_collected_amount` (zero is accepted) | `200`; the amount is stored as sent and appears in the `delivery.confirmed` payload |
+| AC-165 | A scheduled delivery on a deal whose payment mode is not COD | Confirm is called with a valid `proof_photo` (v7.0) and no other field | `200`; delivery `delivered` with `delivered_at` set; `cod_collected_amount` is `null`; Delivery `ready` with `completed_at` `null`; Collection unchanged (v6.0); `delivery.confirmed` written; only `TrackingActionCompleted` dispatched after commit |
+| AC-166 | A scheduled delivery on a COD deal | Confirm is called with a valid `proof_photo` (v7.0) and `cod_collected_amount` (zero is accepted) | `200`; the amount is stored as sent and appears in the `delivery.confirmed` payload |
 | AC-167 | A scheduled delivery on a COD deal | Confirm is called without `cod_collected_amount` | `422` `CodAmount`; `check.failed` written; the delivery stays `scheduled`; no stage change or event (see AC-15) |
 | AC-168 | `cod_collected_amount` is negative, not numeric or has more than two decimals | Confirm is called | Laravel's default `422`; nothing is written |
 | AC-169 | The delivery is already confirmed and Delivery is `ready` or `done` | Confirm is called again | `403`; nothing changes |
-| AC-170 | A scheduled delivery on a non-COD deal | Confirm is called with `cod_collected_amount` | `200`; the amount is ignored and stored as `null` |
+| AC-170 | A scheduled delivery on a non-COD deal | Confirm is called with a valid `proof_photo` (v7.0) and `cod_collected_amount` | `200`; the amount is ignored and stored as `null` |
 | AC-171 | Brand code `KIN`, category code `RAM`, and no product for that pair | Two products are created, one after the other | `201` with `item_code` `KINRAM-0001`, then `KINRAM-0002`; both have `quantity_on_hand = 0` |
 | AC-172 | The highest code for a pair is `KINRAM-0007` and lower numbers are missing | A product is created for that pair, then one for another pair | `KINRAM-0008` (gaps are not filled); the other pair starts at its own `0001` |
 | AC-173 | Two brands whose names start with the same three letters have different codes in `brands` | A product is created for each | Each item code uses the code from the table, not the letters of the name |
@@ -286,6 +286,46 @@
 | AC-255 | No invoice; a WR deal asked for an SI or DR; an SI deal asked for a WR; an unknown type | The documents endpoint is called | `404` |
 | AC-256 | An unauthenticated caller; a user who cannot view the deal | The documents endpoint is called | `401` or `403`; a Sales employee can read the documents of their own deal |
 | AC-257 | The v6.0 invoice migration | It runs and rolls back on MySQL and SQLite | Existing invoices become `si` and keep their data; rollback is refused while a `wr` row exists |
+| AC-258 | The deal's Delivery stage is `in_progress` | Schedule is called with `box_count`, `vehicle_type` and `remarks` | `201`; the three values are stored and returned, with `has_proof_photo` `false` |
+| AC-259 | The deal's Delivery stage is `in_progress` | Schedule is called without `box_count` | `201`; `box_count` is `1` |
+| AC-260 | `box_count` is 0 or above 999, `vehicle_type` is over 50 characters, or `remarks` is over 500 | Schedule is called | Laravel's default `422`; no delivery |
+| AC-261 | A scheduled delivery | Confirm is called without `proof_photo`, or with a file that is not a `jpg`, `jpeg`, `png` or `webp` image, or over 5 MB | Laravel's default `422`; the delivery stays `scheduled`; no file is stored |
+| AC-262 | A scheduled delivery | Confirm is called with a valid `proof_photo` | `200`; the photo is stored under `delivery-proofs/` on the private disk; `has_proof_photo` is `true`; the path is not in the response |
+| AC-263 | A scheduled delivery on a COD deal | Confirm is called with a photo and no `cod_collected_amount` | `422` `CodAmount`; no file is left stored |
+| AC-264 | Deliveries scheduled on two days, one on a deal the caller may not view | The board is read for one day | `200`; only that day's deliveries the caller may view, AM before PM, with the row fields of the v7.0 slice, including the invoice's payment mode, SI number and SI date |
+| AC-265 | The board is called without `date` or with a bad date; or by an unauthenticated user | The board is read | `422`; `401` |
+| AC-266 | A delivery with `box_count` 3 | Stickers are read | `200`; three stickers `1/3`, `2/3`, `3/3`, each with the delivery id, client, address, invoice number and `from` |
+| AC-267 | A deal without a delivery, or a caller who may not view the deal | Stickers or the proof photo are read | `404`; `403` |
+| AC-268 | A confirmed delivery with a photo | The proof photo is read | `200` with the stored image; a delivery without a photo returns `404` |
+| AC-269 | Deliveries made before v7.0 | The v7.0 migration runs on MySQL and SQLite, and is rolled back | No delivery is lost; existing rows have `box_count` 1 and no photo |
+| AC-270 | Collection `in_progress`, invoice amount due 10,000.00 | A payment of 4,000.00 with mode, date, CR number and cheque details is recorded | `201`; payment stored with every field; collection `partial`, paid 4,000.00, unpaid 6,000.00; `payment.recorded` written |
+| AC-271 | A payment above the unpaid amount | It is recorded | `422` `AmountLimit`; `check.failed` on `collection`; no payment (see AC-16) |
+| AC-272 | `amount` 0 or with three decimals, inactive `payment_mode_id`, `paid_at` after today or missing | A payment is recorded | Laravel's default `422`; nothing written |
+| AC-273 | The caller lacks Collection access, Collection is not `in_progress`, or unauthenticated | A payment or the 2307 is recorded | `403` or `401`; nothing written |
+| AC-274 | Two payments with the same `reference_no` | Both are recorded | Both are accepted (see AC-90) |
+| AC-275 | An invoice with withholding, fully paid, no 2307 | The collection is read | `status` `partial`, `cert_2307_status` `pending`, unpaid 0.00; Collection stays `in_progress` |
+| AC-276 | The invoice of AC-275 | The 2307 is recorded with `received_on` | `200`; status `paid`; Collection `done`, deal `completed`; `collection.2307_received` and `collection.completed` written; `DealStageCompleted` dispatched after commit |
+| AC-277 | An invoice with no withholding | The last payment clears it | Status `paid` and the deal completes in the same request; the 2307 endpoint returns `422` `Certificate2307` |
+| AC-278 | A 2307 already recorded | The 2307 is recorded again | `422` `Certificate2307`; nothing changes |
+| AC-279 | A deal without an invoice | A payment is recorded, or the collection is read | `422` `InvoiceExists`; `404` |
+| AC-280 | SI date 2026-12-01 with 30 DAYS TERMS, and one with CASH/COD | The collection is read on 2026-12-21 and the unpaid report with `as_of` 2027-01-05 | Due dates 2026-12-31 and 2026-12-01; aging `10 DAYS BEFORE DUE`, then `5 DAYS OVERDUE` and `35 DAYS OVERDUE`; `DUE TODAY` on the due date |
+| AC-281 | A deal with three payments | The collection is read | `200`; payments newest first in the payment shape; `latest_payment_date` is the latest `paid_at`; a caller who can't view the deal gets `403` |
+| AC-282 | Paid, partial and unpaid invoices, a cancelled deal and a deal the caller may not view | The unpaid report is read | Only the visible, not cancelled, not `paid` invoices, oldest due date first, with the row fields of Stage 8 |
+| AC-283 | A database with sales invoices | The v7.0 migration runs on MySQL and SQLite, and is rolled back | No invoice is lost; `cert_2307_received_on` is `null`; the `Check` and `Credit line` modes exist once |
+| AC-284 | A user who can view the deal | A comment is added on a stage with a mention of a user assigned to that stage | `201`; comment shape with the mention; `comment.added` written; the mentioned user sees it in `GET /mentions` |
+| AC-285 | A mention of a user not assigned to the stage, an empty or 2001-character body, or 11 mentions | A comment is added | Laravel's default `422`; nothing written |
+| AC-286 | A user who can't view the deal, or unauthenticated; or an unknown `{stage}` | Comments are read or added | `403` or `401`; `404` |
+| AC-287 | Comments on two stages | `GET /deals/{deal}/comments` is called with and without `stage` | Oldest first; the filter returns one stage |
+| AC-288 | A comment mentions the caller on a deal the caller can no longer view | `GET /mentions` is called | That comment is not listed |
+| AC-289 | Two users assigned to Delivery | `stages/delivery/assignees` is read | Both, by name |
+| AC-290 | A board day and an unpaid report | Each is read with `format=csv` | `text/csv` attachment with the given file name; a header row of the JSON field names; one row per JSON row; `personnel` joined with `; ` |
+| AC-291 | A client name that starts with `=` | A CSV is downloaded | The cell starts with `'` |
+| AC-292 | `format=pdf` | The board or report is read | Laravel's default `422` |
+| AC-293 | A generated PO with total 10,000.00 and a Purchasing user | Cheques of 6,000.00 and then 4,000.00 are made, then one of 0.01 | `201` twice with the payee copied from the supplier; then `422` `ChequeAmount`; `cheque.created` written for each |
+| AC-294 | A `draft`, `superseded` or `cancelled` PO | A cheque is made | `422` `PoChequeable` |
+| AC-295 | A caller without Purchasing access for the deal, or a non-manager for a restock PO | A cheque is made | `403`; nothing written |
+| AC-296 | A cheque of 12,345.50 | It is printed | `200`; `amount_in_words` is `TWELVE THOUSAND THREE HUNDRED FORTY-FIVE PESOS AND 50/100 ONLY`; 1,000,000.00 reads `ONE MILLION PESOS AND 00/100 ONLY` |
+| AC-297 | A database with POs | The v7.0 migrations for comments and cheques run on MySQL and SQLite, and are rolled back | No existing row is lost |
 
 Manual import and read-contract verification for this slice:
 - [ ] Synthetic JSON deals import through `POST /deals` and business-invalid values create `import_failures` with `422` responses.
@@ -312,6 +352,9 @@ Manual import and read-contract verification for this slice:
 - `tests/Feature/OrderTracking/InvoiceStageTest.php`
 - `tests/Feature/OrderTracking/DeliveryStageTest.php`
 - `tests/Feature/OrderTracking/CollectionStageTest.php`
+- `tests/Feature/OrderTracking/CommentsTest.php` (v7.0)
+- `tests/Feature/OrderTracking/SupplierChequeTest.php` (v7.0)
+- `tests/Feature/OrderTracking/ReportCsvTest.php` (v7.0)
 - `tests/Feature/OrderTracking/TrackingAuthorizationTest.php`
 - `tests/Unit/OrderTracking/ChainOfResponsibilityTest.php`
 - `tests/Unit/OrderTracking/SanitizeTest.php`

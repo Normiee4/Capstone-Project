@@ -134,7 +134,7 @@ Accounting looks and decides. It does not compute taxes or choose terms (v3.0); 
 The handler payload is built by the service. `DealDetails` reads `bitrix_client_ref` (non-empty string) and `items[]`, each with exactly `product_name` (non-empty string), `quantity` (positive integer) and `unit_price` (decimal string). `UnpaidBalance` reads `unpaid_balance_result` (boolean).
 
 *Unpaid deals* - `GET /deals/{deal}/accounting/unpaid-deals`
-- **Team default (Open Item 6):** another deal of the same client (`bitrix_client_ref`) is unpaid when it has an issued sales invoice, its status is not `completed` or `cancelled`, and its Collection stage is not `done`. Payments are recorded only from the Collection slice on, so until then every invoiced deal counts as unpaid.
+- **Team default (Open Item 6):** another deal of the same client (`bitrix_client_ref`) is unpaid when it has an issued sales invoice, its status is not `completed` or `cancelled`, and its Collection stage is not `done`. Payments are recorded only from the Collection slice on, so until then every invoiced deal counts as unpaid. Since v7.0, Collection is `done` exactly when the invoice is `paid` (Stage 8).
 - Requires `tracking.act` against the deal's Accounting stage, because it shows other deals' amounts. It has no stage-status guard and writes nothing.
 - Success is `200 { "data": [{ "deal_id", "deal_number", "invoice_number", "si_date", "total" }] }`, oldest `si_date` first. `total` is the invoice's amount due as a two-decimal string. No unpaid deals gives an empty list.
 

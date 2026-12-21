@@ -242,26 +242,62 @@ A DR has no prices. It is created in the same transaction as its SI and is never
 | `cod_collected_amount` | `decimal(15,2)` | nullable | Required for COD |
 | `delivered_at` | `timestamp` | nullable | Actual delivery date/time recorded for Collection |
 | `status` | `enum('scheduled','delivered','partial')` | default `'scheduled'` | |
+| `box_count` | `unsignedSmallInteger` | default `1` | v7.0. Number of boxes; stickers are numbered `1/N` to `N/N` |
+| `vehicle_type` | `string(50)` | nullable | v7.0 |
+| `remarks` | `string(500)` | nullable | v7.0. The Bitrix24 "Delivery remark" |
+| `proof_photo_path` | `string(255)` | nullable | v7.0. Path of the proof-of-delivery photo on the private local disk; never returned by the API |
+
+v7.0 adds `box_count`, `vehicle_type`, `remarks` and `proof_photo_path` in a new migration. Existing deliveries get `box_count = 1` and no photo.
 
 v1.19 creates this table in a migration. `deal_id` is unique (one delivery per deal in this slice). `invoice_id` is set to the deal's invoice. `personnel` is a JSON array of names. `status` is `scheduled` until confirmed and then `delivered`; `partial` is deferred. The migration also adds the `COD` payment mode when it is missing, because the seeded modes do not include it yet (Open Item 15).
 
-#### `payments`
+#### `payments` (v7.0)
 | Column | Type | Constraints / Default | Notes |
 | --- | --- | --- | --- |
-| `payment_id` | `bigint` | PK | Several payments per deal |
+| `payment_id` | `bigint` | PK | Several payments per invoice |
 | `invoice_id` | `foreignId` | FK -> `sales_invoices` | Required |
-| `amount` | `decimal(15,2)` | > 0, <= balance | |
-| `method` | `foreignId` | FK -> `payment_modes` | |
-| `reference_no` | `string(100)` | nullable | Cheque numbers need not be unique |
-| `paid_at` | `date` | | |
-| `due_date` | `date` | nullable | Counted from the SI date; flag if overdue |
-| `has_2307` | `boolean` | default `false` | Certificate received when tax was withheld |
-| `applied_taxes` | `json` | nullable | |
-| `salesman` | `string` | nullable | |
-| `recorded_by` | `foreignId` | FK -> `users.id` | Cashier currently responsible: RB |
-| `status` | `enum('recorded','verified')` | default `'recorded'` | |
+| `deal_id` | `foreignId` | FK -> `deals` | Required; the invoice's deal |
+| `payment_mode_id` | `foreignId` | FK -> `payment_modes.id` | Required |
+| `amount` | `decimal(15,2)` | > 0 | At most the unpaid amount (`AmountLimit`) |
+| `paid_at` | `date` | | Date of the payment |
+| `collection_receipt_number` | `string(100)` | nullable | The CR number |
+| `reference_no` | `string(100)` | nullable | Cheque, card or transfer reference. Not unique |
+| `bank` | `string(100)` | nullable | Card or cheque bank |
+| `card_term` | `string(50)` | nullable | Card installment term |
+| `approval_code` | `string(100)` | nullable | Card approval code |
+| `cheque_date` | `date` | nullable | |
+| `remarks` | `string(500)` | nullable | |
+| `recorded_by` | `foreignId` | FK -> `users.id` | The cashier (currently RB) |
 
-Derived per deal (not stored as columns on `payments`): `paid_amount`, `unpaid_amount`, `latest_payment_date`.
+v7.0 creates this table. It replaces the earlier planned shape: there is no `status`, `verified` step, `has_2307`, `applied_taxes`, `salesman` or `due_date` column, because a payment counts once recorded and the rest is derived per invoice (Stage 8). Payments are never edited or deleted in v7.0.
+
+`sales_invoices.cert_2307_received_on` (`date`, nullable, v7.0) records the day the client's 2307 certificate was received.
+
+The v7.0 migration adds the payment modes `Check` and `Credit line` when they are missing (iFixz's mode list).
+
+#### `stage_comments` (v7.0)
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `comment_id` | `bigint` | PK | |
+| `deal_id` | `foreignId` | FK -> `deals`, cascade | |
+| `stage` | `enum` of the eight stage keys | | |
+| `user_id` | `foreignId` | FK -> `users.id` | Author |
+| `body` | `text` | | 1 to 2000 characters, sanitized like other text |
+| `mentioned_user_ids` | `json` | | Array of user IDs, may be empty |
+| `created_at` | `timestamp` | | Comments are never edited or deleted in v7.0 |
+
+#### `supplier_cheques` (v7.0)
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `cheque_id` | `bigint` | PK | |
+| `po_id` | `foreignId` | FK -> `purchase_orders` | |
+| `cheque_number` | `string(50)` | | Not unique (OT-CO-12 applies to cheques too) |
+| `cheque_date` | `date` | | |
+| `bank` | `string(100)` | nullable | |
+| `payee` | `string(255)` | | The supplier name, copied when the cheque is made |
+| `amount` | `decimal(15,2)` | > 0 | |
+| `created_by` | `foreignId` | FK -> `users.id` | |
+| `created_at` | `timestamp` | | Never edited or deleted in v7.0 |
 
 #### Lookup tables (fixed defaults now, admin editor later)
 `payment_modes`, `payment_terms`, `vat_types`, `withholding_rates`, each with `id`, `name`, `is_active`. `payment_terms` also has `type` (`supplier` or `client`) and `days` (nullable integer, used to compute due dates; `null` for COD, PREPAID and split terms).
@@ -308,6 +344,7 @@ This proposed table does not grant stage access; `stage_assignments` remains the
 - `PurchaseOrderItem` belongsTo `Product` and `DealItem` (nullable).
 - `Product` belongsTo `Brand` and `Category`. `Supplier` belongsTo `PaymentTerm` (default term, nullable).
 - `ReceivingReport` hasMany `ReceivingReportItem`; `ReceivingReportItem` hasMany `ItemSerial`.
-- `SalesInvoice` belongsTo `Deal`; hasMany `Payment`, `Delivery`; hasOne `DeliveryReceipt` (v6.0). `DeliveryReceipt` belongsTo `Deal` and `SalesInvoice`.
+- `SalesInvoice` belongsTo `Deal`; hasMany `Payment` (v7.0), `Delivery`; hasOne `DeliveryReceipt` (v6.0). `DeliveryReceipt` belongsTo `Deal` and `SalesInvoice`.
 - `User` belongsToMany stages through `StageAssignment`.
 - `Deal` hasMany proposed `DealTechnicianAssignment`; each assignment belongsTo `Deal` and the assigned `User`, and records the assigning `User`.
+- `StageComment` belongsTo `Deal` and `User` (v7.0). `SupplierCheque` belongsTo `PurchaseOrder` and `User` (v7.0).
