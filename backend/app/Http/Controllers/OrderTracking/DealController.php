@@ -193,6 +193,7 @@ class DealController extends Controller
                 'rr.started',
                 'rr.generated',
                 'rr.cost_mismatch',
+                'stage.moved',
             ])
             ->orderBy('created_at')
             ->orderBy('event_id')

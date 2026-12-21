@@ -2,14 +2,11 @@
 
 namespace App\Modules\OrderTracking\Services;
 
-use App\Events\DealStageCompleted;
 use App\Events\TrackingActionCompleted;
 use App\Models\OrderTracking\Deal;
 use App\Models\OrderTracking\DealReview;
-use App\Models\OrderTracking\DealStage;
 use App\Models\OrderTracking\StageEvent;
 use App\Models\User;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class AccountingApprovalService
@@ -52,16 +49,11 @@ class AccountingApprovalService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            $accountingStage->status = 'done';
-            $accountingStage->completed_at = $approvedAt;
+            // v6.0: the deal moves on only through the move action (StageMoveService).
+            $accountingStage->status = 'ready';
             $accountingStage->save();
 
-            $stages = [
-                'accounting' => $accountingStage->status,
-                ...($serviceOnly
-                    ? $this->skipToInvoicing($deal, $approvedAt)
-                    : ['purchasing' => $this->start($deal, 'purchasing', $approvedAt)]),
-            ];
+            $stages = ['accounting' => $accountingStage->status];
 
             $eventPayload = [
                 'deal_review_id' => $review->deal_review_id,
@@ -79,17 +71,10 @@ class AccountingApprovalService
                 'payload' => $eventPayload,
             ]);
 
-            DB::afterCommit(function () use ($deal, $accountingStage, $actor, $eventPayload): void {
+            DB::afterCommit(function () use ($deal, $actor, $eventPayload): void {
                 event(new TrackingActionCompleted(
                     $deal,
                     'accounting',
-                    $actor,
-                    'review.approved',
-                    $eventPayload,
-                ));
-                event(new DealStageCompleted(
-                    $deal,
-                    $accountingStage,
                     $actor,
                     'review.approved',
                     $eventPayload,
@@ -104,41 +89,5 @@ class AccountingApprovalService
                 'stages' => $stages,
             ];
         });
-    }
-
-    private function start(Deal $deal, string $stageKey, Carbon $at): string
-    {
-        $stage = $this->lockStage($deal, $stageKey);
-        $stage->status = 'in_progress';
-        $stage->started_at ??= $at;
-        $stage->save();
-
-        return $stage->status;
-    }
-
-    /**
-     * A service-only deal has nothing to buy, receive or assemble.
-     *
-     * @return array<string, string>
-     */
-    private function skipToInvoicing(Deal $deal, Carbon $at): array
-    {
-        $statuses = [];
-
-        foreach (['purchasing', 'inventory', 'technical'] as $stageKey) {
-            $stage = $this->lockStage($deal, $stageKey);
-            $stage->status = 'not_required';
-            $stage->save();
-            $statuses[$stageKey] = $stage->status;
-        }
-
-        $statuses['invoice'] = $this->start($deal, 'invoice', $at);
-
-        return $statuses;
-    }
-
-    private function lockStage(Deal $deal, string $stageKey): DealStage
-    {
-        return $deal->stages()->where('stage', $stageKey)->lockForUpdate()->firstOrFail();
     }
 }

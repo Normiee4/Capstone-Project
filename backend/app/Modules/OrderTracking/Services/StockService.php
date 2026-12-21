@@ -53,7 +53,8 @@ class StockService
             ->whereNotExists(fn ($query) => $query->from('deal_stages')
                 ->whereColumn('deal_stages.deal_id', 'deals.deal_id')
                 ->where('deal_stages.stage', 'delivery')
-                ->where('deal_stages.status', 'done')));
+                // A confirmed delivery is ready until the deal is moved (v6.0).
+                ->whereIn('deal_stages.status', ['ready', 'done'])));
     }
 
     private function received(): Builder

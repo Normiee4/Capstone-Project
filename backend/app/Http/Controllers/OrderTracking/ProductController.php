@@ -104,7 +104,11 @@ class ProductController extends Controller
 
         return $this->paginated($units, static function (ItemSerial $unit): array {
             $report = $unit->receivingReportItem->receivingReport;
-            $delivered = $unit->deal?->stages->firstWhere('stage', 'delivery')?->status === 'done';
+            $delivered = in_array(
+                $unit->deal?->stages->firstWhere('stage', 'delivery')?->status,
+                ['ready', 'done'],
+                true,
+            );
 
             return [
                 'serial_id' => $unit->serial_id,
