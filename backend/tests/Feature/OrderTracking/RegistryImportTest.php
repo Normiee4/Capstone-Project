@@ -36,7 +36,18 @@ class RegistryImportTest extends TestCase
         $this->travelTo('2026-12-20 10:00:00');
     }
 
-    private function admin(): User
+    /**
+     * Retrying an import is a head's (tracking.import.retry); super admins are read-only in Order Tracking (v7.2).
+     */
+    private function importer(): User
+    {
+        return User::factory()->create(['role_id' => Role::where('role_name', 'dept_head')->value('role_id')]);
+    }
+
+    /**
+     * Uploading a CSV to the registry module is module management (modules.manage).
+     */
+    private function moduleAdmin(): User
     {
         return User::factory()->create(['role_id' => Role::where('role_name', 'super_admin')->value('role_id')]);
     }
@@ -87,7 +98,7 @@ class RegistryImportTest extends TestCase
         $this->assertSame(1, StageEvent::where('event_type', 'deal.imported')->count());
         $this->assertSame(0, StageEvent::where('event_type', 'bitrix.write_back')->count());
 
-        $this->actingAs($this->admin(), 'sanctum')
+        $this->actingAs($this->importer(), 'sanctum')
             ->getJson("/api/v1/order-tracking/deals/{$deal->deal_id}")
             ->assertOk()
             ->assertJsonPath('data.client', [
@@ -109,7 +120,7 @@ class RegistryImportTest extends TestCase
             "901,Deal #901,\u{200B}deal  won,7,2 x Router @ 150.25",
             '902,Deal #902,Proposal,7,1 x Router @ 10',
         ]);
-        $this->actingAs($this->admin(), 'sanctum')->postJson("/api/v1/modules/{$module->module_id}/import", [
+        $this->actingAs($this->moduleAdmin(), 'sanctum')->postJson("/api/v1/modules/{$module->module_id}/import", [
             'import_file' => UploadedFile::fake()->createWithContent('deals.csv', $csv),
         ])->assertCreated();
 
@@ -205,7 +216,7 @@ class RegistryImportTest extends TestCase
         $this->runImport();
         $failure = ImportFailure::sole();
         $url = "/api/v1/order-tracking/import-failures/{$failure->import_failure_id}/retry";
-        $this->actingAs($this->admin(), 'sanctum');
+        $this->actingAs($this->importer(), 'sanctum');
 
         $this->fakeBitrix([], ['*' => Http::response([], 500)]);
         $this->postJson($url)->assertStatus(503);
@@ -227,7 +238,7 @@ class RegistryImportTest extends TestCase
         $this->runImport();
         $record->update(['payload' => ['items' => [['product_name' => 'Cable', 'quantity' => 1, 'unit_price' => 5]]] + $record->payload]);
 
-        $this->actingAs($this->admin(), 'sanctum')
+        $this->actingAs($this->importer(), 'sanctum')
             ->postJson('/api/v1/order-tracking/import-failures/'.ImportFailure::sole()->import_failure_id.'/retry')
             ->assertOk();
 
@@ -292,7 +303,7 @@ class RegistryImportTest extends TestCase
             'total' => 5,
         ]);
 
-        $response = $this->actingAs($this->admin(), 'sanctum')
+        $response = $this->actingAs($this->importer(), 'sanctum')
             ->getJson('/api/v1/order-tracking/deals/'.$import('2')->deal_id)
             ->assertOk();
 
@@ -316,7 +327,7 @@ class RegistryImportTest extends TestCase
         $this->record($module, '102', ['client_name' => 'Other Trading']);
         $this->runImport();
 
-        $this->actingAs($this->admin(), 'sanctum');
+        $this->actingAs($this->importer(), 'sanctum');
         $this->getJson('/api/v1/order-tracking/deals?q=trading')
             ->assertOk()
             ->assertJsonCount(1, 'data')

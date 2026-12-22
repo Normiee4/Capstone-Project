@@ -19,6 +19,7 @@ use Tests\TestCase;
 class SupplierChequeTest extends TestCase
 {
     use CreatesCatalog;
+    use CreatesStageHeads;
     use RefreshDatabase;
 
     private const CHEQUE_KEYS = [
@@ -104,7 +105,7 @@ class SupplierChequeTest extends TestCase
         $this->assertDatabaseCount('supplier_cheques', 0);
         $this->assertDatabaseCount('stage_events', 0);
 
-        $this->makeCheque($this->actor('dept_head'), $restockPo)->assertCreated();
+        $this->makeCheque($this->stageHead('purchasing'), $restockPo)->assertCreated();
         $this->assertDatabaseCount('stage_events', 0);
     }
 

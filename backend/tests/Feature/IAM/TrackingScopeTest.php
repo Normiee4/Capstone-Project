@@ -17,6 +17,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 class TrackingScopeTest extends TestCase
@@ -24,6 +25,7 @@ class TrackingScopeTest extends TestCase
     use RefreshDatabase;
 
     protected Department $deptA;
+
     protected Department $deptB;
 
     protected function setUp(): void
@@ -59,26 +61,35 @@ class TrackingScopeTest extends TestCase
 
     public function test_au01_tracking_permission_matrix_is_seeded(): void
     {
-        $permissions = [
-            'super_admin' => [Action::TRACKING_VIEW, Action::TRACKING_ACT, Action::TRACKING_STAGE_APPROVE,
-                Action::TRACKING_APPROVE_PROCESS, Action::TRACKING_IMPORT_RETRY, Action::TRACKING_ASSIGN],
-            'dept_head' => [Action::TRACKING_VIEW, Action::TRACKING_ACT, Action::TRACKING_STAGE_APPROVE,
-                Action::TRACKING_APPROVE_PROCESS, Action::TRACKING_IMPORT_RETRY, Action::TRACKING_ASSIGN],
-            'employee' => [Action::TRACKING_VIEW, Action::TRACKING_ACT, Action::TRACKING_STAGE_APPROVE],
+        // v1.3 / v7.2 matrix: action => scope, and nothing else for tracking.*.
+        $expected = [
+            'super_admin' => [
+                Action::TRACKING_VIEW => 'all',
+                Action::TRACKING_IMPORT_RETRY => 'all',
+                Action::TRACKING_ASSIGN => 'all',
+            ],
+            'dept_head' => [
+                Action::TRACKING_VIEW => 'all',
+                Action::TRACKING_ACT => 'department',
+                Action::TRACKING_STAGE_APPROVE => 'department',
+                Action::TRACKING_STAGE_MOVE => 'department',
+                Action::TRACKING_APPROVE_PROCESS => 'all',
+                Action::TRACKING_IMPORT_RETRY => 'all',
+                Action::TRACKING_ASSIGN => 'department',
+            ],
+            'employee' => [
+                Action::TRACKING_VIEW => 'own',
+                Action::TRACKING_ACT => 'own',
+            ],
         ];
 
-        foreach ($permissions as $roleName => $actions) {
-            $role = Role::where('role_name', $roleName)->firstOrFail();
-            foreach ($actions as $action) {
-                $this->assertTrue($role->permissions()->where('action', $action)->exists(), "$roleName missing $action");
-            }
+        foreach ($expected as $roleName => $actions) {
+            $granted = Role::where('role_name', $roleName)->firstOrFail()
+                ->permissions()->where('action', 'like', 'tracking.%')->pluck('scope', 'action')->all();
+            ksort($granted);
+            ksort($actions);
+            $this->assertSame($actions, $granted, $roleName);
         }
-
-        $this->assertSame(
-            'department',
-            Role::where('role_name', 'dept_head')->firstOrFail()
-                ->permissions()->where('action', Action::TRACKING_ASSIGN)->value('scope')
-        );
     }
 
     public function test_au02_deal_own_scope_does_not_compare_primary_keys(): void
@@ -136,18 +147,16 @@ class TrackingScopeTest extends TestCase
         $this->assertTrue($employee->hasAction(Action::TRACKING_VIEW, $this->deal()));
     }
 
-    public function test_au07_heads_and_admins_have_tracking_access(): void
+    public function test_au07_heads_and_admins_view_every_deal_and_only_heads_approve_processes(): void
     {
         $head = $this->actor('dept_head', $this->deptA);
         $admin = $this->actor('super_admin');
         $deal = $this->deal();
-        $stage = DealStage::create(['deal_id' => $deal->deal_id, 'stage' => 'accounting', 'status' => 'in_progress']);
 
-        foreach ([$head, $admin] as $actor) {
-            $this->assertTrue($actor->hasAction(Action::TRACKING_VIEW, $deal));
-            $this->assertTrue($actor->hasAction(Action::TRACKING_ACT, $stage));
-            $this->assertTrue($actor->hasAction(Action::TRACKING_APPROVE_PROCESS, $deal));
-        }
+        $this->assertTrue($head->hasAction(Action::TRACKING_VIEW, $deal));
+        $this->assertTrue($admin->hasAction(Action::TRACKING_VIEW, $deal));
+        $this->assertTrue($head->hasAction(Action::TRACKING_APPROVE_PROCESS, $deal));
+        $this->assertFalse($admin->hasAction(Action::TRACKING_APPROVE_PROCESS, $deal));
     }
 
     public function test_au08_department_head_assignment_scope(): void
@@ -174,11 +183,11 @@ class TrackingScopeTest extends TestCase
     public function test_au10_null_target_allows_granted_tracking_action(): void
     {
         $employee = $this->actor('employee', $this->deptA);
-        $admin = $this->actor('super_admin');
+        $head = $this->actor('dept_head', $this->deptA);
 
         $this->assertTrue($employee->hasAction(Action::TRACKING_VIEW));
         $this->assertTrue($employee->hasAction(Action::TRACKING_ACT));
-        $this->assertTrue($admin->hasAction(Action::TRACKING_APPROVE_PROCESS));
+        $this->assertTrue($head->hasAction(Action::TRACKING_APPROVE_PROCESS));
     }
 
     public function test_au11_undefined_tracking_scope_fails_closed(): void
@@ -201,6 +210,7 @@ class TrackingScopeTest extends TestCase
     {
         Log::spy();
 
+        $this->deptA->update(['stage' => 'purchasing']);
         $admin = $this->actor('super_admin');
         $employee = $this->actor('employee', $this->deptA);
         $service = app(StageAssignmentService::class);
@@ -216,6 +226,7 @@ class TrackingScopeTest extends TestCase
 
     public function test_technical_assignment_is_saved_and_employee_can_only_act_on_assigned_stages(): void
     {
+        $this->deptA->update(['stage' => 'technical']);
         $admin = $this->actor('super_admin');
         $employee = $this->actor('employee', $this->deptA);
         $assignment = app(StageAssignmentService::class)->assign($admin, $employee, 'technical');
@@ -253,6 +264,20 @@ class TrackingScopeTest extends TestCase
         ]);
 
         $this->assertFalse($employee->hasAction(Action::TRACKING_ACT, $technical));
+    }
+
+    public function test_an_employee_is_assigned_only_their_department_stage(): void
+    {
+        $this->deptA->update(['stage' => 'inventory']);
+        $employee = $this->actor('employee', $this->deptA);
+
+        try {
+            app(StageAssignmentService::class)->assign($this->actor('super_admin'), $employee, 'purchasing');
+            $this->fail('Assigning another department stage must be refused.');
+        } catch (HttpException $e) {
+            $this->assertSame(422, $e->getStatusCode());
+        }
+        $this->assertDatabaseMissing('stage_assignments', ['user_id' => $employee->id]);
     }
 
     public function test_invalid_stage_assignment_is_rejected(): void

@@ -33,7 +33,8 @@ class CatalogAccess
     }
 
     /**
-     * Only managers (super admin and department head) hold tracking.approve_process.
+     * Only department heads hold tracking.approve_process, so with canWrite this
+     * is the Purchasing head (v7.2).
      */
     public static function canRestock(User $user): bool
     {

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Action;
 use App\Support\ScopeResolvable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -67,6 +68,14 @@ class User extends Authenticatable
     }
 
     /**
+     * The Order Tracking stage the user's department owns, or null (v7.2).
+     */
+    public function departmentStage(): ?string
+    {
+        return $this->department?->stage;
+    }
+
+    /**
      * Check whether the user's active role holds an action grant and, when a
      * target record is supplied and the grant is department-scoped, whether
      * that record belongs to the user's own department.
@@ -89,7 +98,7 @@ class User extends Authenticatable
             return true;
         }
 
-        if ($action === \App\Support\Action::TRACKING_ASSIGN && $target instanceof self) {
+        if ($action === Action::TRACKING_ASSIGN && $target instanceof self) {
             $targetRole = $target->role;
             if ($targetRole === null || $targetRole->role_name !== 'employee') {
                 return false;
