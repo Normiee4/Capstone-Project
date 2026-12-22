@@ -146,7 +146,7 @@ export function DealWorkspace({
         <div className="flex min-w-0 flex-col gap-6">
           {isOpen && isMovable(selected) ? (
             <MoveStageBar
-              key={selected}
+              key={`move-${selected}`}
               dealId={detail.dealId}
               stage={selected}
               status={selectedStatus}
@@ -245,7 +245,7 @@ export function DealWorkspace({
           ) : null}
           {/* key: a new stage starts a new comment draft. */}
           <CommentsProvider
-            key={selected}
+            key={`comments-${selected}`}
             dealId={detail.dealId}
             stage={selected}
           >
