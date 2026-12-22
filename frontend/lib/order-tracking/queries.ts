@@ -116,13 +116,11 @@ export const otKeys = {
     [...otKeys.all, "document", dealId, type] as const,
 }
 
-function invalidateDeal(queryClient: QueryClient, dealId: string) {
-  void queryClient.invalidateQueries({ queryKey: otKeys.deal(dealId) })
-  void queryClient.invalidateQueries({ queryKey: otKeys.timeline(dealId) })
-  void queryClient.invalidateQueries({
-    queryKey: otKeys.purchaseOrders(dealId),
-  })
-  void queryClient.invalidateQueries({ queryKey: otKeys.all })
+// Returned so a mutation's onSuccess waits for the refetch: the toast and the
+// closed modal then appear together with the updated cards, not before them.
+// otKeys.all covers the deal, its timeline and its purchase orders.
+function invalidateDeal(queryClient: QueryClient) {
+  return queryClient.invalidateQueries({ queryKey: otKeys.all })
 }
 
 export function useDeals(params: DealListParams) {
@@ -235,7 +233,7 @@ export function useValidateDeal(dealId: string) {
   return useMutation<ValidateResponse, ApiError, ValidatePayload>({
     mutationFn: (payload) => orderTrackingApi.validate(dealId, payload),
     retry: false,
-    onSuccess: () => invalidateDeal(queryClient, dealId),
+    onSuccess: () => invalidateDeal(queryClient),
     onError: (error) => {
       // 422 writes a check.failed event; 409 means it was approved elsewhere.
       if (error.status === 422) {
@@ -260,7 +258,7 @@ function useAccountingDecision<TData, TPayload>(
   return useMutation<TData, ApiError, TPayload>({
     mutationFn,
     retry: false,
-    onSuccess: () => invalidateDeal(queryClient, dealId),
+    onSuccess: () => invalidateDeal(queryClient),
     onError: (error) => {
       if (error.status === 409) {
         void queryClient.invalidateQueries({ queryKey: otKeys.deal(dealId) })
@@ -322,7 +320,7 @@ export function useIssueInvoice(dealId: string) {
   return useMutation<IssueInvoiceResponse, ApiError, IssueInvoicePayload>({
     mutationFn: (payload) => orderTrackingApi.issueInvoice(dealId, payload),
     retry: false,
-    onSuccess: () => invalidateDeal(queryClient, dealId),
+    onSuccess: () => invalidateDeal(queryClient),
     onError: (error) => {
       if (error.status === 422) {
         void queryClient.invalidateQueries({
@@ -338,12 +336,12 @@ export function useMoveStage(dealId: string, stage: MovableStage) {
   return useMutation<MoveStageResponse, ApiError, MoveStagePayload>({
     mutationFn: (payload) => orderTrackingApi.moveStage(dealId, stage, payload),
     retry: false,
-    onSuccess: () => invalidateDeal(queryClient, dealId),
+    onSuccess: () => invalidateDeal(queryClient),
     onError: (error) => {
       // A failed StageReady check is written to the timeline; a 409 means the
       // deal changed under us.
       if (error.status === 422 || error.status === 409) {
-        invalidateDeal(queryClient, dealId)
+        invalidateDeal(queryClient)
       }
     },
   })
@@ -373,7 +371,7 @@ export function useCreatePurchaseOrder(dealId: string) {
       orderTrackingApi.createPurchaseOrder(dealId, payload),
     retry: false,
     // po.drafted lands on the timeline; stage statuses do not change on create.
-    onSuccess: () => invalidateDeal(queryClient, dealId),
+    onSuccess: () => invalidateDeal(queryClient),
     onError: (error) => {
       if (error.status === 422) {
         void queryClient.invalidateQueries({
@@ -392,7 +390,7 @@ export function useUpdatePoTerms(dealId: string, poId: number) {
     retry: false,
     onSuccess: (po) => {
       queryClient.setQueryData(otKeys.poPreview(poId), po)
-      invalidateDeal(queryClient, dealId)
+      invalidateDeal(queryClient)
     },
   })
 }
@@ -448,7 +446,7 @@ export function useGeneratePurchaseOrder(dealId: string) {
   return useMutation<GeneratePoResponse, ApiError, number>({
     mutationFn: (poId) => orderTrackingApi.generatePurchaseOrder(poId),
     retry: false,
-    onSuccess: () => invalidateDeal(queryClient, dealId),
+    onSuccess: () => invalidateDeal(queryClient),
     onError: (error) => {
       // 422 writes a check.failed event (PoLocked, DuplicatePo).
       if (error.status === 422) {
@@ -496,7 +494,7 @@ export function useReceiveReport(dealId: string) {
       return post ? orderTrackingApi.postReceivingReport(rrId) : saved
     },
     retry: false,
-    onSuccess: () => invalidateDeal(queryClient, dealId),
+    onSuccess: () => invalidateDeal(queryClient),
     onError: (error) => {
       if (error.status === 422) {
         void queryClient.invalidateQueries({
@@ -563,10 +561,10 @@ function useDeliveryMutation<TData, TVariables>(
   return useMutation<TData, ApiError, TVariables>({
     mutationFn,
     retry: false,
-    onSuccess: () => invalidateDeal(queryClient, dealId),
+    onSuccess: () => invalidateDeal(queryClient),
     onError: (error) => {
       if (error.status === 422 || error.status === 403) {
-        invalidateDeal(queryClient, dealId)
+        invalidateDeal(queryClient)
       }
     },
   })
@@ -578,11 +576,11 @@ export function useApproveTechnical(dealId: string) {
     mutationFn: () => orderTrackingApi.approveTechnical(dealId),
     retry: false,
     // otKeys.all also refreshes the technical query.
-    onSuccess: () => invalidateDeal(queryClient, dealId),
+    onSuccess: () => invalidateDeal(queryClient),
     onError: (error) => {
       // 409: already approved elsewhere; 403: the stage is not in progress.
       if (error.status === 409 || error.status === 403) {
-        invalidateDeal(queryClient, dealId)
+        invalidateDeal(queryClient)
       }
     },
   })
@@ -639,10 +637,10 @@ function useCollectionMutation<TData, TVariables>(
   return useMutation<TData, ApiError, TVariables>({
     mutationFn,
     retry: false,
-    onSuccess: () => invalidateDeal(queryClient, dealId),
+    onSuccess: () => invalidateDeal(queryClient),
     onError: (error) => {
       if (error.status === 422 || error.status === 403) {
-        invalidateDeal(queryClient, dealId)
+        invalidateDeal(queryClient)
       }
     },
   })
