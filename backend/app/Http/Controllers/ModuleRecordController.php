@@ -24,13 +24,8 @@ class ModuleRecordController extends Controller
         $actor = $request->user();
         $this->authorizeDepartmentAccess($actor, $module);
 
-        $query = $module->records()->latest('record_id');
-
-        if ($actor->role?->role_name === 'employee') {
-            $query->where('assigned_to', $actor->id);
-        }
-
-        return ModuleRecordResource::collection($query->paginate(15));
+        // Every role that passes the department check reads all records (ModuleETL SPEC §4).
+        return ModuleRecordResource::collection($module->records()->latest('record_id')->paginate(15));
     }
 
     public function store(StoreModuleRecordRequest $request, Module $module): JsonResponse

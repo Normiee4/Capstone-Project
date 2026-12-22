@@ -65,7 +65,7 @@ class PermissionSeeder extends Seeder
             ],
             'employee' => [
                 Action::MONITORING_VIEW => 'department',
-                Action::RECORDS_VIEW => 'own',
+                Action::RECORDS_VIEW => 'department',
                 Action::RECORDS_CREATE => 'own',
                 Action::RECORDS_UPDATE => 'own',
                 Action::RECORDS_ARCHIVE => 'own',
