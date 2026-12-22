@@ -310,7 +310,7 @@ class Bitrix24StageMirrorTest extends TestCase
         $this->assertSame(['stage.mirrored', 'deal.cancelled'], array_column($timeline, 'type'));
         $this->assertSame('C1:UC_K19VIP', $timeline[0]['bitrix_stage_id']);
         $this->assertNull($timeline[0]['user_id']);
-        $this->assertSame(['event_id', 'type', 'stage', 'user_id', 'occurred_at'], array_keys($timeline[1]));
+        $this->assertSame(['event_id', 'type', 'stage', 'user_id', 'user_name', 'occurred_at'], array_keys($timeline[1]));
     }
 
     public function test_ac313_only_crm_deal_get_is_sent(): void

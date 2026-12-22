@@ -170,6 +170,8 @@ class DealReadEndpointsTest extends TestCase
             ->assertJsonPath('data.timeline.0.type', 'deal.imported')
             ->assertJsonPath('data.timeline.0.stage', 'lead_crm')
             ->assertJsonPath('data.timeline.0.user_id', null)
+            ->assertJsonPath('data.timeline.0.user_name', null)
+            ->assertJsonPath('data.timeline.1.user_name', $admin->name)
             ->assertJsonStructure([
                 'data' => [
                     'deal_id',
@@ -178,6 +180,7 @@ class DealReadEndpointsTest extends TestCase
                         'type',
                         'stage',
                         'user_id',
+                        'user_name',
                         'occurred_at',
                     ]],
                     'stages',

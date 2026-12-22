@@ -842,7 +842,7 @@ class InventoryStageTest extends TestCase
 
         foreach ($timeline as $event) {
             $this->assertSame(
-                ['event_id', 'type', 'stage', 'user_id', 'occurred_at'],
+                ['event_id', 'type', 'stage', 'user_id', 'user_name', 'occurred_at'],
                 array_keys($event),
             );
         }

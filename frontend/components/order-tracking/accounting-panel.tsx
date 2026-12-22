@@ -149,13 +149,13 @@ export function AccountingPanel({
             <div className="space-y-1 text-[11px] text-muted-foreground">
               {review.validated_at ? (
                 <p>
-                  Validated by user {review.validated_by ?? "—"} ·{" "}
+                  Validated by {review.validated_by_name ?? "—"} ·{" "}
                   {dateTime(review.validated_at)}
                 </p>
               ) : null}
               {review.approved_at ? (
                 <p>
-                  Approved by user {review.approved_by ?? "—"} ·{" "}
+                  Approved by {review.approved_by_name ?? "—"} ·{" "}
                   {dateTime(review.approved_at)}
                   {review.service_only ? ", services only" : ""}
                 </p>

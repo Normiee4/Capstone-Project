@@ -340,7 +340,7 @@ class StageMoveTest extends TestCase
 
         $moved = collect($timeline)->firstWhere('type', 'stage.moved');
         $this->assertNotNull($moved);
-        $this->assertSame(['event_id', 'type', 'stage', 'user_id', 'occurred_at'], array_keys($moved));
+        $this->assertSame(['event_id', 'type', 'stage', 'user_id', 'user_name', 'occurred_at'], array_keys($moved));
         $this->assertSame('accounting', $moved['stage']);
         $this->assertSame($actor->id, $moved['user_id']);
     }
