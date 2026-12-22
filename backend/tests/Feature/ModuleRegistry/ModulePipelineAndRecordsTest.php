@@ -252,11 +252,11 @@ class ModulePipelineAndRecordsTest extends TestCase
             'assigned_to' => $employeeB->id,
         ]);
 
-        // Employee sees only own assigned records
+        // ME-01: employee sees every record of their department's module
         $this->actingAs($employeeA, 'sanctum')
             ->getJson("/api/v1/modules/{$module->module_id}/records")
             ->assertOk()
-            ->assertJsonCount(1, 'data');
+            ->assertJsonCount(2, 'data');
 
         // Dept head of same department sees all department module records
         $this->actingAs($head, 'sanctum')
