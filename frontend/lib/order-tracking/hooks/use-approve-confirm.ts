@@ -30,7 +30,9 @@ export function useApproveConfirm(dealId: string, onClose: () => void) {
         onSuccess: () => {
           pushToast({
             tone: "ok",
-            title: `Deal approved and sent to ${serviceOnly ? "Invoicing" : "Purchasing"}`,
+            // Approving makes Accounting ready; the move to the next stage is a separate step.
+            title: "Deal approved",
+            detail: `Move it on to ${serviceOnly ? "Invoicing" : "Purchasing"} when you are ready.`,
           })
           onClose()
         },

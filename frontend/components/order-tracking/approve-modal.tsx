@@ -35,7 +35,7 @@ function ApproveConfirm({
         onClose()
       }}
       title="Approve deal"
-      subtitle={`Approving locks the Accounting review and starts ${serviceOnly ? "Invoicing" : "Purchasing"}.`}
+      subtitle={`Approving locks the Accounting review. Then move the deal on to ${serviceOnly ? "Invoicing" : "Purchasing"}.`}
       footer={
         <>
           <PillButton
