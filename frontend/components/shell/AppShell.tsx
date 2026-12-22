@@ -175,7 +175,7 @@ function getPageMeta(pathname: string, moduleName?: string) {
   if (pathname.startsWith("/order-tracking/")) {
     return {
       title: "Deal details",
-      subtitle: "Stage progress, order activity, and Accounting actions",
+      subtitle: "Stage progress, order activity, and the work for each stage",
     }
   }
   if (pathname.startsWith("/module/")) {
