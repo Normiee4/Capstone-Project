@@ -22,6 +22,10 @@ class StageEvent extends Model
     protected static function booted(): void
     {
         static::creating(function (StageEvent $event): void {
+            // The column default uses the MySQL clock, which is local time on
+            // some servers; every other timestamp comes from the app (UTC).
+            $event->created_at ??= now();
+
             if ($event->deal_id !== null) {
                 return;
             }
