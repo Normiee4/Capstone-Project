@@ -1,0 +1,1348 @@
+[
+ {
+  "report": "unpaid_dr",
+  "module": {
+   "name": "Unpaid DR",
+   "address_key": "accounting-unpaid-dr",
+   "aggregate_record": "Sales Invoice No",
+   "type": "native",
+   "description": "UNPAID-DR export from iFixz.",
+   "fields": [
+    {
+     "field_name": "branch_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "customer_code",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "customer_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "status",
+     "field_type": "status",
+     "enum_options": [
+      "Unpaid DR"
+     ],
+     "is_required": false
+    },
+    {
+     "field_name": "sales_invoice_no",
+     "field_type": "text",
+     "is_required": true
+    },
+    {
+     "field_name": "dr_no",
+     "field_type": "text",
+     "is_required": true
+    },
+    {
+     "field_name": "sales_date",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "credit_term",
+     "field_type": "int",
+     "is_required": false
+    },
+    {
+     "field_name": "due_date",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "credit_amount",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "paid_amount",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "unpaid_amount",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "salesman",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "remarks",
+     "field_type": "text",
+     "is_required": false
+    }
+   ]
+  },
+  "rules": [
+   {
+    "field_name": "dr_no",
+    "rule_type": "regex",
+    "rule_value": "/^DR-\\d{7}$/",
+    "error_message": null
+   },
+   {
+    "field_name": "customer_code",
+    "rule_type": "regex",
+    "rule_value": "/^CU\\d{8}$/",
+    "error_message": null
+   },
+   {
+    "field_name": "unpaid_amount",
+    "rule_type": "min",
+    "rule_value": "0.01",
+    "error_message": "An unpaid DR must still owe something"
+   }
+  ],
+  "department": "Accounting"
+ },
+ {
+  "report": "paid_dr",
+  "module": {
+   "name": "Paid DR",
+   "address_key": "accounting-paid-dr",
+   "aggregate_record": "Sales Invoice No",
+   "type": "native",
+   "description": "PAID-DR export from iFixz.",
+   "fields": [
+    {
+     "field_name": "branch_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "customer_code",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "customer_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "status",
+     "field_type": "status",
+     "enum_options": [
+      "Completed",
+      "Unpaid DR",
+      "Validated"
+     ],
+     "is_required": false
+    },
+    {
+     "field_name": "sales_invoice_no",
+     "field_type": "text",
+     "is_required": true
+    },
+    {
+     "field_name": "dr_no",
+     "field_type": "text",
+     "is_required": true
+    },
+    {
+     "field_name": "sales_date",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "credit_term",
+     "field_type": "int",
+     "is_required": false
+    },
+    {
+     "field_name": "due_date",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "credit_amount",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "paid_amount",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "unpaid_amount",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "date_paid",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "validated_amt",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "payment_mode",
+     "field_type": "status",
+     "enum_options": [
+      "Bank Transfer",
+      "Cash",
+      "Check",
+      "Term"
+     ],
+     "is_required": false
+    },
+    {
+     "field_name": "remarks",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "payment_status",
+     "field_type": "status",
+     "enum_options": [
+      "Fully Paid",
+      "Partially Paid"
+     ],
+     "is_required": false
+    }
+   ]
+  },
+  "rules": [
+   {
+    "field_name": "dr_no",
+    "rule_type": "regex",
+    "rule_value": "/^DR-\\d{7}$/",
+    "error_message": null
+   },
+   {
+    "field_name": "customer_code",
+    "rule_type": "regex",
+    "rule_value": "/^CU\\d{8}$/",
+    "error_message": null
+   },
+   {
+    "field_name": "paid_amount",
+    "rule_type": "min",
+    "rule_value": "0.01",
+    "error_message": "A paid DR must have a payment"
+   }
+  ],
+  "department": "Accounting"
+ },
+ {
+  "report": "gp_report",
+  "module": {
+   "name": "GP Report",
+   "address_key": "accounting-gp-report",
+   "aggregate_record": "Sales Invoice No",
+   "type": "native",
+   "description": "GP-REPORT export from iFixz.",
+   "fields": [
+    {
+     "field_name": "branch_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "sales_date",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "sales_invoice_no",
+     "field_type": "text",
+     "is_required": true
+    },
+    {
+     "field_name": "wr_no",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "category_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "product_code",
+     "field_type": "text",
+     "is_required": true
+    },
+    {
+     "field_name": "product_description",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "serial_no",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "unit_cost",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "unit_price",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "qty_sold",
+     "field_type": "int",
+     "is_required": false
+    },
+    {
+     "field_name": "total_cost",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "total_amount_due",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "total_top_up",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "profit",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "salesman",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "receiving_no",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "receive_date",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "po_number",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "po_date",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "remarks",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "customer_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "cash",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "cheque",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "term",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "cc_digital_payment",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "unpaid_terms",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "validated_amt",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "validated_profit",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "payment_status",
+     "field_type": "status",
+     "enum_options": [
+      "Fully Paid",
+      "Partially Paid",
+      "Terms",
+      "Unpaid"
+     ],
+     "is_required": false
+    },
+    {
+     "field_name": "short_delivery",
+     "field_type": "status",
+     "enum_options": [
+      "SD"
+     ],
+     "is_required": false
+    },
+    {
+     "field_name": "age",
+     "field_type": "int",
+     "is_required": false
+    }
+   ]
+  },
+  "rules": [
+   {
+    "field_name": "unit_cost",
+    "rule_type": "min",
+    "rule_value": "0",
+    "error_message": null
+   }
+  ],
+  "department": "Accounting"
+ },
+ {
+  "report": "unpaid_dr",
+  "module": {
+   "name": "Unpaid DR",
+   "address_key": "collection-unpaid-dr",
+   "aggregate_record": "Sales Invoice No",
+   "type": "native",
+   "description": "UNPAID-DR export from iFixz.",
+   "fields": [
+    {
+     "field_name": "branch_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "customer_code",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "customer_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "status",
+     "field_type": "status",
+     "enum_options": [
+      "Unpaid DR"
+     ],
+     "is_required": false
+    },
+    {
+     "field_name": "sales_invoice_no",
+     "field_type": "text",
+     "is_required": true
+    },
+    {
+     "field_name": "dr_no",
+     "field_type": "text",
+     "is_required": true
+    },
+    {
+     "field_name": "sales_date",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "credit_term",
+     "field_type": "int",
+     "is_required": false
+    },
+    {
+     "field_name": "due_date",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "credit_amount",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "paid_amount",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "unpaid_amount",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "salesman",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "remarks",
+     "field_type": "text",
+     "is_required": false
+    }
+   ]
+  },
+  "rules": [
+   {
+    "field_name": "dr_no",
+    "rule_type": "regex",
+    "rule_value": "/^DR-\\d{7}$/",
+    "error_message": null
+   },
+   {
+    "field_name": "customer_code",
+    "rule_type": "regex",
+    "rule_value": "/^CU\\d{8}$/",
+    "error_message": null
+   },
+   {
+    "field_name": "unpaid_amount",
+    "rule_type": "min",
+    "rule_value": "0.01",
+    "error_message": "An unpaid DR must still owe something"
+   }
+  ],
+  "department": "Collection"
+ },
+ {
+  "report": "paid_dr",
+  "module": {
+   "name": "Paid DR",
+   "address_key": "collection-paid-dr",
+   "aggregate_record": "Sales Invoice No",
+   "type": "native",
+   "description": "PAID-DR export from iFixz.",
+   "fields": [
+    {
+     "field_name": "branch_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "customer_code",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "customer_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "status",
+     "field_type": "status",
+     "enum_options": [
+      "Completed",
+      "Unpaid DR",
+      "Validated"
+     ],
+     "is_required": false
+    },
+    {
+     "field_name": "sales_invoice_no",
+     "field_type": "text",
+     "is_required": true
+    },
+    {
+     "field_name": "dr_no",
+     "field_type": "text",
+     "is_required": true
+    },
+    {
+     "field_name": "sales_date",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "credit_term",
+     "field_type": "int",
+     "is_required": false
+    },
+    {
+     "field_name": "due_date",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "credit_amount",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "paid_amount",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "unpaid_amount",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "date_paid",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "validated_amt",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "payment_mode",
+     "field_type": "status",
+     "enum_options": [
+      "Bank Transfer",
+      "Cash",
+      "Check",
+      "Term"
+     ],
+     "is_required": false
+    },
+    {
+     "field_name": "remarks",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "payment_status",
+     "field_type": "status",
+     "enum_options": [
+      "Fully Paid",
+      "Partially Paid"
+     ],
+     "is_required": false
+    }
+   ]
+  },
+  "rules": [
+   {
+    "field_name": "dr_no",
+    "rule_type": "regex",
+    "rule_value": "/^DR-\\d{7}$/",
+    "error_message": null
+   },
+   {
+    "field_name": "customer_code",
+    "rule_type": "regex",
+    "rule_value": "/^CU\\d{8}$/",
+    "error_message": null
+   },
+   {
+    "field_name": "paid_amount",
+    "rule_type": "min",
+    "rule_value": "0.01",
+    "error_message": "A paid DR must have a payment"
+   }
+  ],
+  "department": "Collection"
+ },
+ {
+  "report": "gp_report",
+  "module": {
+   "name": "GP Report",
+   "address_key": "collection-gp-report",
+   "aggregate_record": "Sales Invoice No",
+   "type": "native",
+   "description": "GP-REPORT export from iFixz.",
+   "fields": [
+    {
+     "field_name": "branch_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "sales_date",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "sales_invoice_no",
+     "field_type": "text",
+     "is_required": true
+    },
+    {
+     "field_name": "wr_no",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "category_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "product_code",
+     "field_type": "text",
+     "is_required": true
+    },
+    {
+     "field_name": "product_description",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "serial_no",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "unit_cost",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "unit_price",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "qty_sold",
+     "field_type": "int",
+     "is_required": false
+    },
+    {
+     "field_name": "total_cost",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "total_amount_due",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "total_top_up",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "profit",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "salesman",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "receiving_no",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "receive_date",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "po_number",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "po_date",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "remarks",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "customer_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "cash",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "cheque",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "term",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "cc_digital_payment",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "unpaid_terms",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "validated_amt",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "validated_profit",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "payment_status",
+     "field_type": "status",
+     "enum_options": [
+      "Fully Paid",
+      "Partially Paid",
+      "Terms",
+      "Unpaid"
+     ],
+     "is_required": false
+    },
+    {
+     "field_name": "short_delivery",
+     "field_type": "status",
+     "enum_options": [
+      "SD"
+     ],
+     "is_required": false
+    },
+    {
+     "field_name": "age",
+     "field_type": "int",
+     "is_required": false
+    }
+   ]
+  },
+  "rules": [
+   {
+    "field_name": "unit_cost",
+    "rule_type": "min",
+    "rule_value": "0",
+    "error_message": null
+   }
+  ],
+  "department": "Collection"
+ },
+ {
+  "report": "po_list",
+  "module": {
+   "name": "PO List",
+   "address_key": "purchasing-po-list",
+   "aggregate_record": "PO Number",
+   "type": "native",
+   "description": "PO-LIST export from iFixz.",
+   "fields": [
+    {
+     "field_name": "branch_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "request_date",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "po_status",
+     "field_type": "status",
+     "enum_options": [
+      "ACTIVE - Paid",
+      "ACTIVE - Unpaid",
+      "APPROVED - Paid",
+      "APPROVED - Unpaid",
+      "CANCELLED - Unpaid",
+      "PARTIALLY RECEIVED - Unpaid",
+      "RECEIVED - Paid",
+      "RECEIVED - Unpaid",
+      "REJECTED - Unpaid"
+     ],
+     "is_required": false
+    },
+    {
+     "field_name": "po_number",
+     "field_type": "text",
+     "is_required": true
+    },
+    {
+     "field_name": "supplier_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "item_no",
+     "field_type": "text",
+     "is_required": true
+    },
+    {
+     "field_name": "description",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "unit_cost",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "qty_ordered",
+     "field_type": "int",
+     "is_required": false
+    },
+    {
+     "field_name": "total_amount_due",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "payment_terms",
+     "field_type": "status",
+     "enum_options": [
+      "15 DAYS",
+      "15 PDC",
+      "30 DAYS",
+      "30 PDC",
+      "45 PDC",
+      "60 DAYS",
+      "60 PDC",
+      "COD",
+      "PREPAID"
+     ],
+     "is_required": false
+    },
+    {
+     "field_name": "po_paid",
+     "field_type": "status",
+     "enum_options": [
+      "Paid",
+      "Unpaid"
+     ],
+     "is_required": false
+    }
+   ]
+  },
+  "rules": [
+   {
+    "field_name": "po_number",
+    "rule_type": "regex",
+    "rule_value": "/^PO\\d{8}$/",
+    "error_message": "PO number must look like PO00012345"
+   },
+   {
+    "field_name": "qty_ordered",
+    "rule_type": "min",
+    "rule_value": "1",
+    "error_message": null
+   }
+  ],
+  "department": "Purchasing"
+ },
+ {
+  "report": "inventory_report",
+  "module": {
+   "name": "Inventory Report",
+   "address_key": "purchasing-inventory-report",
+   "aggregate_record": "Item No",
+   "type": "native",
+   "description": "INVENTORY-REPORT export from iFixz.",
+   "fields": [
+    {
+     "field_name": "branch_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "age",
+     "field_type": "int",
+     "is_required": false
+    },
+    {
+     "field_name": "category_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "brand_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "item_no",
+     "field_type": "text",
+     "is_required": true
+    },
+    {
+     "field_name": "serial_no",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "description",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "po_type",
+     "field_type": "status",
+     "enum_options": [
+      "CUSTOMER ORDER",
+      "RESTOCK"
+     ],
+     "is_required": false
+    },
+    {
+     "field_name": "sales_agent",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "on_hand",
+     "field_type": "int",
+     "is_required": false
+    },
+    {
+     "field_name": "average_unit_cost",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "total_cost",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "average_price",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "total_price",
+     "field_type": "amount",
+     "is_required": false
+    }
+   ]
+  },
+  "rules": [
+   {
+    "field_name": "on_hand",
+    "rule_type": "min",
+    "rule_value": "1",
+    "error_message": null
+   }
+  ],
+  "department": "Purchasing"
+ },
+ {
+  "report": "po_list",
+  "module": {
+   "name": "PO List",
+   "address_key": "inventory-po-list",
+   "aggregate_record": "PO Number",
+   "type": "native",
+   "description": "PO-LIST export from iFixz.",
+   "fields": [
+    {
+     "field_name": "branch_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "request_date",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "po_status",
+     "field_type": "status",
+     "enum_options": [
+      "ACTIVE - Paid",
+      "ACTIVE - Unpaid",
+      "APPROVED - Paid",
+      "APPROVED - Unpaid",
+      "CANCELLED - Unpaid",
+      "PARTIALLY RECEIVED - Unpaid",
+      "RECEIVED - Paid",
+      "RECEIVED - Unpaid",
+      "REJECTED - Unpaid"
+     ],
+     "is_required": false
+    },
+    {
+     "field_name": "po_number",
+     "field_type": "text",
+     "is_required": true
+    },
+    {
+     "field_name": "supplier_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "item_no",
+     "field_type": "text",
+     "is_required": true
+    },
+    {
+     "field_name": "description",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "unit_cost",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "qty_ordered",
+     "field_type": "int",
+     "is_required": false
+    },
+    {
+     "field_name": "total_amount_due",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "payment_terms",
+     "field_type": "status",
+     "enum_options": [
+      "15 DAYS",
+      "15 PDC",
+      "30 DAYS",
+      "30 PDC",
+      "45 PDC",
+      "60 DAYS",
+      "60 PDC",
+      "COD",
+      "PREPAID"
+     ],
+     "is_required": false
+    },
+    {
+     "field_name": "po_paid",
+     "field_type": "status",
+     "enum_options": [
+      "Paid",
+      "Unpaid"
+     ],
+     "is_required": false
+    }
+   ]
+  },
+  "rules": [
+   {
+    "field_name": "po_number",
+    "rule_type": "regex",
+    "rule_value": "/^PO\\d{8}$/",
+    "error_message": "PO number must look like PO00012345"
+   },
+   {
+    "field_name": "qty_ordered",
+    "rule_type": "min",
+    "rule_value": "1",
+    "error_message": null
+   }
+  ],
+  "department": "Inventory"
+ },
+ {
+  "report": "inventory_report",
+  "module": {
+   "name": "Inventory Report",
+   "address_key": "inventory-inventory-report",
+   "aggregate_record": "Item No",
+   "type": "native",
+   "description": "INVENTORY-REPORT export from iFixz.",
+   "fields": [
+    {
+     "field_name": "branch_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "age",
+     "field_type": "int",
+     "is_required": false
+    },
+    {
+     "field_name": "category_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "brand_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "item_no",
+     "field_type": "text",
+     "is_required": true
+    },
+    {
+     "field_name": "serial_no",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "description",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "po_type",
+     "field_type": "status",
+     "enum_options": [
+      "CUSTOMER ORDER",
+      "RESTOCK"
+     ],
+     "is_required": false
+    },
+    {
+     "field_name": "sales_agent",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "on_hand",
+     "field_type": "int",
+     "is_required": false
+    },
+    {
+     "field_name": "average_unit_cost",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "total_cost",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "average_price",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "total_price",
+     "field_type": "amount",
+     "is_required": false
+    }
+   ]
+  },
+  "rules": [
+   {
+    "field_name": "on_hand",
+    "rule_type": "min",
+    "rule_value": "1",
+    "error_message": null
+   }
+  ],
+  "department": "Inventory"
+ },
+ {
+  "report": "receiving_report",
+  "module": {
+   "name": "Receiving Report",
+   "address_key": "inventory-receiving-report",
+   "aggregate_record": "Receiving No",
+   "type": "native",
+   "description": "RECEIVING-REPORT export from iFixz. One row per receipt.",
+   "fields": [
+    {
+     "field_name": "receiving_no",
+     "field_type": "text",
+     "is_required": true
+    },
+    {
+     "field_name": "po_number",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "supplier_name",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "supplier_ref_no",
+     "field_type": "text",
+     "is_required": false
+    },
+    {
+     "field_name": "total_amt",
+     "field_type": "amount",
+     "is_required": false
+    },
+    {
+     "field_name": "receive_date",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "due_date",
+     "field_type": "date",
+     "is_required": false
+    },
+    {
+     "field_name": "payment_terms",
+     "field_type": "status",
+     "is_required": false,
+     "enum_options": [
+      "15 DAYS",
+      "15 PDC",
+      "30 DAYS",
+      "30 PDC",
+      "45 PDC",
+      "60 DAYS",
+      "60 PDC",
+      "COD",
+      "PREPAID"
+     ]
+    }
+   ]
+  },
+  "rules": [
+   {
+    "field_name": "receiving_no",
+    "rule_type": "regex",
+    "rule_value": "/^RC\\d{8}$/",
+    "error_message": "Receiving No must look like RC00012345"
+   }
+  ],
+  "department": "Inventory"
+ }
+]
