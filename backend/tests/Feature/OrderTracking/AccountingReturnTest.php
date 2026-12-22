@@ -6,7 +6,6 @@ use App\Events\TrackingActionCompleted;
 use App\Models\OrderTracking\Deal;
 use App\Models\OrderTracking\StageAssignment;
 use App\Models\OrderTracking\StageEvent;
-use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
 use App\Support\Action;
@@ -21,6 +20,7 @@ use Tests\TestCase;
 
 class AccountingReturnTest extends TestCase
 {
+    use CreatesStageHeads;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -58,7 +58,7 @@ class AccountingReturnTest extends TestCase
 
     public function test_ac52_missing_invalid_or_too_long_reason_returns_422(): void
     {
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
 
         foreach ([[], ['reason' => null], ['reason' => 123], ['reason' => str_repeat('x', 1001)]] as $payload) {
             $deal = $this->deal();
@@ -76,7 +76,7 @@ class AccountingReturnTest extends TestCase
 
     public function test_ac53_return_with_existing_review_updates_review_stage_and_history(): void
     {
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
         $deal = $this->deal();
         $review = $this->review($deal, validatedBy: $approver->id);
         $deal->stages()->where('stage', 'purchasing')->update(['status' => 'not_started']);
@@ -127,7 +127,7 @@ class AccountingReturnTest extends TestCase
 
     public function test_ac54_return_without_existing_review_never_creates_one(): void
     {
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
         $deal = $this->deal();
 
         $this->actingAs($approver, 'sanctum')
@@ -154,7 +154,7 @@ class AccountingReturnTest extends TestCase
 
     public function test_ac55_returning_approved_accounting_returns_409_without_changes(): void
     {
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
 
         foreach (['ready', 'done'] as $status) {
             $deal = $this->deal($status);
@@ -181,7 +181,7 @@ class AccountingReturnTest extends TestCase
 
     public function test_ac56_repeat_return_returns_409_without_changes(): void
     {
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
         $deal = $this->deal('returned');
         $beforeStages = $this->stageSnapshot($deal);
         $beforeEvents = $this->eventSnapshot($deal);
@@ -196,7 +196,7 @@ class AccountingReturnTest extends TestCase
 
     public function test_ac57_return_leaves_purchasing_status_and_fields_unchanged(): void
     {
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
         $deal = $this->deal();
         $deal->stages()->where('stage', 'purchasing')->update([
             'status' => 'in_progress',
@@ -220,7 +220,7 @@ class AccountingReturnTest extends TestCase
 
     public function test_ac58_tracking_action_completed_dispatches_once_after_commit(): void
     {
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
         $deal = $this->deal();
         $dispatchCount = 0;
         $transactionLevel = null;
@@ -257,7 +257,7 @@ class AccountingReturnTest extends TestCase
 
     public function test_ac59_successful_validate_on_returned_stage_revalidates_and_clears_return_reason(): void
     {
-        $validator = $this->actor('super_admin');
+        $validator = $this->stageHead('accounting');
         $deal = $this->deal('returned');
         $deal->items()->create([
             'product_name' => 'Synthetic accounting test item',
@@ -288,7 +288,7 @@ class AccountingReturnTest extends TestCase
 
     public function test_ac60_blocking_validate_on_returned_stage_leaves_it_returned_and_review_unchanged(): void
     {
-        $validator = $this->actor('super_admin');
+        $validator = $this->stageHead('accounting');
         $deal = $this->deal('returned');
         $review = $this->review($deal);
         DB::table('deal_reviews')
@@ -310,7 +310,7 @@ class AccountingReturnTest extends TestCase
 
     public function test_ac61_approve_on_returned_stage_before_revalidation_returns_422(): void
     {
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
         $deal = $this->deal('returned');
         $review = $this->review($deal);
         DB::table('deal_reviews')
@@ -334,7 +334,7 @@ class AccountingReturnTest extends TestCase
 
     public function test_ac62_timeline_includes_review_returned_with_reason_and_nullable_review_id(): void
     {
-        $viewer = $this->actor('super_admin');
+        $viewer = $this->stageHead('accounting');
         $deal = $this->deal();
 
         $this->actingAs($viewer, 'sanctum')
@@ -360,7 +360,7 @@ class AccountingReturnTest extends TestCase
 
     public function test_ac63_reason_at_1000_characters_is_accepted_and_preserved(): void
     {
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
         $deal = $this->deal();
         $reason = str_repeat('r', 1000);
 
@@ -400,10 +400,6 @@ class AccountingReturnTest extends TestCase
             'user_id' => $employee->id,
             'stage' => 'accounting',
         ]);
-        $employeeRole = Role::where('role_name', 'employee')->firstOrFail();
-        Permission::where('role_id', $employeeRole->role_id)
-            ->where('action', Action::TRACKING_STAGE_APPROVE)
-            ->delete();
         $deal = $this->deal();
 
         $accountingStage = $deal->stages()->where('stage', 'accounting')->firstOrFail();
@@ -414,7 +410,7 @@ class AccountingReturnTest extends TestCase
             ->postJson($this->returnUrl($deal), ['reason' => 'Cannot return'])
             ->assertForbidden();
 
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
         $deal->stages()->where('stage', 'accounting')->update(['status' => 'returned']);
         $this->review($deal);
 
@@ -425,7 +421,7 @@ class AccountingReturnTest extends TestCase
 
     public function test_ac53_return_history_write_failure_returns_500_and_rolls_back(): void
     {
-        $approver = $this->actor('super_admin');
+        $approver = $this->stageHead('accounting');
         $deal = $this->deal();
         $review = $this->review($deal, validatedBy: $approver->id);
         $beforeReview = DB::table('deal_reviews')->where('deal_review_id', $review->deal_review_id)->first();

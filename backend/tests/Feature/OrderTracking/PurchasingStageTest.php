@@ -22,6 +22,7 @@ use Tests\TestCase;
 class PurchasingStageTest extends TestCase
 {
     use CreatesCatalog;
+    use CreatesStageHeads;
     use RefreshDatabase;
 
     private const RESTOCK_URL = '/api/v1/order-tracking/purchase-orders/restock';
@@ -49,7 +50,7 @@ class PurchasingStageTest extends TestCase
     public function test_ac66_unapproved_deal_cannot_create_a_po(): void
     {
         $this->assertPurchasingSchemaExists();
-        $actor = $this->actor('super_admin');
+        $actor = $this->stageHead('purchasing');
         $deal = $this->deal('in_progress');
         $item = $this->item($deal);
 
@@ -67,7 +68,7 @@ class PurchasingStageTest extends TestCase
     public function test_ac67_approved_deal_creates_draft_po_and_copies_product_description(): void
     {
         $this->assertPurchasingSchemaExists();
-        $actor = $this->actor('super_admin');
+        $actor = $this->stageHead('purchasing');
         $deal = $this->deal('in_progress');
         $item = $this->item($deal);
         $this->approvedReview($deal, $actor);
@@ -123,7 +124,7 @@ class PurchasingStageTest extends TestCase
     public function test_ac68_create_with_no_items_returns_has_items_without_creating_po(): void
     {
         $this->assertPurchasingSchemaExists();
-        $actor = $this->actor('super_admin');
+        $actor = $this->stageHead('purchasing');
         $deal = $this->deal('in_progress');
         $this->approvedReview($deal, $actor);
 
@@ -144,7 +145,7 @@ class PurchasingStageTest extends TestCase
     public function test_ac69_wrong_quantity_or_foreign_item_returns_item_quantity(): void
     {
         $this->assertPurchasingSchemaExists();
-        $actor = $this->actor('super_admin');
+        $actor = $this->stageHead('purchasing');
         $deal = $this->deal('in_progress');
         $item = $this->item($deal);
         $this->approvedReview($deal, $actor);
@@ -185,7 +186,7 @@ class PurchasingStageTest extends TestCase
     public function test_ac70_restock_and_reserved_source_types_are_rejected(): void
     {
         $this->assertPurchasingSchemaExists();
-        $actor = $this->actor('super_admin');
+        $actor = $this->stageHead('purchasing');
         $deal = $this->deal('in_progress');
         $item = $this->item($deal);
         $this->approvedReview($deal, $actor);
@@ -210,7 +211,7 @@ class PurchasingStageTest extends TestCase
     public function test_ac71_customer_order_requires_a_supplier(): void
     {
         $this->assertPurchasingSchemaExists();
-        $actor = $this->actor('super_admin');
+        $actor = $this->stageHead('purchasing');
         $deal = $this->deal('in_progress');
         $item = $this->item($deal);
         $this->approvedReview($deal, $actor);
@@ -230,7 +231,7 @@ class PurchasingStageTest extends TestCase
     public function test_ac72_missing_or_zero_unit_cost_returns_item_price(): void
     {
         $this->assertPurchasingSchemaExists();
-        $actor = $this->actor('super_admin');
+        $actor = $this->stageHead('purchasing');
         $deal = $this->deal('in_progress');
         $item = $this->item($deal);
         $this->approvedReview($deal, $actor);
@@ -260,7 +261,7 @@ class PurchasingStageTest extends TestCase
     public function test_ac73_duplicate_items_and_generated_po_items_are_rejected_but_drafts_do_not_block(): void
     {
         $this->assertPurchasingSchemaExists();
-        $actor = $this->actor('super_admin');
+        $actor = $this->stageHead('purchasing');
         $deal = $this->deal('in_progress');
         $item = $this->item($deal);
         $this->approvedReview($deal, $actor);
@@ -309,7 +310,7 @@ class PurchasingStageTest extends TestCase
     public function test_ac74_preview_and_generate_full_coverage_exact_totals_and_stages(): void
     {
         $this->assertPurchasingSchemaExists();
-        $actor = $this->actor('super_admin');
+        $actor = $this->stageHead('purchasing');
         $deal = $this->deal('in_progress');
         $item = $this->item($deal);
         $this->approvedReview($deal, $actor);
@@ -357,7 +358,7 @@ class PurchasingStageTest extends TestCase
     public function test_ac75_split_items_across_pos_move_from_partial_to_ready(): void
     {
         $this->assertPurchasingSchemaExists();
-        $actor = $this->actor('super_admin');
+        $actor = $this->stageHead('purchasing');
         $deal = $this->deal('in_progress');
         $first = $deal->items()->create([
             'product_name' => 'First Item',
@@ -412,7 +413,7 @@ class PurchasingStageTest extends TestCase
     public function test_ac76_repeat_generation_returns_po_locked_without_changes(): void
     {
         $this->assertPurchasingSchemaExists();
-        $actor = $this->actor('super_admin');
+        $actor = $this->stageHead('purchasing');
         $deal = $this->deal('in_progress');
         $item = $this->item($deal);
         $this->approvedReview($deal, $actor);
@@ -444,7 +445,7 @@ class PurchasingStageTest extends TestCase
     public function test_ac77_authentication_and_purchasing_assignment_are_required(): void
     {
         $this->assertPurchasingSchemaExists();
-        $actor = $this->actor('super_admin');
+        $actor = $this->stageHead('purchasing');
         $deal = $this->deal('in_progress');
         $item = $this->item($deal);
         $this->approvedReview($deal, $actor);
@@ -486,7 +487,7 @@ class PurchasingStageTest extends TestCase
     public function test_ac134_deal_purchase_order_list_includes_mixed_statuses_in_po_id_order(): void
     {
         $this->assertPurchasingSchemaExists();
-        $actor = $this->actor('super_admin');
+        $actor = $this->stageHead('purchasing');
         $deal = $this->deal('in_progress');
         $item = $this->item($deal);
 
@@ -521,7 +522,7 @@ class PurchasingStageTest extends TestCase
     public function test_ac135_deal_purchase_order_list_returns_empty_data(): void
     {
         $this->assertPurchasingSchemaExists();
-        $actor = $this->actor('super_admin');
+        $actor = $this->stageHead('purchasing');
         $deal = $this->deal('in_progress');
 
         $this->actingAs($actor, 'sanctum')
@@ -533,7 +534,7 @@ class PurchasingStageTest extends TestCase
     public function test_ac136_deal_purchase_order_list_matches_preview_shape_and_money_format(): void
     {
         $this->assertPurchasingSchemaExists();
-        $actor = $this->actor('super_admin');
+        $actor = $this->stageHead('purchasing');
         $deal = $this->deal('in_progress');
         $item = $this->item($deal);
         $this->directPo($deal, $item, 'draft', 'AC136-DRAFT', '37.50');
@@ -578,7 +579,7 @@ class PurchasingStageTest extends TestCase
             ->getJson($this->createUrl($deal))
             ->assertForbidden();
 
-        $admin = $this->actor('super_admin');
+        $admin = $this->stageHead('purchasing');
         $this->actingAs($admin, 'sanctum')
             ->getJson('/api/v1/order-tracking/deals/99999999/purchase-orders')
             ->assertNotFound();
@@ -587,7 +588,7 @@ class PurchasingStageTest extends TestCase
     public function test_ac138_deal_purchase_order_list_is_read_only(): void
     {
         $this->assertPurchasingSchemaExists();
-        $actor = $this->actor('super_admin');
+        $actor = $this->stageHead('purchasing');
         $deal = $this->deal('in_progress');
         $item = $this->item($deal);
         $this->directPo($deal, $item, 'draft', 'AC138-DRAFT');
@@ -752,7 +753,7 @@ class PurchasingStageTest extends TestCase
             'default_ewt' => false,
         ]);
 
-        $timeline = $this->actingAs($this->actor('super_admin'), 'sanctum')
+        $timeline = $this->actingAs($this->stageHead('purchasing'), 'sanctum')
             ->getJson("/api/v1/order-tracking/deals/{$deal->deal_id}/timeline")
             ->assertOk()
             ->json('data.timeline');
@@ -774,7 +775,7 @@ class PurchasingStageTest extends TestCase
             ->assertForbidden();
 
         $deal->stages()->where('stage', 'purchasing')->update(['status' => 'done']);
-        $this->actingAs($this->actor('super_admin'), 'sanctum')
+        $this->actingAs($this->stageHead('purchasing'), 'sanctum')
             ->patchJson($url, ['ewt' => true])
             ->assertForbidden();
 
@@ -844,7 +845,7 @@ class PurchasingStageTest extends TestCase
 
     public function test_ac186_a_manager_creates_a_restock_po_without_a_deal(): void
     {
-        $actor = $this->actor('dept_head');
+        $actor = $this->stageHead('purchasing');
 
         $response = $this->actingAs($actor, 'sanctum')
             ->postJson(self::RESTOCK_URL, $this->validRestockPayload())
@@ -885,7 +886,7 @@ class PurchasingStageTest extends TestCase
 
     public function test_ac188_restock_required_fields(): void
     {
-        $actor = $this->actor('super_admin');
+        $actor = $this->stageHead('purchasing');
 
         foreach (['supplier_id', 'items', 'items.0.product_id', 'items.0.quantity_ordered', 'items.0.unit_cost'] as $field) {
             $payload = $this->validRestockPayload();
@@ -909,7 +910,7 @@ class PurchasingStageTest extends TestCase
             'total' => '1.00',
         ];
 
-        $this->actingAs($this->actor('super_admin'), 'sanctum')
+        $this->actingAs($this->stageHead('purchasing'), 'sanctum')
             ->postJson(self::RESTOCK_URL, $payload)
             ->assertCreated()
             ->assertJsonPath('items.0.total', '3751.50')
@@ -924,7 +925,7 @@ class PurchasingStageTest extends TestCase
         $payload['items'][0]['quantity_ordered'] = 4000000000;
         $payload['items'][0]['unit_cost'] = '9999999999999.99';
 
-        $this->actingAs($this->actor('super_admin'), 'sanctum')
+        $this->actingAs($this->stageHead('purchasing'), 'sanctum')
             ->postJson(self::RESTOCK_URL, $payload)
             ->assertUnprocessable()
             ->assertJsonValidationErrors('items.0.unit_cost');
@@ -945,7 +946,7 @@ class PurchasingStageTest extends TestCase
      */
     private function approvedDeal(): array
     {
-        $actor = $this->actor('super_admin');
+        $actor = $this->stageHead('purchasing');
         $deal = $this->deal('in_progress');
         $item = $this->item($deal);
         $this->approvedReview($deal, $actor);

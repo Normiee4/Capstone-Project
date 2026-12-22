@@ -20,6 +20,7 @@ use Tests\TestCase;
 
 class TechnicalStageTest extends TestCase
 {
+    use CreatesStageHeads;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -391,12 +392,12 @@ class TechnicalStageTest extends TestCase
         return $actor;
     }
 
+    /**
+     * Only the Technical head approves technical work (v7.2).
+     */
     private function technicalActor(): User
     {
-        $actor = $this->actor('employee');
-        StageAssignment::create(['user_id' => $actor->id, 'stage' => 'technical']);
-
-        return $actor;
+        return $this->stageHead('technical');
     }
 
     private function deal(string $inventoryStatus): Deal

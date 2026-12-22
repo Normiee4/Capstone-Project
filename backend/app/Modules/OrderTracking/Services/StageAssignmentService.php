@@ -16,6 +16,8 @@ class StageAssignmentService
         if (!in_array($stage, $allowedStages, true)) {
             throw new InvalidArgumentException('Invalid tracking stage.');
         }
+        // An employee works only on their own department's stage (v7.2).
+        abort_if($employee->departmentStage() !== $stage, 422, "The stage is not the employee's department stage.");
 
         $assignment = StageAssignment::firstOrCreate([
             'user_id' => $employee->id,
