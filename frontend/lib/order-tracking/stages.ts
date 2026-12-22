@@ -253,5 +253,6 @@ export function eventActor(event: TimelineEvent): string {
   if (event.type === "stage.mirrored" || event.type === "deal.cancelled") {
     return "Bitrix24"
   }
-  return event.user_id == null ? "System" : `User #${event.user_id}`
+  if (event.user_id == null) return "System"
+  return event.user_name ?? `User #${event.user_id}`
 }

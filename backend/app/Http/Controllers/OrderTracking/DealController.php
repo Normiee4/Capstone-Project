@@ -206,6 +206,7 @@ class DealController extends Controller
             ])
             ->orderBy('created_at')
             ->orderBy('event_id')
+            ->with('actor:id,name')
             ->get()
             ->map(function ($event): array {
                 $timelineEvent = [
@@ -213,6 +214,7 @@ class DealController extends Controller
                     'type' => $event->event_type,
                     'stage' => $event->stage,
                     'user_id' => $event->actor_user_id,
+                    'user_name' => $event->actor?->name,
                     'occurred_at' => $event->created_at?->toISOString(),
                 ];
 

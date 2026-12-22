@@ -61,6 +61,8 @@ class AccountingValidationTest extends TestCase
             ->assertJsonPath('review.remarks', 'Client is up to date')
             ->assertJsonPath('review.service_only', false)
             ->assertJsonPath('review.validated_by', $validator->id)
+            ->assertJsonPath('review.validated_by_name', $validator->name)
+            ->assertJsonPath('review.approved_by_name', null)
             ->assertJsonPath('review.approved_by', null)
             ->assertJsonPath('review.held_at', null)
             ->assertJsonPath('warnings', []);
@@ -68,8 +70,9 @@ class AccountingValidationTest extends TestCase
         $this->assertSame(['review', 'warnings'], array_keys($response->json()));
         $this->assertSame([
             'deal_review_id', 'deal_id', 'remarks', 'service_only',
-            'validated_by', 'validated_at', 'approved_by', 'approved_at',
-            'hold_reason', 'held_by', 'held_at',
+            'validated_by', 'validated_by_name', 'validated_at',
+            'approved_by', 'approved_by_name', 'approved_at',
+            'hold_reason', 'held_by', 'held_by_name', 'held_at',
         ], array_keys($response->json('review')));
         $this->assertNotEmpty($response->json('review.validated_at'));
         $this->assertSame(1, DB::table('deal_reviews')->where('deal_id', $deal->deal_id)->count());

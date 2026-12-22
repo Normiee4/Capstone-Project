@@ -91,11 +91,14 @@ export interface AccountingReview {
   remarks: string | null
   service_only: boolean
   validated_by: number | null
+  validated_by_name: string | null
   validated_at: string | null
   approved_by: number | null
+  approved_by_name: string | null
   approved_at: string | null
   hold_reason: string | null
   held_by: number | null
+  held_by_name: string | null
   held_at: string | null // set while the deal is on hold
 }
 
@@ -532,6 +535,7 @@ export interface TimelineEvent {
   type: TimelineEventType
   stage: StageKey
   user_id: number | null // null = system
+  user_name: string | null
   occurred_at: string
   reason?: string | null // only review.returned and review.held
   bitrix_stage_id?: string | null // only stage.mirrored
