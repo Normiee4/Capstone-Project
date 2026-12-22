@@ -12,8 +12,8 @@ use App\Modules\OrderTracking\Services\DealImportService;
 use App\Modules\OrderTracking\Services\DealSource;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Database\QueryException;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
@@ -450,9 +450,7 @@ class DealImportTest extends TestCase
     {
         $this->app->instance(DealSource::class, new class($payload) implements DealSource
         {
-            public function __construct(private readonly array $payload)
-            {
-            }
+            public function __construct(private readonly array $payload) {}
 
             public function fetchByBitrixDealId(string $bitrixDealId): array
             {

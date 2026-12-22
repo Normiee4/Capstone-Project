@@ -13,7 +13,7 @@ class StageAssignmentService
     {
         $this->guard($actor, $employee);
         $allowedStages = ['lead_crm', 'accounting', 'purchasing', 'inventory', 'technical', 'invoice', 'delivery', 'collection'];
-        if (!in_array($stage, $allowedStages, true)) {
+        if (! in_array($stage, $allowedStages, true)) {
             throw new InvalidArgumentException('Invalid tracking stage.');
         }
         // An employee works only on their own department's stage (v7.2).
@@ -39,7 +39,7 @@ class StageAssignmentService
 
     private function guard(User $actor, User $employee): void
     {
-        if (!$actor->hasAction(Action::TRACKING_ASSIGN, $employee)) {
+        if (! $actor->hasAction(Action::TRACKING_ASSIGN, $employee)) {
             abort(403);
         }
     }

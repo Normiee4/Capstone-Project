@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Action;
 use App\Support\ScopeResolvable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -97,7 +98,7 @@ class User extends Authenticatable
             return true;
         }
 
-        if ($action === \App\Support\Action::TRACKING_ASSIGN && $target instanceof self) {
+        if ($action === Action::TRACKING_ASSIGN && $target instanceof self) {
             $targetRole = $target->role;
             if ($targetRole === null || $targetRole->role_name !== 'employee') {
                 return false;

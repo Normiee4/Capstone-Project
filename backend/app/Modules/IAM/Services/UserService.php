@@ -12,17 +12,14 @@ class UserService
     /**
      * Create a new class instance.
      */
-    public function __construct(private AuditService $audit)
-    {
-
-    }
-
+    public function __construct(private AuditService $audit) {}
 
     // business logics on how audit logging of user actions works
-    public function create(array $data) : User
+    public function create(array $data): User
     {
-        $user = User::create($data); 
+        $user = User::create($data);
         $this->audit->log('user.created', $user);
+
         return $user;
     }
 
@@ -45,6 +42,7 @@ class UserService
         $this->audit->log('user.updated', $user, [
             'changes' => Arr::except($user->getChanges(), ['password', 'updated_at']),
         ] + ($user->wasChanged('password') ? ['password_changed' => true] : []));
+
         return $user;
     }
 

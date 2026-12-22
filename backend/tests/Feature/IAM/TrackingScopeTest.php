@@ -25,6 +25,7 @@ class TrackingScopeTest extends TestCase
     use RefreshDatabase;
 
     protected Department $deptA;
+
     protected Department $deptB;
 
     protected function setUp(): void

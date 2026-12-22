@@ -14,7 +14,9 @@ class DealStage extends Model implements ScopeResolvable
     use HasFactory;
 
     protected $primaryKey = 'deal_stage_id';
+
     protected $keyType = 'int';
+
     public $incrementing = true;
 
     protected $fillable = ['deal_id', 'stage', 'status', 'started_at', 'completed_at'];
@@ -31,7 +33,7 @@ class DealStage extends Model implements ScopeResolvable
 
     public function resolveScope(User $user, string $action, string $scope): bool
     {
-        if (!in_array($action, [Action::TRACKING_ACT, Action::TRACKING_STAGE_APPROVE, Action::TRACKING_STAGE_MOVE], true)) {
+        if (! in_array($action, [Action::TRACKING_ACT, Action::TRACKING_STAGE_APPROVE, Action::TRACKING_STAGE_MOVE], true)) {
             return false;
         }
         if ($scope === 'all') {
