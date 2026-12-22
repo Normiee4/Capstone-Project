@@ -12,6 +12,7 @@ class StageEvent extends Model
     public $timestamps = false;
 
     protected $primaryKey = 'event_id';
+
     protected $fillable = ['deal_id', 'stage', 'event_type', 'actor_user_id', 'payload', 'created_at'];
 
     protected function casts(): array
@@ -38,7 +39,7 @@ class StageEvent extends Model
 
             if ($event->stage !== 'lead_crm'
                 || $event->event_type !== 'check.failed'
-                || !$hasFailureReference) {
+                || ! $hasFailureReference) {
                 throw new InvalidArgumentException(
                     'A stage event without a deal is only valid for a failed Lead CRM import.',
                 );
