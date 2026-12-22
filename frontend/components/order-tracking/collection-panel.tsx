@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/workspace-ui"
 import {
   CERT_2307_LABELS,
-  COLLECTION_STATUS_META,
+  collectionStatusMeta,
   STAGE_STATUS_META,
   agingState,
 } from "@/lib/order-tracking/stages"
@@ -150,7 +150,11 @@ export function CollectionPanel() {
 }
 
 function Balance({ collection }: { collection: Collection }) {
-  const meta = COLLECTION_STATUS_META[collection.status]
+  const meta = collectionStatusMeta(
+    collection.status,
+    collection.unpaid_amount,
+    collection.cert_2307_status
+  )
   const aging = agingState(collection.aging)
   const hasWithholding = collection.cert_2307_status !== "not_required"
 

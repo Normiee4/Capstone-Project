@@ -16,7 +16,7 @@ import { saveBlob, toIsoDate } from "@/lib/order-tracking/download"
 import { useUnpaidReport } from "@/lib/order-tracking/queries"
 import {
   CERT_2307_LABELS,
-  COLLECTION_STATUS_META,
+  collectionStatusMeta,
   agingState,
 } from "@/lib/order-tracking/stages"
 import type { UnpaidReportRow } from "@/lib/order-tracking/types"
@@ -176,7 +176,11 @@ function ReportTable({ rows }: { rows: UnpaidReportRow[] }) {
         </thead>
         <tbody className="divide-y divide-border-soft">
           {rows.map((row) => {
-            const status = COLLECTION_STATUS_META[row.status]
+            const status = collectionStatusMeta(
+              row.status,
+              row.unpaid,
+              row.cert_2307_status
+            )
             const aging = agingState(row.aging)
             return (
               <tr

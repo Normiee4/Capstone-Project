@@ -217,6 +217,19 @@ export const COLLECTION_STATUS_META: Record<
   paid: { tone: "ok", label: "Paid" },
 }
 
+// The server keeps a deal "partial" until the 2307 arrives, even when nothing
+// is owed; say that instead of "Partly paid".
+export function collectionStatusMeta(
+  status: CollectionStatus,
+  unpaid: string,
+  cert2307: Cert2307Status
+): { tone: Tone; label: string } {
+  if (status === "partial" && Number(unpaid) === 0 && cert2307 === "pending") {
+    return { tone: "warn", label: "Paid, waiting for the 2307" }
+  }
+  return COLLECTION_STATUS_META[status]
+}
+
 export const CERT_2307_LABELS: Record<Cert2307Status, string> = {
   not_required: "Not needed",
   pending: "Waiting for the 2307",
