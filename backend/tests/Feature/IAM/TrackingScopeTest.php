@@ -39,6 +39,37 @@ class TrackingScopeTest extends TestCase
         $this->deptB = Department::factory()->create();
     }
 
+    public function test_au17_an_employee_acts_on_a_deal_stage_only_while_handling_it(): void
+    {
+        $this->deptA->update(['stage' => 'delivery']);
+        $employee = $this->actor('employee', $this->deptA);
+        $other = $this->actor('employee', $this->deptA);
+        StageAssignment::create(['user_id' => $employee->id, 'stage' => 'delivery']);
+        StageAssignment::create(['user_id' => $other->id, 'stage' => 'delivery']);
+        $deal = $this->deal();
+        $stage = DealStage::create(['deal_id' => $deal->deal_id, 'stage' => 'delivery', 'status' => 'in_progress']);
+
+        $this->assertFalse($employee->hasAction(Action::TRACKING_ACT, $stage));
+        $stage->update(['handler_user_id' => $other->id]);
+        $this->assertFalse($employee->hasAction(Action::TRACKING_ACT, $stage));
+        $stage->update(['handler_user_id' => $employee->id]);
+        $this->assertTrue($employee->hasAction(Action::TRACKING_ACT, $stage));
+    }
+
+    public function test_au18_unsaved_stages_and_heads_ignore_the_handler(): void
+    {
+        $this->deptA->update(['stage' => 'delivery']);
+        $employee = $this->actor('employee', $this->deptA);
+        $other = $this->actor('employee', $this->deptA);
+        $head = $this->actor('dept_head', $this->deptA);
+        StageAssignment::create(['user_id' => $employee->id, 'stage' => 'delivery']);
+        $deal = $this->deal();
+        $stage = DealStage::create(['deal_id' => $deal->deal_id, 'stage' => 'delivery', 'status' => 'in_progress', 'handler_user_id' => $other->id]);
+
+        $this->assertTrue($employee->hasAction(Action::TRACKING_ACT, new DealStage(['stage' => 'delivery'])));
+        $this->assertTrue($head->hasAction(Action::TRACKING_ACT, $stage));
+    }
+
     private function actor(string $roleName, ?Department $department = null): User
     {
         return User::factory()->create([
@@ -132,8 +163,9 @@ class TrackingScopeTest extends TestCase
         $employee = $this->actor('employee', $this->deptA);
         StageAssignment::create(['user_id' => $employee->id, 'stage' => 'purchasing']);
         $deal = $this->deal();
-        $purchasing = DealStage::create(['deal_id' => $deal->deal_id, 'stage' => 'purchasing', 'status' => 'in_progress']);
-        $inventory = DealStage::create(['deal_id' => $deal->deal_id, 'stage' => 'inventory', 'status' => 'not_started']);
+        // Since v1.4 the employee must also handle the deal's stage.
+        $purchasing = DealStage::create(['deal_id' => $deal->deal_id, 'stage' => 'purchasing', 'status' => 'in_progress', 'handler_user_id' => $employee->id]);
+        $inventory = DealStage::create(['deal_id' => $deal->deal_id, 'stage' => 'inventory', 'status' => 'not_started', 'handler_user_id' => $employee->id]);
 
         $this->assertTrue($employee->hasAction(Action::TRACKING_ACT, $purchasing));
         $this->assertFalse($employee->hasAction(Action::TRACKING_ACT, $inventory));
@@ -242,6 +274,7 @@ class TrackingScopeTest extends TestCase
             'deal_id' => $deal->deal_id,
             'stage' => 'technical',
             'status' => 'in_progress',
+            'handler_user_id' => $employee->id,
         ]);
         $inventory = DealStage::create([
             'deal_id' => $deal->deal_id,

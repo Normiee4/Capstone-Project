@@ -25,6 +25,7 @@ class ReceivingReportTest extends TestCase
 {
     use CreatesCatalog;
     use CreatesStageHeads;
+    use HandlesDeals;
     use RefreshDatabase;
 
     private const URL = '/api/v1/order-tracking';
@@ -340,6 +341,7 @@ class ReceivingReportTest extends TestCase
     {
         $user = $this->user('employee');
         StageAssignment::create(['user_id' => $user->id, 'stage' => $stage]);
+        $this->handleStage($user, $stage);
         $this->actingAs($user, 'sanctum');
 
         return $user;

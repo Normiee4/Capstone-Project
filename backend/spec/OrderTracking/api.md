@@ -8,7 +8,7 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 
 | Method | Endpoint | Auth / Middleware | Request | Response |
 | --- | --- | --- | --- | --- |
-| `GET` | `/deals` | `can:tracking.view` | Query: `stage`, `status`, `q` (deal number), `page` | `200` paginated deals with per-stage status, scoped by role |
+| `GET` | `/deals` | `can:tracking.view` | Query: `stage`, `status`, `q` (deal number), `page`, `handled_by` (`me` or `none`, needs `stage`, v7.5) | `200` paginated deals with per-stage status and `handler` (v7.5), scoped by role; `422` `handled_by` without `stage` or with `lead_crm` |
 | `GET` | `/deals/{deal}` | `can:tracking.view,deal` | | `200` deal, items, `deal_stages`, derived overall status |
 | `GET` | `/deals/{deal}/timeline` | `can:tracking.view,deal` | | `200` `stage_events` in order (history) |
 | `GET` | `/deals/{deal}/purchase-orders` | `can:tracking.view,deal` | | `200` `{"data":[...]}`; every PO for the deal in every status, ordered by `po_id` ascending; each entry uses exactly the existing PO preview shape; `{"data":[]}` for a deal with no POs; `401` unauthenticated, `403` unauthorized, `404` unknown deal |
@@ -69,7 +69,8 @@ Prefix `/api/v1/order-tracking`. All routes use `auth:sanctum`, `user.active` pl
 | `POST` | `/import-failures/{failure}/retry` | `can:tracking.import.retry` | | `200` (re-runs Lead CRM checks) or `422` (fails again, notify); `503` if the deal has no registry record or Bitrix24 cannot be read, without changing the failure |
 | `GET` | `/lookups/{type}` | `can:tracking.view` | `type` in `payment-modes`, `payment-terms`, `vat-types`, `withholding-rates`, `brands`, `categories` (the last two also return `code`). For `payment-terms`, query `kind=supplier` or `kind=client` | `200` |
 | `GET` | `/my-stages` | `can:tracking.view` | | `200` `{ "data": [{ "stage", "can_act", "can_approve", "can_move" }] }` for each stage where a flag is true, in stage order (v7.2, breaking; was the assigned stages only). The UI shows stage buttons from these flags only |
-| `GET` | `/dashboard` | `can:tracking.view` (v7.4) | | `200` the caller's stage dashboard: `role`, `stage`, `assigned`, `period`, `kpis` and `needs_action`. See `dashboards.md` |
+| `GET` | `/dashboard` | `can:tracking.view` (v7.4) | | `200` the caller's stage dashboard: `role`, `stage`, `assigned`, `period`, `kpis`, `needs_action` and `workload` (v7.5). See `dashboards.md` |
+| `PUT` | `/deals/{deal}/stages/{stage}/handler` | `can:tracking.view`; the caller must be eligible for `{stage}` (v7.5) | `user_id` (required, integer or `null`) | `200` `{ "data": { "deal_id", "stage", "status", "handler" } }`; claims, releases or reassigns as in `deal-handlers.md`; `404` unknown deal or a stage that is not claimable; `403` not eligible, or not allowed for this change; `422` invalid `user_id` or an ineligible new handler; `409` stage not open for handling, or already handled by someone else |
 | `GET` | `/stage-assignments` | `can:tracking.assign` (v7.2) | `department_id` (required for `super_admin`) | `200` `{ "stage", "data": [{ "user_id", "name", "assigned" }] }` for the department's `employee` users; `422` `super_admin` without `department_id` |
 | `PUT` | `/stage-assignments/{user}` | `can:tracking.assign` against `{user}` (v7.2) | `assigned` (required boolean) | `200` the row; `403` not assignable by the actor; `422` the user's department has no stage. Audited as `tracking.assignment.updated` |
 | `GET` | `/stage-assignments` | `can:tracking.assign` | Query: `stage`, `user_id` | `200` assignments the actor may manage (department-limited for `dept_head`) |

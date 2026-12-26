@@ -18,6 +18,7 @@ Until v7.2 a department head held `tracking.act` and `tracking.stage.approve` wi
 - **Approve** is every decision on a deal: Accounting "Approve deal", "Put on hold", "Release hold" and "Return deal" (these already checked `tracking.stage.approve` before v7.2), and Technical "Approve technical work". Employees lose this right in v7.2.
 - **Move** is "Move to next stage" for Accounting to Delivery, and "Close deal" for Collection (below).
 - **Importing deals** (`tracking.import.retry`) is not stage work. A `super_admin` keeps it, because uploading a CSV into a deal-creating registry module is module management, and a `dept_head` keeps it as before.
+- **Handling a deal (v7.5):** an employee works on a deal's stage only while they handle it. The first to claim the deal becomes its handler, and the head may release or reassign it. The head works on any deal of their stage. See `deal-handlers.md`.
 - **Restock POs** belong to Purchasing: only the Purchasing head creates, changes and generates them and records their cheques (`tracking.act` on Purchasing plus `tracking.approve_process`).
 - **Lead CRM** has no actions in Zentra: deals arrive from Bitrix24. Its department gets no stage assignments. Lead CRM employees see the deals they won, as before.
 - **An absent head** is covered through existing user management: a `super_admin` makes another member of the department its head for the time being. No delegation feature is added.

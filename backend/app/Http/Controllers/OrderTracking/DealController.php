@@ -89,6 +89,12 @@ class DealController extends Controller
             'stage' => ['sometimes', 'string', Rule::in(self::STAGE_ORDER)],
             'status' => ['sometimes', 'string', Rule::in(['active', 'completed', 'cancelled'])],
             'q' => ['sometimes', 'string', 'max:100'],
+            // v7.5: the deals open at `stage` that the caller handles, or nobody does.
+            'handled_by' => ['sometimes', 'string', Rule::in(['me', 'none']), function (string $attribute, mixed $value, \Closure $fail) use ($request): void {
+                if (! in_array($request->query('stage'), DealStage::CLAIMABLE, true)) {
+                    $fail('Choose a stage other than Lead CRM to filter by handler.');
+                }
+            }],
             'page' => ['sometimes', 'integer', 'min:1'],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
             'sort' => ['sometimes', 'string', Rule::in([
@@ -101,7 +107,7 @@ class DealController extends Controller
 
         /** @var User $actor */
         $actor = $request->user();
-        $query = Deal::query()->with(['stages']);
+        $query = Deal::query()->with(['stages.handler:id,name']);
         $this->applyVisibility($query, $actor);
 
         if (isset($validated['stage'])) {
@@ -110,6 +116,15 @@ class DealController extends Controller
         }
         if (isset($validated['status'])) {
             $query->where('status', $validated['status']);
+        }
+        if (isset($validated['handled_by'])) {
+            $query->whereHas('stages', fn (Builder $stages) => $stages
+                ->openWork($validated['stage'])
+                ->when(
+                    $validated['handled_by'] === 'me',
+                    fn (Builder $mine) => $mine->where('handler_user_id', $actor->getKey()),
+                    fn (Builder $none) => $none->whereNull('handler_user_id'),
+                ));
         }
         if (isset($validated['q'])) {
             $query->where(fn (Builder $search) => $search
@@ -127,6 +142,7 @@ class DealController extends Controller
             'stage',
             'status',
             'q',
+            'handled_by',
             'per_page',
             'sort',
         ]));
@@ -202,13 +218,25 @@ class DealController extends Controller
                 'cheque.created',
                 'stage.moved',
                 'stage.mirrored',
+                'stage.claimed',
+                'stage.released',
+                'stage.reassigned',
                 'deal.cancelled',
             ])
             ->orderBy('created_at')
             ->orderBy('event_id')
             ->with('actor:id,name')
-            ->get()
-            ->map(function ($event): array {
+            ->get();
+
+        $names = User::query()
+            ->whereIn('id', $events->flatMap(fn ($event) => [
+                $event->payload['from_user_id'] ?? null,
+                $event->payload['to_user_id'] ?? null,
+            ])->filter()->unique()->values())
+            ->pluck('name', 'id');
+
+        $events = $events
+            ->map(function ($event) use ($names): array {
                 $timelineEvent = [
                     'event_id' => $event->event_id,
                     'type' => $event->event_type,
@@ -227,11 +255,21 @@ class DealController extends Controller
                     $timelineEvent['bitrix_stage_id'] = $event->payload['bitrix_stage_id'] ?? null;
                 }
 
+                if (in_array($event->event_type, ['stage.claimed', 'stage.released', 'stage.reassigned'], true)) {
+                    $from = $event->payload['from_user_id'] ?? null;
+                    $to = $event->payload['to_user_id'] ?? null;
+                    $timelineEvent['from_user_id'] = $from;
+                    $timelineEvent['from_user_name'] = $from === null ? null : ($names[$from] ?? null);
+                    $timelineEvent['to_user_id'] = $to;
+                    $timelineEvent['to_user_name'] = $to === null ? null : ($names[$to] ?? null);
+                    $timelineEvent['reason'] = $event->payload['reason'] ?? null;
+                }
+
                 return $timelineEvent;
             })
             ->values();
 
-        $deal->loadMissing(['stages', 'review']);
+        $deal->loadMissing(['stages.handler:id,name', 'review']);
 
         return response()->json([
             'data' => [
@@ -274,7 +312,7 @@ class DealController extends Controller
 
     private function detailResponse(Deal $deal): array
     {
-        $deal->loadMissing(['items', 'stages', 'review', 'salesInvoice']);
+        $deal->loadMissing(['items', 'stages.handler:id,name', 'review', 'salesInvoice']);
         $suggestions = $this->suggestions->forItems($deal->items);
 
         return [
@@ -318,6 +356,7 @@ class DealController extends Controller
             ->map(fn (string $stage): array => [
                 'stage' => $stage,
                 'status' => $stages->get($stage)->status,
+                'handler' => $this->handler($stages->get($stage)),
             ])
             ->values()
             ->all();
@@ -334,9 +373,20 @@ class DealController extends Controller
                 'status' => $stages->get($stage)->status,
                 'started_at' => $stages->get($stage)->started_at?->toISOString(),
                 'completed_at' => $stages->get($stage)->completed_at?->toISOString(),
+                'handler' => $this->handler($stages->get($stage)),
             ])
             ->values()
             ->all();
+    }
+
+    /**
+     * @return array{id: int, name: string}|null
+     */
+    private function handler(DealStage $stage): ?array
+    {
+        $handler = $stage->handler;
+
+        return $handler === null ? null : ['id' => $handler->id, 'name' => $handler->name];
     }
 
     private function salesInvoiceSummary(Deal $deal): ?array

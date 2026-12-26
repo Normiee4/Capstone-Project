@@ -22,6 +22,7 @@ use Tests\TestCase;
 class CollectionStageTest extends TestCase
 {
     use CreatesStageHeads;
+    use HandlesDeals;
     use RefreshDatabase;
 
     private const COLLECTION_KEYS = [
@@ -471,7 +472,7 @@ class CollectionStageTest extends TestCase
         $actor = $this->actor('employee');
         StageAssignment::create(['user_id' => $actor->id, 'stage' => 'collection']);
 
-        return $actor;
+        return $this->handleStage($actor, 'collection');
     }
 
     private function deal(string $collectionStatus = 'in_progress', ?User $owner = null): Deal

@@ -21,6 +21,7 @@ use Tests\TestCase;
 class TechnicalStageTest extends TestCase
 {
     use CreatesStageHeads;
+    use HandlesDeals;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -195,6 +196,7 @@ class TechnicalStageTest extends TestCase
         $this->assertEquals($before, $this->technicalSnapshot($deal));
 
         $actor = $this->inventoryActor();
+        $before = $this->technicalSnapshot($deal); // the actor now handles Inventory
         $this->actingAs($actor, 'sanctum')
             ->postJson("/api/v1/order-tracking/deals/{$deal->deal_id}/inventory/route", [])
             ->assertUnprocessable();
@@ -389,7 +391,7 @@ class TechnicalStageTest extends TestCase
         $actor = $this->actor('employee');
         StageAssignment::create(['user_id' => $actor->id, 'stage' => 'inventory']);
 
-        return $actor;
+        return $this->handleStage($actor, 'inventory');
     }
 
     /**

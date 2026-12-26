@@ -24,6 +24,7 @@ use App\Http\Controllers\OrderTracking\LookupController;
 use App\Http\Controllers\OrderTracking\ProductController;
 use App\Http\Controllers\OrderTracking\PurchaseOrderController;
 use App\Http\Controllers\OrderTracking\StageAssignmentController;
+use App\Http\Controllers\OrderTracking\StageHandlerController;
 use App\Http\Controllers\OrderTracking\StageMoveController;
 use App\Http\Controllers\OrderTracking\SupplierController;
 use App\Http\Controllers\OrderTracking\TechnicalController;
@@ -140,6 +141,8 @@ Route::prefix('v1')->group(function () {
             Route::get('/reports/unpaid', [CollectionController::class, 'unpaidReport'])
                 ->middleware('can:tracking.view');
             Route::post('/deals/{deal}/stages/{stage}/move', [StageMoveController::class, 'move']);
+            Route::put('/deals/{deal}/stages/{stage}/handler', [StageHandlerController::class, 'update'])
+                ->middleware('can:tracking.view');
             Route::post('/deals/{deal}/stages/{stage}/comments', [CommentController::class, 'store'])
                 ->middleware('can:tracking.view,deal');
             Route::get('/deals/{deal}/comments', [CommentController::class, 'index'])

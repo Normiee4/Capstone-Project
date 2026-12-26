@@ -1,7 +1,7 @@
 # Auth, Roles & Permissions Specification
 
 - **Status:** `Implemented` (the Order Tracking extension in Section 4A is `Draft`: spec updated, not yet implemented)
-- **Version:** `v1.2` (modified: Order Tracking access added; see Revision History)
+- **Version:** `v1.4` (modified: deal handlers for Order Tracking; see Revision History)
 - **Module / Domain:** `IAM` (`Auth`, `Roles`, `Permissions`, `Users`)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -11,6 +11,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v1.4 | **Modified (2026-12-26). Breaking.** Deal handlers for Order Tracking (`OrderTracking/deal-handlers.md`, v7.5). The `own` rule of `tracking.act` on a saved `DealStage` also requires the stage's `handler_user_id` to be the user, so an employee works on a deal only while handling it. Checks on an unsaved `DealStage` (no deal) are unchanged. `department` is unchanged. AU-17 and AU-18 are added. | 4A, 8 |
 | v1.3 | **Modified (2026-12-21). Breaking.** Department access for Order Tracking (`OrderTracking/department-access.md`, v7.2). `departments` gains `stage`. New action `tracking.stage.move`. `dept_head` acts, approves and moves only on their department's stage (scope `department`); `employee` keeps `tracking.act` (`own`, through an assignment) and loses `tracking.stage.approve`; `super_admin` keeps `tracking.view`, `tracking.import.retry` and `tracking.assign` only. Section 4A gains the `department` rule for `DealStage`. AU-07 is restated; AU-13 to AU-16 are added. | 3, 4, 4A, 8 |
 | v1.2 | **Modified.** Added the Order Tracking extension: six `tracking.*` actions, seeded permission rows, scope resolution for deals and stages (Section 4A), stage assignment management (`tracking.assign`), user story 8 and acceptance tests AU-01 to AU-12. | 2, 3, 4, 4A, 5, 6, 7, 8 |
 | v1.1 | Previous version (implemented): authentication, token refresh, password reset, role-based permissions and user management. | all |
@@ -135,7 +136,7 @@ The last four rows are the Order Tracking additions (Draft). Sales employees are
 | Action | Target | `all` | `own` |
 | --- | --- | --- | --- |
 | `tracking.view` | `Deal` | `true` | `true` if `deals.sales_owner_user_id` equals the user's id, **or** the user has at least one `stage_assignments` row (stage staff view every deal, read-only) |
-| `tracking.act` | `DealStage` | `true` | `true` only if the user has a `stage_assignments` row for that `DealStage`'s `stage`. v1.3: `department` is `true` only if the user's department `stage` equals the `DealStage`'s `stage` |
+| `tracking.act` | `DealStage` | `true` | `true` only if the user has a `stage_assignments` row for that `DealStage`'s `stage`, and (v1.4) for a saved `DealStage` its `handler_user_id` is the user. v1.3: `department` is `true` only if the user's department `stage` equals the `DealStage`'s `stage`, whoever the handler is |
 | `tracking.stage.approve`, `tracking.stage.move` (v1.3) | `DealStage` | `true` | never granted with `own`. `department`: `true` only if the user's department `stage` equals the `DealStage`'s `stage` |
 | `tracking.approve_process`, `tracking.import.retry` | none or `Deal` | `true` | `false` (never granted with `own`) |
 | `tracking.assign` | `User` (the employee being assigned) | `true` | default rules apply: `department` = same `department_id`; the target must have the `employee` role |
@@ -234,6 +235,8 @@ The last four rows are the Order Tracking additions (Draft). Sales employees are
 | AU-14 | A `super_admin` (v1.3) | `tracking.act`, `tracking.stage.approve` and `tracking.stage.move` on any `DealStage` | `false` |
 | AU-15 | An `employee` assigned to `inventory` (v1.3) | `tracking.act`, `tracking.stage.approve` and `tracking.stage.move` on an `inventory` `DealStage` | `true`, `false`, `false` |
 | AU-16 | A `dept_head` with no department, or whose department has no `stage` (v1.3) | `tracking.act` on any `DealStage` | `false` |
+| AU-17 | An `employee` assigned to `delivery` (v1.4) | `tracking.act` on a saved `delivery` `DealStage` with no handler, with another handler, and with the employee as handler | `false`, `false`, `true` |
+| AU-18 | The same employee, and the Delivery `dept_head` (v1.4) | `tracking.act` on an unsaved `delivery` `DealStage`; the head on a saved one handled by someone else | `true`; `true` |
 
 Extend `tests/Feature/IAM/UserAuthorizationTest.php` with these cases (or add `tests/Feature/IAM/TrackingScopeTest.php`).
 
