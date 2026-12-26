@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v7.3` (modified: timeline events and the Accounting review carry user names; see Revision History)
+- **Version:** `v7.4` (modified: stage dashboards on the workspace Overview; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -16,6 +16,7 @@
 - [cross-cutting.md](cross-cutting.md) - Section 3A, features used by every stage (v7.0)
 - [bitrix-mirror.md](bitrix-mirror.md) - Section 3A, Bitrix24 stage mirror (v7.1, slice H)
 - [department-access.md](department-access.md) - Section 3A, department access and head sign-off (v7.2, slice I)
+- [dashboards.md](dashboards.md) - Section 3A, stage dashboards (v7.4, slice J)
 - [api.md](api.md) - Section 5, API Endpoints & Contracts
 - [acceptance-criteria.md](acceptance-criteria.md) - Section 8, Verification & Test Cases
 - [open-items.md](open-items.md) - Section 9, Open Items
@@ -26,6 +27,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v7.4 | **Modified (2026-12-26).** Slice J, **stage dashboards** (`dashboards.md`). The workspace Overview shows department heads and employees at most 4 KPIs and a list of up to 5 deals for their department's stage, from `GET /order-tracking/dashboard`, instead of counts of imported registry records. Additive: no field is removed or renamed. Two dashboard targets are added to `config/order_tracking.php`. Open Item 89 and AC-331 to AC-340 are added. | 3A, 5, 8, 9 |
 | v7.3 | **Modified (2026-12-22).** Names next to user ids, so the deal page shows people instead of "User #8". (1) Each timeline event adds `user_name` after `user_id` (`null` for system events). (2) The review shape adds `validated_by_name`, `approved_by_name` and `held_by_name` after their ids. Additive: no field is removed or renamed. | 5 |
 | v7.2 | **Modified (2026-12-21). Breaking.** Slice I, **department access and head sign-off** (`department-access.md`). Each department owns one stage (`departments.stage`). Employees work only on their own department's stage once assigned; the department head alone approves and moves a deal on from their stage (new action `tracking.stage.move`); super admins are read-only in Order Tracking. Collection gets a head-pressed **Close deal**: full payment makes Collection `ready` instead of completing the deal. New assignment endpoints let heads assign their employees. **Breaking changes:** (1) `dept_head` loses scope `all` on `tracking.act` and `tracking.stage.approve` and gets `department`; (2) `employee` loses `tracking.stage.approve`; (3) `super_admin` loses `tracking.act`, `tracking.stage.approve` and `tracking.approve_process` (it keeps `tracking.import.retry`, as importing deals is registry work), and restock POs become the Purchasing head's; (4) `POST /deals/{deal}/stages/{stage}/move` checks `tracking.stage.move`, and accepts `collection`; (5) a fully paid invoice leaves Collection `ready`; (6) `GET /my-stages` returns per-stage `can_act`, `can_approve` and `can_move`. The Bitrix24 mirror is exempt. An audit confirmed a `ready` stage cannot go stale, so `StageReady` is unchanged. Open Item 77 is resolved; Open Item 88 is added. AC-314 to AC-330 are added. Event pattern: Laravel events (Observer) as before; `ARCHITECTURE.md` is corrected to match. | 3, 3A, 5, 7, 8, 9 |
 | v7.1 | **Modified (2026-12-21).** Slice H, the **Bitrix24 stage mirror**. Bitrix24 calls `POST /bitrix24/events` on `ONCRMDEALUPDATE`; a queued job reads the deal with `crm.deal.get` and moves the Zentra deal forward to the matching Operation Process (category `1`) stage. Inbound and one way: Zentra never writes to Bitrix24. Only deals Zentra already imported. Mirrored moves skip all checks, set skipped stages `done`, write `stage.mirrored`, and never move a deal backwards. A title containing "cancel" cancels the deal. Mirroring Bitrix24 "Done" completes a deal even with no payments recorded in Zentra. The endpoint checks `BITRIX24_APP_TOKEN` and is rate limited. This reverses the v5.0 rule that the deal's current CRM stage is not consulted. The "Move to next stage" checklist item is restated. Open Items 84 to 87 are added. | 3, 3A, 5, 7, 8, 9 |

@@ -13,6 +13,7 @@ use App\Http\Controllers\OrderTracking\Bitrix24EventController;
 use App\Http\Controllers\OrderTracking\ChequeController;
 use App\Http\Controllers\OrderTracking\CollectionController;
 use App\Http\Controllers\OrderTracking\CommentController;
+use App\Http\Controllers\OrderTracking\DashboardController;
 use App\Http\Controllers\OrderTracking\DealController;
 use App\Http\Controllers\OrderTracking\DeliveryController;
 use App\Http\Controllers\OrderTracking\ImportFailureController;
@@ -60,6 +61,8 @@ Route::prefix('v1')->group(function () {
             Route::get('/lookups/{type}', [LookupController::class, 'show'])
                 ->middleware('can:tracking.view');
             Route::get('/my-stages', [DealController::class, 'myStages'])
+                ->middleware('can:tracking.view');
+            Route::get('/dashboard', [DashboardController::class, 'show'])
                 ->middleware('can:tracking.view');
             Route::get('/stage-assignments', [StageAssignmentController::class, 'index'])
                 ->middleware('can:tracking.assign');

@@ -364,6 +364,16 @@
 | AC-328 | An assigned employee | Their department changes | Their old stage's assignment is removed in the same update |
 | AC-329 | The Inventory head, an assigned Inventory employee, and a `super_admin` | `GET /my-stages` | Head: `inventory` with all three flags true; employee: `inventory` with only `can_act`; super admin: an empty list |
 | AC-330 | A mirrored move to Delivery, and to Bitrix24 "Done" | The job runs | Stages move and the deal completes as in v7.1, with no head and no permission check |
+| AC-331 | The Accounting head; deals at Accounting `in_progress`, `returned` and `ready`, and one `cancelled` | `GET /dashboard` | `open` counts the `in_progress` and `returned` deals, `sign_off` counts the `ready` deal, and the cancelled deal is in neither |
+| AC-332 | The Accounting head; an `in_progress` deal with a validated review, not approved and not on hold, and one on hold | `GET /dashboard` | `sign_off` counts the validated deal and not the held one |
+| AC-333 | The Purchasing head; an open deal started 3 days ago | `GET /dashboard` | `open` detail is "Oldest has waited 3 days" and `alert` is `true` with the default target of 2 days |
+| AC-334 | The Inventory head; Inventory rows moved on 10 days ago and 40 days ago | `GET /dashboard` | `moved` is 1 with `previous` 1, and `cycle_time` is their mean hours for each period |
+| AC-335 | The Collection head; an overdue unpaid invoice, a not-yet-due one, and a payment 5 days ago | `GET /dashboard` | `unpaid` sums both invoices, `overdue` sums the overdue one with `alert` `true`, and `collected` is the payment |
+| AC-336 | An Accounting employee who is assigned, and one who is not | `GET /dashboard` | Assigned: `queue`, `done` and `mentions`, with `assigned: true`; not assigned: `assigned: false` and no KPIs |
+| AC-337 | An assigned Delivery employee who scheduled one delivery 2 days ago and commented on another deal | `GET /dashboard` | `done` is 1: comments are not work |
+| AC-338 | A Lead CRM employee with one active deal, one completed 5 days ago and another employee's deal | `GET /dashboard` | `active` 1 and `completed` 1; the other employee's deal is not counted |
+| AC-339 | A super admin, and a head whose department has no stage | `GET /dashboard` | `stage: null`, empty `kpis` and `needs_action` |
+| AC-340 | The Accounting head with 7 open deals | `GET /dashboard` | `needs_action` lists 5, the oldest first, each with `waiting_days` |
 
 Manual import and read-contract verification for this slice:
 - [ ] Synthetic JSON deals import through `POST /deals` and business-invalid values create `import_failures` with `422` responses.
