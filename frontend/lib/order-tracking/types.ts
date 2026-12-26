@@ -551,6 +551,39 @@ export interface TimelineResponse {
   }
 }
 
+// The stage dashboard on the workspace Overview (dashboards.md, v7.4).
+export type DashboardKpiUnit = "count" | "hours" | "money"
+
+export interface DashboardKpi {
+  key: string
+  label: string
+  unit: DashboardKpiUnit
+  /** count: integer; hours: one decimal or null; money: "1234.50". */
+  value: number | string | null
+  previous: number | string | null
+  detail: string | null
+  alert: boolean
+}
+
+export interface NeedsActionDeal {
+  deal_id: number
+  deal_number: string
+  client_name: string | null
+  stage: StageKey | null
+  stage_status: StageStatus | null
+  waiting_since: string
+  waiting_days: number
+}
+
+export interface StageDashboard {
+  role: "dept_head" | "employee" | string | null
+  stage: StageKey | null
+  assigned: boolean | null
+  period: { from: string; to: string; days: number }
+  kpis: DashboardKpi[]
+  needs_action: NeedsActionDeal[]
+}
+
 // What the user may do on a stage (v7.2). The server lists only stages where
 // one flag is true.
 export interface MyStage {

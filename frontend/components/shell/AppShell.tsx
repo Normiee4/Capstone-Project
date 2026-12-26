@@ -97,7 +97,7 @@ function getPageMeta(pathname: string, moduleName?: string) {
   if (pathname === "/") {
     return {
       title: "Overview",
-      subtitle: "Shared metrics across every registered module",
+      subtitle: "The numbers that matter for your role",
     }
   }
   if (pathname.startsWith("/pipeline")) {
@@ -110,8 +110,7 @@ function getPageMeta(pathname: string, moduleName?: string) {
   if (pathname === "/workspace") {
     return {
       title: "Workspace overview",
-      subtitle:
-        "Registered modules, department KPIs, and connected external systems",
+      subtitle: "The numbers that matter for your role",
     }
   }
   if (
