@@ -41,6 +41,7 @@ import type {
   MyStage,
   DepartmentOption,
   StageAssignmentList,
+  StageDashboard,
   StageAssignmentRow,
   PrintableCheque,
   PrintableDocument,
@@ -77,6 +78,7 @@ export const otKeys = {
   deal: (id: string) => [...otKeys.all, "deal", id] as const,
   timeline: (id: string) => [...otKeys.all, "timeline", id] as const,
   myStages: () => [...otKeys.all, "my-stages"] as const,
+  dashboard: () => [...otKeys.all, "dashboard"] as const,
   departments: () => ["departments"] as const,
   stageAssignments: (departmentId: number | null) =>
     [...otKeys.all, "stage-assignments", departmentId] as const,
@@ -161,6 +163,15 @@ export function useTimeline(id: string) {
     queryKey: otKeys.timeline(id),
     queryFn: () => orderTrackingApi.timeline(id),
     enabled: !!id,
+  })
+}
+
+export function useStageDashboard(enabled = true) {
+  return useQuery<StageDashboard, ApiError>({
+    queryKey: otKeys.dashboard(),
+    queryFn: () => orderTrackingApi.dashboard(),
+    enabled,
+    staleTime: 60_000,
   })
 }
 

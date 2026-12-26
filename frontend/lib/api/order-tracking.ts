@@ -28,6 +28,7 @@ import type {
   MyStage,
   DepartmentOption,
   StageAssignmentList,
+  StageDashboard,
   StageAssignmentRow,
   PrintableCheque,
   PrintableDocument,
@@ -107,6 +108,10 @@ export const orderTrackingApi = {
       `/order-tracking/deals/${dealId}/timeline`
     )
     return res.data
+  },
+
+  dashboard() {
+    return apiRequest<StageDashboard>("/order-tracking/dashboard")
   },
 
   async myStages() {
