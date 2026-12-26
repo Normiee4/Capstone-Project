@@ -17,6 +17,7 @@ import type {
   ConfirmDeliveryResponse,
   ApproveTechnicalResponse,
   ApproveResponse,
+  StageHandlerResponse,
   CreatePoPayload,
   CreateProductPayload,
   CreateProductResponse,
@@ -338,6 +339,20 @@ export function useIssueInvoice(dealId: string) {
           queryKey: otKeys.timeline(dealId),
         })
       }
+    },
+  })
+}
+
+export function useSetStageHandler(dealId: string, stage: StageKey) {
+  const queryClient = useQueryClient()
+  return useMutation<StageHandlerResponse["data"], ApiError, number | null>({
+    mutationFn: (userId) =>
+      orderTrackingApi.setStageHandler(dealId, stage, userId),
+    retry: false,
+    onSuccess: () => invalidateDeal(queryClient),
+    onError: (error) => {
+      // 409: someone claimed it first or the stage moved on; show the latest.
+      if (error.status === 409) invalidateDeal(queryClient)
     },
   })
 }

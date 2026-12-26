@@ -107,6 +107,9 @@ export const EVENT_LABELS: Record<TimelineEventType, string> = {
   "technical.approved": "Technical work approved",
   "stage.moved": "Moved to the next stage",
   "stage.mirrored": "Moved in Bitrix24",
+  "stage.claimed": "Claimed this deal",
+  "stage.released": "Released this deal",
+  "stage.reassigned": "Gave this deal to someone else",
   "deal.cancelled": "Deal cancelled in Bitrix24",
 }
 
@@ -257,6 +260,24 @@ export function eventLabel(event: TimelineEvent): string {
     return event.bitrix_stage_id === BITRIX_DONE_STAGE
       ? "Marked done in Bitrix24"
       : `Moved to ${STAGE_LABELS[event.stage]} in Bitrix24`
+  }
+  // Handler changes (v7.5) name the people involved.
+  const from = event.from_user_name ?? "someone"
+  const to = event.to_user_name ?? "someone"
+  if (event.type === "stage.released") {
+    if (event.reason === "unassigned") {
+      return `Released from ${from}, who is no longer assigned here`
+    }
+    return event.from_user_id === event.user_id
+      ? "Released this deal"
+      : `Released this deal from ${from}`
+  }
+  if (event.type === "stage.reassigned") {
+    if (event.to_user_id === event.user_id)
+      return `Took over this deal from ${from}`
+    return event.from_user_id == null
+      ? `Gave this deal to ${to}`
+      : `Gave this deal from ${from} to ${to}`
   }
   return EVENT_LABELS[event.type]
 }

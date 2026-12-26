@@ -74,7 +74,8 @@ export function OrderTimeline({
                       {dateTime(event.occurred_at)}
                     </time>
                   </p>
-                  {event.reason ? (
+                  {/* "unassigned" on a release is already in its label. */}
+                  {event.reason && event.type !== "stage.released" ? (
                     <p className="text-[11px] leading-relaxed text-foreground-2">
                       Reason: {event.reason}
                     </p>
