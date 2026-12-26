@@ -146,6 +146,8 @@ class StageDashboardTest extends TestCase
         $this->assertSame(['mine', 'unclaimed', 'done', 'mentions'], array_column($response->json('kpis'), 'key'));
         $this->assertSame(0, $this->kpi($response, 'mine')['value']);
         $this->assertSame(1, $this->kpi($response, 'unclaimed')['value']);
+        $this->assertSame(['queue', 'done', 'mentions'], array_column($response->json('kpis'), 'key'));
+        $this->assertSame(1, $this->kpi($response, 'queue')['value']);
         $this->assertCount(1, $response->json('needs_action'));
 
         $response = $this->dashboard($unassigned)->assertOk();
@@ -225,6 +227,7 @@ class StageDashboardTest extends TestCase
         $this->assertSame([7, 6, 5, 4, 3], array_column($rows, 'waiting_days'));
         $this->assertSame(
             ['deal_id', 'deal_number', 'client_name', 'stage', 'stage_status', 'waiting_since', 'waiting_days', 'handler_user_id', 'handler_name'],
+            ['deal_id', 'deal_number', 'client_name', 'stage', 'stage_status', 'waiting_since', 'waiting_days'],
             array_keys($rows[0]),
         );
     }

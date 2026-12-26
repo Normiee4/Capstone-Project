@@ -8,6 +8,12 @@ use Illuminate\Notifications\Notification;
 // Not queued: a queued job would store the plain invitation token in the jobs table.
 class UserInvited extends Notification
 {
+    private const ROLE_LABELS = [
+        'super_admin' => 'Super Admin',
+        'dept_head' => 'Department Head',
+        'employee' => 'Employee',
+    ];
+
     public function __construct(public string $url) {}
 
     public function via(object $notifiable): array
@@ -17,11 +23,20 @@ class UserInvited extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
+        $role = $notifiable->role?->role_name;
+
         return (new MailMessage)
-            ->subject('You have been invited to Zentra')
-            ->greeting("Hello {$notifiable->name},")
-            ->line('An administrator created a Zentra account for you. Set your password to activate it.')
-            ->action('Accept invitation', $this->url)
-            ->line('This link works once and expires in 72 hours.');
+            ->subject('You have been invited to the iFixz workspace')
+            ->view(
+                ['emails.invitation', 'emails.invitation-text'],
+                [
+                    'name' => $notifiable->name,
+                    'email' => $notifiable->email,
+                    'department' => $notifiable->department?->department_name,
+                    'role' => $role ? (self::ROLE_LABELS[$role] ?? ucwords(str_replace('_', ' ', $role))) : null,
+                    'url' => $this->url,
+                    'logoUrl' => config('mail.logo_url'),
+                ],
+            );
     }
 }

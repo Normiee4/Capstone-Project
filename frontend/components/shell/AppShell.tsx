@@ -548,30 +548,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </p>
                   </div>
                   <div className="p-1.5">
-                    {user ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMenuOpen(false)
-                          void logout().then(() =>
-                            pushToast({ tone: "info", title: "Signed out" })
-                          )
-                        }}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-foreground-2 transition-colors hover:bg-surface-warm"
-                      >
-                        <LogOut className="size-3.5 text-muted-foreground" />
-                        <span>Log out</span>
-                      </button>
-                    ) : (
-                      <Link
-                        href="/login"
-                        onClick={() => setMenuOpen(false)}
-                        className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-foreground-2 transition-colors hover:bg-surface-warm"
-                      >
-                        <LogOut className="size-3.5 text-muted-foreground" />
-                        <span>Sign in page</span>
-                      </Link>
-                    )}
+                    {/* Always a real logout: it revokes the session and clears
+                        the tokens even if the user profile has not loaded. */}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false)
+                        void logout().then(() =>
+                          pushToast({ tone: "info", title: "Logged out" })
+                        )
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-foreground-2 transition-colors hover:bg-surface-warm focus-visible:bg-surface-warm focus-visible:outline-none"
+                    >
+                      <LogOut className="size-3.5 text-muted-foreground" />
+                      <span>Log out</span>
+                    </button>
                   </div>
                 </div>
               )}

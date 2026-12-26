@@ -2,6 +2,7 @@
 
 - **Status:** `Draft`
 - **Version:** `v7.5` (modified: deal handlers, claiming a deal at a stage; see Revision History)
+- **Version:** `v7.4` (modified: stage dashboards on the workspace Overview; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 

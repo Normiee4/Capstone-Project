@@ -31,6 +31,9 @@ class StageDashboardService
     ];
 
     private const NOT_WORK = ['comment.added', 'check.failed', 'stage.mirrored', 'stage.claimed', 'stage.released', 'stage.reassigned'];
+    private const OPEN_STATUSES = ['in_progress', 'partial', 'returned'];
+
+    private const NOT_WORK = ['comment.added', 'check.failed', 'stage.mirrored'];
 
     private const NEEDS_ACTION_LIMIT = 5;
 
@@ -63,6 +66,7 @@ class StageDashboardService
             $kpis = $stage === 'collection' ? $this->collectionHeadKpis($actor) : $this->stageHeadKpis($stage);
 
             return $this->response($role, $stage, null, 30, $kpis, $this->waitingDeals($stage, includeSignOff: true), $this->workload($actor, $stage));
+            return $this->response($role, $stage, null, 30, $kpis, $this->waitingDeals($stage, includeSignOff: true));
         }
 
         $assigned = StageAssignment::query()
@@ -75,6 +79,7 @@ class StageDashboardService
         }
 
         return $this->response($role, $stage, true, 7, $this->stageEmployeeKpis($actor, $stage), $this->waitingDeals($stage, includeSignOff: false, forUser: $actor));
+        return $this->response($role, $stage, true, 7, $this->stageEmployeeKpis($actor, $stage), $this->waitingDeals($stage, includeSignOff: false));
     }
 
     /**
@@ -214,6 +219,8 @@ class StageDashboardService
         return [
             $this->waitingKpi('mine', 'Your deals', $mine, $this->targetDays()),
             $this->waitingKpi('unclaimed', 'Waiting for someone to claim', $unclaimed, $this->targetDays()),
+        return [
+            $this->waitingKpi('queue', 'Deals to work on', $this->openRows($stage), $this->targetDays()),
             $this->kpi('done', 'Your work this week', 'count', $work($this->periodStart(7), $this->now), $work($this->periodStart(14), $this->periodStart(7)), null, false),
             $this->kpi('mentions', 'Mentions of you', 'count', $mentions, null, null, false),
         ];
@@ -230,6 +237,11 @@ class StageDashboardService
         return DealStage::query()
             ->with(['deal', 'handler:id,name'])
             ->openWork($stage)
+        return $this->activeStageRows($stage)
+            ->whereIn('status', self::OPEN_STATUSES)
+            // A validated Accounting deal waits for the head, not the employees.
+            ->when($stage === 'accounting', fn (Builder $query) => $query
+                ->whereDoesntHave('deal.review', fn (Builder $review) => $this->awaitingApproval($review)))
             ->get()
             ->map(fn (DealStage $row): array => [
                 'row' => $row,
@@ -284,6 +296,7 @@ class StageDashboardService
     {
         return DealStage::query()
             ->with(['deal', 'handler:id,name'])
+            ->with('deal')
             ->where('stage', $stage)
             ->whereHas('deal', fn (Builder $deal) => $deal->where('status', 'active'));
     }
@@ -356,6 +369,9 @@ class StageDashboardService
             $rows = $rows->filter(fn (array $item): bool => $item['row']->handler_user_id === null
                 || (int) $item['row']->handler_user_id === (int) $forUser->getKey());
         }
+    private function waitingDeals(string $stage, bool $includeSignOff): array
+    {
+        $rows = $this->openRows($stage);
         if ($includeSignOff) {
             $rows = $rows->concat($this->signOffRows($stage));
         }
@@ -364,6 +380,7 @@ class StageDashboardService
             ->sortBy(fn (array $item): int => $item['since']->getTimestamp())
             ->take(self::NEEDS_ACTION_LIMIT)
             ->map(fn (array $item): array => $this->needsActionRow($item['row']->deal, $stage, $item['row']->status, $item['since'], $item['row']))
+            ->map(fn (array $item): array => $this->needsActionRow($item['row']->deal, $stage, $item['row']->status, $item['since']))
             ->values()
             ->all();
     }
@@ -401,6 +418,7 @@ class StageDashboardService
      * @return array<string, mixed>
      */
     private function needsActionRow(Deal $deal, ?string $stage, ?string $status, CarbonImmutable $since, ?DealStage $row = null): array
+    private function needsActionRow(Deal $deal, ?string $stage, ?string $status, CarbonImmutable $since): array
     {
         return [
             'deal_id' => $deal->deal_id,
@@ -488,6 +506,7 @@ class StageDashboardService
      * @return array<string, mixed>
      */
     private function response(?string $role, ?string $stage, ?bool $assigned, int $days, array $kpis, array $needsAction, ?array $workload = null): array
+    private function response(?string $role, ?string $stage, ?bool $assigned, int $days, array $kpis, array $needsAction): array
     {
         return [
             'role' => $role,

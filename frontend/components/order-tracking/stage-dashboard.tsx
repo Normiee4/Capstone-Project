@@ -44,6 +44,7 @@ export function StageDashboard({ data }: { data: StageDashboardData }) {
 
   const stage: StageKey = data.stage
   const stageName = STAGE_LABELS[stage]
+  const stageName = STAGE_LABELS[data.stage]
 
   if (data.assigned === false) {
     return (
@@ -82,6 +83,7 @@ export function StageDashboard({ data }: { data: StageDashboardData }) {
             days={data.period.days}
             href={kpiHref(kpi.key, stage)}
           />
+          <KpiCard key={kpi.key} kpi={kpi} days={data.period.days} />
         ))}
       </section>
 
@@ -94,6 +96,7 @@ export function StageDashboard({ data }: { data: StageDashboardData }) {
               : isHead
                 ? `Deals waiting at ${stageName}, the oldest first.`
                 : "Your deals and the unclaimed ones, the oldest first."
+                : "Your queue, the oldest first."
           }
           actions={
             <Link
@@ -124,6 +127,7 @@ export function StageDashboard({ data }: { data: StageDashboardData }) {
                 deal={deal}
                 showHandler={data.stage !== "lead_crm"}
               />
+              <NeedsActionRow key={deal.deal_id} deal={deal} />
             ))}
           </ul>
         )}
@@ -191,6 +195,8 @@ function KpiCard({
   days: number
   href: string
 }) {
+function KpiCard({ kpi, days }: { kpi: DashboardKpi; days: number }) {
+  const href = KPI_LINKS[kpi.key] ?? "/order-tracking"
   const change = describeChange(kpi, days)
 
   return (
@@ -229,6 +235,7 @@ function NeedsActionRow({
   deal: NeedsActionDeal
   showHandler: boolean
 }) {
+function NeedsActionRow({ deal }: { deal: NeedsActionDeal }) {
   const status = deal.stage_status ? STAGE_STATUS_META[deal.stage_status] : null
 
   return (

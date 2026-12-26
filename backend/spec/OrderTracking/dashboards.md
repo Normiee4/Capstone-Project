@@ -26,6 +26,7 @@ The workspace Overview shows a department head and a department employee the few
 - **Waiting for sign-off:** the deal is `active` and its stage row is `ready`. For Accounting this also includes a stage that is `in_progress` with a review that is validated, not approved and not on hold, because only the head approves.
 - **Waiting since:** for a deal open at the stage, the stage's `started_at`. For a deal waiting for sign-off, the time of the latest `stage_events` row for that deal and stage, other than `comment.added` and `check.failed`; `started_at` when there is none.
 - **Work event:** a `stage_events` row other than `comment.added`, `check.failed`, `stage.mirrored`, `stage.claimed`, `stage.released` and `stage.reassigned` (v7.5).
+- **Work event:** a `stage_events` row other than `comment.added`, `check.failed` and `stage.mirrored`.
 - **Completed deal:** a deal whose Collection stage is `done`. Its completion time is that stage's `completed_at`.
 
 ### Operations stage head
@@ -65,6 +66,7 @@ For an employee of any stage other than Lead CRM. `S` is the department's stage.
 | --- | --- | --- | --- | --- | --- |
 | `mine` | Your deals | Deals open at `S` that the employee handles (v7.5, `deal-handlers.md`) | "Oldest has waited N days", or none | none | The oldest waited longer than `target_days` |
 | `unclaimed` | Waiting for someone to claim | Deals open at `S` with no handler (v7.5) | "Oldest has waited N days", or none | none | The oldest waited longer than `target_days` |
+| `queue` | Deals to work on | Deals open at `S` | "Oldest has waited N days", or none | none | The oldest waited longer than `target_days` |
 | `done` | Your work this week | Distinct deals with a work event at `S` by the employee in the last 7 days | none | Same, the 7 days before | never |
 | `mentions` | Mentions of you | Comments that mention the employee, on deals they can view, in the last 7 days | none | none | never |
 
@@ -86,6 +88,7 @@ Up to 5 deals, the oldest "waiting since" first.
 
 - **Operations stage head and Collection head:** deals open at `S` or waiting for sign-off at `S`.
 - **Operations stage employee:** deals open at `S` that the employee handles or nobody handles (v7.5).
+- **Operations stage employee:** deals open at `S`.
 - **Lead CRM head:** active deals. **Lead CRM employee:** your active deals. "Waiting since" is the deal's `imported_at`, and the row names the deal's current stage: the first stage in stage order whose status is not `done` or `not_required`.
 
 ### Endpoint
@@ -105,6 +108,8 @@ Up to 5 deals, the oldest "waiting since" first.
     { "deal_id": 12, "deal_number": "D-1042", "client_name": "Acme Corp", "stage": "accounting", "stage_status": "in_progress", "waiting_since": "2026-12-23T02:00:00.000000Z", "waiting_days": 3, "handler_user_id": 8, "handler_name": "Ana Cruz" }
   ],
   "workload": { "unclaimed": 2, "people": [{ "user_id": 8, "name": "Ana Cruz", "open": 4 }, { "user_id": 9, "name": "Ben Reyes", "open": 1 }] }
+    { "deal_id": 12, "deal_number": "D-1042", "client_name": "Acme Corp", "stage": "accounting", "stage_status": "in_progress", "waiting_since": "2026-12-23T02:00:00.000000Z", "waiting_days": 3 }
+  ]
 }
 ```
 
@@ -120,3 +125,4 @@ Up to 5 deals, the oldest "waiting since" first.
 ### Not in this slice
 
 Per-stage targets from iFixz, trend charts and filtering the deal list by stage status. Per-employee workload is added in v7.5 (`deal-handlers.md`).
+Per-stage targets from iFixz, trend charts, filtering the deal list by stage status, and per-employee workload. Workload needs per-deal assignment, which v7.2 left out.

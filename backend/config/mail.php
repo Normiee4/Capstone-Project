@@ -115,4 +115,11 @@ return [
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
     ],
 
+    /*
+    | Public URL of the company logo (a PNG or JPG; most mail clients block SVG).
+    | Without it, emails draw the iFixz wordmark in HTML.
+    */
+
+    'logo_url' => env('MAIL_LOGO_URL'),
+
 ];
