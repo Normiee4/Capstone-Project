@@ -370,7 +370,6 @@
 | AC-334 | The Inventory head; Inventory rows moved on 10 days ago and 40 days ago | `GET /dashboard` | `moved` is 1 with `previous` 1, and `cycle_time` is their mean hours for each period |
 | AC-335 | The Collection head; an overdue unpaid invoice, a not-yet-due one, and a payment 5 days ago | `GET /dashboard` | `unpaid` sums both invoices, `overdue` sums the overdue one with `alert` `true`, and `collected` is the payment |
 | AC-336 | An Accounting employee who is assigned, and one who is not | `GET /dashboard` | Assigned: `mine`, `unclaimed`, `done` and `mentions` (v7.5; was `queue`), with `assigned: true`; not assigned: `assigned: false` and no KPIs |
-| AC-336 | An Accounting employee who is assigned, and one who is not | `GET /dashboard` | Assigned: `queue`, `done` and `mentions`, with `assigned: true`; not assigned: `assigned: false` and no KPIs |
 | AC-337 | An assigned Delivery employee who scheduled one delivery 2 days ago and commented on another deal | `GET /dashboard` | `done` is 1: comments are not work |
 | AC-338 | A Lead CRM employee with one active deal, one completed 5 days ago and another employee's deal | `GET /dashboard` | `active` 1 and `completed` 1; the other employee's deal is not counted |
 | AC-339 | A super admin, and a head whose department has no stage | `GET /dashboard` | `stage: null`, empty `kpis` and `needs_action` |
