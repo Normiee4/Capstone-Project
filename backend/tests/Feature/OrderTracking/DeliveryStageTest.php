@@ -24,6 +24,7 @@ use Tests\TestCase;
 
 class DeliveryStageTest extends TestCase
 {
+    use HandlesDeals;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -845,7 +846,7 @@ class DeliveryStageTest extends TestCase
         $actor = $this->actor('employee');
         StageAssignment::create(['user_id' => $actor->id, 'stage' => 'delivery']);
 
-        return $actor;
+        return $this->handleStage($actor, 'delivery');
     }
 
     private function deal(): Deal

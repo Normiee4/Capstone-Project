@@ -23,6 +23,7 @@ class PurchasingStageTest extends TestCase
 {
     use CreatesCatalog;
     use CreatesStageHeads;
+    use HandlesDeals;
     use RefreshDatabase;
 
     private const RESTOCK_URL = '/api/v1/order-tracking/purchase-orders/restock';
@@ -714,6 +715,7 @@ class PurchasingStageTest extends TestCase
         [, $deal, $item] = $this->approvedDeal();
         $actor = $this->actor('employee');
         StageAssignment::create(['user_id' => $actor->id, 'stage' => 'purchasing']);
+        $this->handleStage($actor, 'purchasing');
         $supplier = $this->supplier('Edited Supplier', [
             'default_payment_term_id' => $this->supplierTerm('COD'),
         ]);

@@ -5,6 +5,7 @@ namespace App\Models\OrderTracking;
 use App\Models\User;
 use App\Support\Action;
 use App\Support\ScopeResolvable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -19,7 +20,13 @@ class DealStage extends Model implements ScopeResolvable
 
     public $incrementing = true;
 
-    protected $fillable = ['deal_id', 'stage', 'status', 'started_at', 'completed_at'];
+    /** Stages that get a handler (deal-handlers.md, v7.5). */
+    public const CLAIMABLE = ['accounting', 'purchasing', 'inventory', 'technical', 'invoice', 'delivery', 'collection'];
+
+    /** Statuses in which the handler may change. */
+    public const HANDLER_OPEN = ['in_progress', 'partial', 'returned', 'ready'];
+
+    protected $fillable = ['deal_id', 'stage', 'status', 'started_at', 'completed_at', 'handler_user_id'];
 
     protected function casts(): array
     {
@@ -29,6 +36,28 @@ class DealStage extends Model implements ScopeResolvable
     public function deal(): BelongsTo
     {
         return $this->belongsTo(Deal::class, 'deal_id', 'deal_id');
+    }
+
+    public function handler(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'handler_user_id', 'id');
+    }
+
+    /**
+     * Open work at the stage: an active deal whose row is in_progress, partial or
+     * returned, leaving out Accounting deals waiting for the head's approval.
+     */
+    public function scopeOpenWork(Builder $query, string $stage): Builder
+    {
+        return $query
+            ->where('stage', $stage)
+            ->whereIn('status', ['in_progress', 'partial', 'returned'])
+            ->whereHas('deal', fn (Builder $deal) => $deal->where('status', 'active'))
+            ->when($stage === 'accounting', fn (Builder $accounting) => $accounting
+                ->whereDoesntHave('deal.review', fn (Builder $review) => $review
+                    ->whereNotNull('validated_at')
+                    ->whereNull('approved_at')
+                    ->whereNull('held_at')));
     }
 
     public function resolveScope(User $user, string $action, string $scope): bool
@@ -44,10 +73,13 @@ class DealStage extends Model implements ScopeResolvable
             return $user->departmentStage() === $this->stage;
         }
         // An employee works through an assignment, and never approves or moves.
+        // On a deal's stage they must also be its handler (v7.5); an unsaved
+        // stage has no deal and asks only "may they work this stage at all".
         if ($scope === 'own' && $action === Action::TRACKING_ACT) {
             return StageAssignment::where('user_id', $user->getKey())
                 ->where('stage', $this->stage)
-                ->exists();
+                ->exists()
+                && (! $this->exists || (int) $this->handler_user_id === (int) $user->getKey());
         }
 
         return false;

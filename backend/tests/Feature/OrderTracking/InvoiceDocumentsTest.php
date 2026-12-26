@@ -18,6 +18,7 @@ use Tests\TestCase;
 class InvoiceDocumentsTest extends TestCase
 {
     use CreatesCatalog;
+    use HandlesDeals;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -300,7 +301,7 @@ class InvoiceDocumentsTest extends TestCase
         $actor = $this->actor('employee');
         StageAssignment::create(['user_id' => $actor->id, 'stage' => 'invoice']);
 
-        return $actor;
+        return $this->handleStage($actor, 'invoice');
     }
 
     /**

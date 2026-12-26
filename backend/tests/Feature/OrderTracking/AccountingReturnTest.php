@@ -21,6 +21,7 @@ use Tests\TestCase;
 class AccountingReturnTest extends TestCase
 {
     use CreatesStageHeads;
+    use HandlesDeals;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -400,6 +401,7 @@ class AccountingReturnTest extends TestCase
             'user_id' => $employee->id,
             'stage' => 'accounting',
         ]);
+        $this->handleStage($employee, 'accounting');
         $deal = $this->deal();
 
         $accountingStage = $deal->stages()->where('stage', 'accounting')->firstOrFail();

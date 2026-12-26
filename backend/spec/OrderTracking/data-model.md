@@ -42,6 +42,7 @@ One row per deal and stage. This is the per-stage status.
 | `stage` | `enum('lead_crm','accounting','purchasing','inventory','technical','invoice','delivery','collection')` | unique with `deal_id` | `invoice` is the internal key displayed as "Invoicing" |
 | `status` | `enum('not_started','in_progress','partial','ready','done','returned','not_required')` | default `'not_started'` | `partial` = some items/amounts processed; `ready` = the stage's work is finished and the deal waits for "Move to next stage" (v6.0); `done` = the deal was moved on; `not_required` marks a skipped stage and bypasses it in stage progression: Technical when it is not needed (team assumption, Open Item 26), and Purchasing, Inventory and Technical on a service-only deal (v3.0) |
 | `started_at`, `completed_at` | `timestamp` | nullable | |
+| `handler_user_id` | `foreignId` | nullable, FK -> `users.id`, null on delete | The person handling the stage on this deal (v7.5, `deal-handlers.md`). Always `null` for `lead_crm` |
 
 Technical duration is derived from the Technical `deal_stages.started_at` and `completed_at` timestamps (`completed_at - started_at`), where `started_at` is set when the stage becomes `in_progress` and `completed_at` when it becomes `done`. No duration column is added. Since v6.0 `completed_at` is set when the deal is moved on, so the time a stage waits as `ready` counts towards its duration.
 

@@ -20,6 +20,7 @@ class SupplierChequeTest extends TestCase
 {
     use CreatesCatalog;
     use CreatesStageHeads;
+    use HandlesDeals;
     use RefreshDatabase;
 
     private const CHEQUE_KEYS = [
@@ -181,7 +182,7 @@ class SupplierChequeTest extends TestCase
         $actor = $this->actor('employee');
         StageAssignment::create(['user_id' => $actor->id, 'stage' => 'purchasing']);
 
-        return $actor;
+        return $this->handleStage($actor, 'purchasing');
     }
 
     private function deal(): Deal

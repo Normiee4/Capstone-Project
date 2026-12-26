@@ -29,6 +29,7 @@ use Tests\TestCase;
  */
 class DepartmentAccessTest extends TestCase
 {
+    use HandlesDeals;
     use RefreshDatabase;
 
     private const STAGES = [
@@ -386,6 +387,7 @@ class DepartmentAccessTest extends TestCase
         $employee = $this->actor('employee', $this->department($stageKey));
         if ($assigned) {
             StageAssignment::create(['user_id' => $employee->id, 'stage' => $stageKey]);
+            $this->handleStage($employee, $stageKey);
         }
 
         return $employee;

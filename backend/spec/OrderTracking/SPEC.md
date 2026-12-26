@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v7.4` (modified: stage dashboards on the workspace Overview; see Revision History)
+- **Version:** `v7.5` (modified: deal handlers, claiming a deal at a stage; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -17,6 +17,7 @@
 - [bitrix-mirror.md](bitrix-mirror.md) - Section 3A, Bitrix24 stage mirror (v7.1, slice H)
 - [department-access.md](department-access.md) - Section 3A, department access and head sign-off (v7.2, slice I)
 - [dashboards.md](dashboards.md) - Section 3A, stage dashboards (v7.4, slice J)
+- [deal-handlers.md](deal-handlers.md) - Section 3A, deal handlers: claiming a deal at a stage (v7.5, slice K)
 - [api.md](api.md) - Section 5, API Endpoints & Contracts
 - [acceptance-criteria.md](acceptance-criteria.md) - Section 8, Verification & Test Cases
 - [open-items.md](open-items.md) - Section 9, Open Items
@@ -27,6 +28,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v7.5 | **Modified (2026-12-26). Breaking.** Slice K, **deal handlers** (`deal-handlers.md`). Each claimable stage of a deal gets a handler (`deal_stages.handler_user_id`). The first eligible employee to claim a deal at their stage handles that stage, and the head may release or reassign it (`PUT /deals/{deal}/stages/{stage}/handler`). Claims, releases and reassignments are written as `stage.claimed`, `stage.released` and `stage.reassigned`. Unassigning an employee releases their open deals. **Breaking change:** an `employee` works on a deal's stage only while handling it (`tracking.act` with `own` scope also requires `handler_user_id`); heads are unchanged. Additive: `handler` on every stage row of the deal reads, the `handled_by` filter on `GET /deals`, and the dashboard's `mine`, `unclaimed` and `workload` (the employee `queue` KPI is replaced). `Auth/SPEC.md` v1.4 is updated in the same version. AC-336 is restated; AC-341 to AC-360 are added. | 3, 3A, 4, 5, 8 |
 | v7.4 | **Modified (2026-12-26).** Slice J, **stage dashboards** (`dashboards.md`). The workspace Overview shows department heads and employees at most 4 KPIs and a list of up to 5 deals for their department's stage, from `GET /order-tracking/dashboard`, instead of counts of imported registry records. Additive: no field is removed or renamed. Two dashboard targets are added to `config/order_tracking.php`. Open Item 89 and AC-331 to AC-340 are added. | 3A, 5, 8, 9 |
 | v7.3 | **Modified (2026-12-22).** Names next to user ids, so the deal page shows people instead of "User #8". (1) Each timeline event adds `user_name` after `user_id` (`null` for system events). (2) The review shape adds `validated_by_name`, `approved_by_name` and `held_by_name` after their ids. Additive: no field is removed or renamed. | 5 |
 | v7.2 | **Modified (2026-12-21). Breaking.** Slice I, **department access and head sign-off** (`department-access.md`). Each department owns one stage (`departments.stage`). Employees work only on their own department's stage once assigned; the department head alone approves and moves a deal on from their stage (new action `tracking.stage.move`); super admins are read-only in Order Tracking. Collection gets a head-pressed **Close deal**: full payment makes Collection `ready` instead of completing the deal. New assignment endpoints let heads assign their employees. **Breaking changes:** (1) `dept_head` loses scope `all` on `tracking.act` and `tracking.stage.approve` and gets `department`; (2) `employee` loses `tracking.stage.approve`; (3) `super_admin` loses `tracking.act`, `tracking.stage.approve` and `tracking.approve_process` (it keeps `tracking.import.retry`, as importing deals is registry work), and restock POs become the Purchasing head's; (4) `POST /deals/{deal}/stages/{stage}/move` checks `tracking.stage.move`, and accepts `collection`; (5) a fully paid invoice leaves Collection `ready`; (6) `GET /my-stages` returns per-stage `can_act`, `can_approve` and `can_move`. The Bitrix24 mirror is exempt. An audit confirmed a `ready` stage cannot go stale, so `StageReady` is unchanged. Open Item 77 is resolved; Open Item 88 is added. AC-314 to AC-330 are added. Event pattern: Laravel events (Observer) as before; `ARCHITECTURE.md` is corrected to match. | 3, 3A, 5, 7, 8, 9 |
@@ -154,7 +156,7 @@ Super Admin, Department Head and Department Employee (the three platform roles).
 | `dept_head` | `tracking.view`, `tracking.act`, `tracking.stage.approve`, `tracking.approve_process`, `tracking.import.retry` | `all` | All stages; approves the whole process |
 | `dept_head` | `tracking.assign` | `department` | Assigns stages to `employee` users in their own department |
 | `employee` | `tracking.view` | `own` | Sales: only deals where `sales_owner_user_id` is the user. Anyone with at least one stage assignment views every deal, read-only |
-| `employee` | `tracking.act`, `tracking.stage.approve` | `own` | Only the stage(s) the employee is assigned to in `stage_assignments`, including `technical` |
+| `employee` | `tracking.act`, `tracking.stage.approve` | `own` | Only the stage(s) the employee is assigned to in `stage_assignments`, including `technical`. Since v7.5 an employee works on a deal's stage only while handling it (`deal-handlers.md`) |
 
 `Deal` and `DealStage` implement the `ScopeResolvable` contract from the Auth spec. Sales employees are ordinary `employee` users with no stage assignment.
 

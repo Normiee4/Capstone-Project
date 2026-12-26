@@ -369,11 +369,36 @@
 | AC-333 | The Purchasing head; an open deal started 3 days ago | `GET /dashboard` | `open` detail is "Oldest has waited 3 days" and `alert` is `true` with the default target of 2 days |
 | AC-334 | The Inventory head; Inventory rows moved on 10 days ago and 40 days ago | `GET /dashboard` | `moved` is 1 with `previous` 1, and `cycle_time` is their mean hours for each period |
 | AC-335 | The Collection head; an overdue unpaid invoice, a not-yet-due one, and a payment 5 days ago | `GET /dashboard` | `unpaid` sums both invoices, `overdue` sums the overdue one with `alert` `true`, and `collected` is the payment |
-| AC-336 | An Accounting employee who is assigned, and one who is not | `GET /dashboard` | Assigned: `queue`, `done` and `mentions`, with `assigned: true`; not assigned: `assigned: false` and no KPIs |
+| AC-336 | An Accounting employee who is assigned, and one who is not | `GET /dashboard` | Assigned: `mine`, `unclaimed`, `done` and `mentions` (v7.5; was `queue`), with `assigned: true`; not assigned: `assigned: false` and no KPIs |
 | AC-337 | An assigned Delivery employee who scheduled one delivery 2 days ago and commented on another deal | `GET /dashboard` | `done` is 1: comments are not work |
 | AC-338 | A Lead CRM employee with one active deal, one completed 5 days ago and another employee's deal | `GET /dashboard` | `active` 1 and `completed` 1; the other employee's deal is not counted |
 | AC-339 | A super admin, and a head whose department has no stage | `GET /dashboard` | `stage: null`, empty `kpis` and `needs_action` |
 | AC-340 | The Accounting head with 7 open deals | `GET /dashboard` | `needs_action` lists 5, the oldest first, each with `waiting_days` |
+
+**v7.5 deal handlers** (`deal-handlers.md`). Since v7.5, every criterion above in which an assigned employee works on a deal's stage (for example AC-25, AC-26, AC-36 and AC-317) assumes the employee handles that stage of the deal. Heads are unaffected.
+
+| ID | Given | When | Then |
+| --- | --- | --- | --- |
+| AC-341 | An employee assigned to Delivery; a deal at Delivery `in_progress` with no handler | `PUT /deals/{deal}/stages/delivery/handler` with the employee's id | `200` with `handler` the employee; `handler_user_id` saved; one `stage.claimed` event with `from_user_id: null` and `to_user_id` the employee; status and timestamps unchanged |
+| AC-342 | Two Delivery employees; the first has claimed the deal | The second claims it | `409` "`<first name>` is already handling this deal."; the handler and events are unchanged |
+| AC-343 | An employee assigned to Accounting; an unclaimed deal at Accounting `in_progress` | The employee reads the client's unpaid deals, then claims the deal and reads them again | First `403` with nothing written; after the claim, `200` |
+| AC-344 | Two Accounting employees; the first handles the deal | The second validates it, or reads the client's unpaid deals | `403`, nothing written |
+| AC-345 | The Accounting head; an unclaimed deal, and one handled by an employee | The head reads the client's unpaid deals on each | Both `200`, and the handlers are unchanged |
+| AC-346 | A deal handled by employee A; employee B at the same stage | B releases it; A releases it | B: `403`, nothing changes. A: `200` with `handler: null` and one `stage.released` event `{ from_user_id: A, to_user_id: null }` |
+| AC-347 | The Delivery head; employee A handles the deal; employee B is assigned to Delivery; employee C is in Delivery but not assigned, and D is assigned to Inventory | The head reassigns to B, then to C, then to D; employee A reassigns to B | To B: `200`, one `stage.reassigned` event `{ from: A, to: B }`. To C and D: `422` "`<name>` is not assigned to Delivery." with nothing written. A to B: `403` |
+| AC-348 | The Delivery head; employee A handles the deal | The head claims it (their own id), then releases it | Claim: handler is the head, `stage.reassigned` `{ from: A, to: head }`. Release: `handler: null`, `stage.released` |
+| AC-349 | An Inventory employee, a Delivery employee who is not assigned, a super admin and a sales employee | Each claims a Delivery deal | `403`, nothing written |
+| AC-350 | Delivery stages that are `not_started`, `done` and `not_required`, a cancelled deal, and the stages `lead_crm` and `nope` | An eligible user claims each | `409` for the four rows, with nothing written; `404` for `lead_crm` and `nope` |
+| AC-351 | A deal the employee already handles, and an unclaimed deal | The employee claims the first again, and releases the second | Both `200` with no change and no event |
+| AC-352 | An eligible employee | `PUT .../handler` with no body, `user_id: "abc"`, and the id of a user who does not exist | `422` validation errors, nothing written |
+| AC-353 | Employee A handles an `in_progress` Delivery deal and a `done` one | The Delivery head unassigns A | The open deal is released with `stage.released` `{ from: A, to: null, reason: "unassigned" }` by the head; the `done` deal keeps A |
+| AC-354 | Employee A, in Delivery, handles an open Delivery deal | A super admin moves A to the Inventory department | The deal is released with `reason: "unassigned"` |
+| AC-355 | A deal whose Accounting handler is A and Delivery stage is unclaimed, with a claim, a release and a reassignment | `GET /deals/{deal}`, `GET /deals/{deal}/timeline` and `GET /deals` | Each stage row has `handler` `{ id, name }` or `null`; the timeline lists the three events in order with `from_user_name`, `to_user_name` and `reason` |
+| AC-356 | Delivery deals open and handled by the caller, open and unclaimed, handled by someone else, and `ready` | `GET /deals?stage=delivery&handled_by=me`, `...&handled_by=none`, and `?handled_by=me` | `me` lists only the first; `none` lists only the second; without `stage`: `422` |
+| AC-357 | An employee assigned to Delivery who handles no deal | `GET /my-stages` | `delivery` with `can_act: true`: the flag means "may work once handling" |
+| AC-358 | An assigned Delivery employee; deals open at Delivery handled by them (one started 3 days ago), by another employee, and unclaimed | `GET /dashboard` | `mine` 1 with `alert: true`, `unclaimed` 1; `needs_action` lists the two rows with `handler_name`, not the other employee's deal |
+| AC-359 | The Delivery head; employees A (2 open deals), B (none) and an unclaimed deal; the head handles one | `GET /dashboard` | `workload` is `{ unclaimed: 1, people: [A 2, B 0, head 1] }` by name |
+| AC-360 | A deal handled at Accounting by A, returned and validated again, then approved and moved | Read the deal after each step | Accounting keeps A throughout; after the move Purchasing has `handler: null` and Accounting still shows A |
 
 Manual import and read-contract verification for this slice:
 - [ ] Synthetic JSON deals import through `POST /deals` and business-invalid values create `import_failures` with `422` responses.
