@@ -1,5 +1,6 @@
 "use client"
 
+import * as React from "react"
 import Link from "next/link"
 import { AtSign, Lock, Truck, Users, Wallet } from "lucide-react"
 import { useAuth } from "@/lib/auth"
@@ -13,6 +14,7 @@ import {
 import { DealFilters } from "@/components/order-tracking/deal-filters"
 import { DealsTable } from "@/components/order-tracking/deals-table"
 import { ImportFailures } from "@/components/order-tracking/import-failures"
+import { STAGE_LABELS } from "@/lib/order-tracking/stages"
 
 function ListSkeleton() {
   return (
@@ -27,7 +29,16 @@ function ListSkeleton() {
   )
 }
 
+// useDealsList reads the address (?stage=&handled_by=), which needs a Suspense boundary.
 export default function OrderTrackingListPage() {
+  return (
+    <React.Suspense fallback={<ListSkeleton />}>
+      <OrderTrackingList />
+    </React.Suspense>
+  )
+}
+
+function OrderTrackingList() {
   const list = useDealsList()
   const { hasAction } = useAuth()
 
@@ -115,6 +126,22 @@ export default function OrderTrackingListPage() {
       </div>
       {hasAction("tracking.import.retry") ? <ImportFailures /> : null}
       <Panel>
+        {list.handlerFilter ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-soft px-6 py-3 text-sm text-foreground-2">
+            <p>
+              {list.handlerFilter.handledBy === "me"
+                ? `Open ${STAGE_LABELS[list.handlerFilter.stage]} deals you handle`
+                : `Open ${STAGE_LABELS[list.handlerFilter.stage]} deals nobody has claimed`}
+            </p>
+            <PillButton
+              variant="outline"
+              size="sm"
+              onClick={list.clearHandlerFilter}
+            >
+              Show all deals
+            </PillButton>
+          </div>
+        ) : null}
         <DealFilters
           status={list.status}
           search={list.search}

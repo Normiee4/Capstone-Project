@@ -13,6 +13,8 @@ import type {
   DashboardKpi,
   NeedsActionDeal,
   StageDashboard as StageDashboardData,
+  StageKey,
+  StageWorkload,
 } from "@/lib/order-tracking/types"
 import { fmtCurrency, fmtDec, fmtInt } from "@/lib/workspace/format"
 import { cn } from "@/lib/utils"
@@ -25,6 +27,14 @@ const KPI_LINKS: Record<string, string> = {
   collected: "/order-tracking/unpaid",
 }
 
+function kpiHref(key: string, stage: StageKey): string {
+  // v7.5: your deals and the unclaimed ones open the filtered deal list.
+  if (key === "mine") return `/order-tracking?stage=${stage}&handled_by=me`
+  if (key === "unclaimed")
+    return `/order-tracking?stage=${stage}&handled_by=none`
+  return KPI_LINKS[key] ?? "/order-tracking"
+}
+
 /**
  * The KPIs and "needs action" list for a department head or employee
  * (dashboards.md, v7.4). Renders nothing for a user with no stage.
@@ -32,7 +42,8 @@ const KPI_LINKS: Record<string, string> = {
 export function StageDashboard({ data }: { data: StageDashboardData }) {
   if (data.stage === null) return null
 
-  const stageName = STAGE_LABELS[data.stage]
+  const stage: StageKey = data.stage
+  const stageName = STAGE_LABELS[stage]
 
   if (data.assigned === false) {
     return (
@@ -65,7 +76,12 @@ export function StageDashboard({ data }: { data: StageDashboardData }) {
         )}
       >
         {data.kpis.map((kpi) => (
-          <KpiCard key={kpi.key} kpi={kpi} days={data.period.days} />
+          <KpiCard
+            key={kpi.key}
+            kpi={kpi}
+            days={data.period.days}
+            href={kpiHref(kpi.key, stage)}
+          />
         ))}
       </section>
 
@@ -77,7 +93,7 @@ export function StageDashboard({ data }: { data: StageDashboardData }) {
               ? "Active deals, the oldest first."
               : isHead
                 ? `Deals waiting at ${stageName}, the oldest first.`
-                : "Your queue, the oldest first."
+                : "Your deals and the unclaimed ones, the oldest first."
           }
           actions={
             <Link
@@ -103,17 +119,78 @@ export function StageDashboard({ data }: { data: StageDashboardData }) {
         ) : (
           <ul className="divide-y divide-border-soft">
             {data.needs_action.map((deal) => (
-              <NeedsActionRow key={deal.deal_id} deal={deal} />
+              <NeedsActionRow
+                key={deal.deal_id}
+                deal={deal}
+                showHandler={data.stage !== "lead_crm"}
+              />
             ))}
           </ul>
         )}
       </Panel>
+
+      {data.workload ? (
+        <WorkloadPanel workload={data.workload} stageName={stageName} />
+      ) : null}
     </div>
   )
 }
 
-function KpiCard({ kpi, days }: { kpi: DashboardKpi; days: number }) {
-  const href = KPI_LINKS[kpi.key] ?? "/order-tracking"
+/** Who handles the deals open at the head's stage (v7.5). */
+function WorkloadPanel({
+  workload,
+  stageName,
+}: {
+  workload: StageWorkload
+  stageName: string
+}) {
+  return (
+    <Panel>
+      <PanelHeader
+        title="Who is handling what"
+        subtitle={`Open ${stageName} deals per person.`}
+      />
+      <ul className="divide-y divide-border-soft">
+        {workload.people.map((person) => (
+          <li
+            key={person.user_id}
+            className="flex items-center justify-between gap-4 px-6 py-3 text-sm"
+          >
+            <span className="truncate text-foreground">{person.name}</span>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {person.open === 1 ? "1 deal" : `${fmtInt(person.open)} deals`}
+            </span>
+          </li>
+        ))}
+        <li className="flex items-center justify-between gap-4 px-6 py-3 text-sm">
+          <span
+            className={cn(
+              "font-medium",
+              workload.unclaimed > 0 ? "text-danger-text" : "text-foreground"
+            )}
+          >
+            Unclaimed
+          </span>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {workload.unclaimed === 1
+              ? "1 deal"
+              : `${fmtInt(workload.unclaimed)} deals`}
+          </span>
+        </li>
+      </ul>
+    </Panel>
+  )
+}
+
+function KpiCard({
+  kpi,
+  days,
+  href,
+}: {
+  kpi: DashboardKpi
+  days: number
+  href: string
+}) {
   const change = describeChange(kpi, days)
 
   return (
@@ -145,7 +222,13 @@ function KpiCard({ kpi, days }: { kpi: DashboardKpi; days: number }) {
   )
 }
 
-function NeedsActionRow({ deal }: { deal: NeedsActionDeal }) {
+function NeedsActionRow({
+  deal,
+  showHandler,
+}: {
+  deal: NeedsActionDeal
+  showHandler: boolean
+}) {
   const status = deal.stage_status ? STAGE_STATUS_META[deal.stage_status] : null
 
   return (
@@ -161,6 +244,11 @@ function NeedsActionRow({ deal }: { deal: NeedsActionDeal }) {
           <div className="truncate text-xs text-muted-foreground">
             {deal.client_name ?? "No client name"}
             {deal.stage ? ` · ${STAGE_LABELS[deal.stage]}` : ""}
+            {showHandler
+              ? deal.handler_name
+                ? ` · Handled by ${deal.handler_name}`
+                : " · Unclaimed"
+              : ""}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-3">

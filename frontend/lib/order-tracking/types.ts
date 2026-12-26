@@ -22,6 +22,8 @@ export type DealStatus = "active" | "completed" | "cancelled"
 export interface StageSummary {
   stage: StageKey
   status: StageStatus
+  // Who handles this stage of the deal (deal-handlers.md, v7.5); null when unclaimed.
+  handler: UserRef | null
 }
 
 export interface StageDetail extends StageSummary {
@@ -528,6 +530,9 @@ export type TimelineEventType =
   | "technical.approved"
   | "stage.moved"
   | "stage.mirrored"
+  | "stage.claimed"
+  | "stage.released"
+  | "stage.reassigned"
   | "deal.cancelled"
 
 export interface TimelineEvent {
@@ -537,9 +542,14 @@ export interface TimelineEvent {
   user_id: number | null // null = system
   user_name: string | null
   occurred_at: string
-  reason?: string | null // only review.returned and review.held
+  reason?: string | null // review.returned, review.held; "unassigned" on stage.released
   bitrix_stage_id?: string | null // only stage.mirrored
   deal_review_id?: number | null
+  // Only stage.claimed, stage.released and stage.reassigned (v7.5).
+  from_user_id?: number | null
+  from_user_name?: string | null
+  to_user_id?: number | null
+  to_user_name?: string | null
 }
 
 export interface TimelineResponse {
@@ -573,6 +583,14 @@ export interface NeedsActionDeal {
   stage_status: StageStatus | null
   waiting_since: string
   waiting_days: number
+  handler_user_id: number | null
+  handler_name: string | null
+}
+
+// Who handles the deals open at a head's stage (v7.5).
+export interface StageWorkload {
+  unclaimed: number
+  people: { user_id: number; name: string; open: number }[]
 }
 
 export interface StageDashboard {
@@ -582,6 +600,16 @@ export interface StageDashboard {
   period: { from: string; to: string; days: number }
   kpis: DashboardKpi[]
   needs_action: NeedsActionDeal[]
+  workload: StageWorkload | null
+}
+
+export interface StageHandlerResponse {
+  data: {
+    deal_id: number
+    stage: StageKey
+    status: StageStatus
+    handler: UserRef | null
+  }
 }
 
 // What the user may do on a stage (v7.2). The server lists only stages where

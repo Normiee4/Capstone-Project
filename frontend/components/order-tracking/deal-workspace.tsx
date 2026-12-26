@@ -37,6 +37,7 @@ import { MoveStageBar } from "./move-stage-bar"
 import { OrderTimeline } from "./order-timeline"
 import { PurchasingPanel } from "./purchasing-panel"
 import { StageComments } from "./stage-comments"
+import { StageHandlerBar } from "./stage-handler-bar"
 import { StageTrack } from "./stage-track"
 import { TechnicalPanel } from "./technical-panel"
 import { TechnicalProvider } from "./TechnicalProvider"
@@ -144,6 +145,20 @@ export function DealWorkspace({
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         {/* Panels stay mounted so typed receiving quantities survive a step change. */}
         <div className="flex min-w-0 flex-col gap-6">
+          {isMovable(selected) ? (
+            <StageHandlerBar
+              key={`handler-${selected}`}
+              dealId={detail.dealId}
+              stage={selected}
+              status={selectedStatus}
+              dealOpen={isOpen}
+              handler={detail.handlerOf(selected)}
+              userId={detail.userId}
+              canHandle={detail.canHandle(selected)}
+              isHead={detail.isHead(selected)}
+              stagePending={detail.stagePending}
+            />
+          ) : null}
           {isOpen && isMovable(selected) ? (
             <MoveStageBar
               key={`move-${selected}`}

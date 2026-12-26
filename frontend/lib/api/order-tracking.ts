@@ -60,7 +60,10 @@ import type {
   UpdatePoTermsPayload,
   ValidatePayload,
   ValidateResponse,
+  StageHandlerResponse,
 } from "@/lib/order-tracking/types"
+
+export type HandledBy = "me" | "none"
 
 export interface DealListParams {
   stage?: StageKey | null
@@ -68,6 +71,7 @@ export interface DealListParams {
   q?: string
   page?: number
   per_page?: number
+  handled_by?: HandledBy | null // needs stage (v7.5)
 }
 
 export const orderTrackingApi = {
@@ -77,6 +81,7 @@ export const orderTrackingApi = {
     if (params?.stage) query.set("stage", params.stage)
     if (params?.status) query.set("status", params.status)
     if (params?.q) query.set("q", params.q)
+    if (params?.handled_by) query.set("handled_by", params.handled_by)
     if (params?.page) query.set("page", String(params.page))
     if (params?.per_page) query.set("per_page", String(params.per_page))
     const suffix = query.toString() ? `?${query.toString()}` : ""
@@ -410,6 +415,19 @@ export const orderTrackingApi = {
       `/order-tracking/deals/${dealId}/stages/${stage}/comments`,
       { method: "POST", body: payload }
     )
+  },
+
+  // Claim (your id), release (null) or reassign (someone else's id), v7.5.
+  async setStageHandler(
+    dealId: string,
+    stage: StageKey,
+    userId: number | null
+  ) {
+    const res = await apiRequest<StageHandlerResponse>(
+      `/order-tracking/deals/${dealId}/stages/${stage}/handler`,
+      { method: "PUT", body: { user_id: userId } }
+    )
+    return res.data
   },
 
   async stageAssignees(dealId: string, stage: StageKey) {
