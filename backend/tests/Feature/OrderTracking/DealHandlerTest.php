@@ -76,7 +76,7 @@ class DealHandlerTest extends TestCase
         $event = $this->onlyEvent($deal, 'stage.claimed');
         $this->assertSame('delivery', $event->stage);
         $this->assertSame($ana->id, $event->actor_user_id);
-        $this->assertSame(['from_user_id' => null, 'to_user_id' => $ana->id], $event->payload);
+        $this->assertPayload(['from_user_id' => null, 'to_user_id' => $ana->id], $event);
         Event::assertDispatched(TrackingActionCompleted::class, fn ($e) => $e->eventType === 'stage.claimed');
     }
 
@@ -156,7 +156,7 @@ class DealHandlerTest extends TestCase
 
         $this->assertNull($this->stageRow($deal, 'delivery')->handler_user_id);
         $event = $this->onlyEvent($deal, 'stage.released');
-        $this->assertSame(['from_user_id' => $ana->id, 'to_user_id' => null], $event->payload);
+        $this->assertPayload(['from_user_id' => $ana->id, 'to_user_id' => null], $event);
     }
 
     public function test_ac347_only_the_head_reassigns_and_only_to_eligible_staff(): void
@@ -174,7 +174,7 @@ class DealHandlerTest extends TestCase
             ->assertJsonPath('data.handler.id', $ben->id);
         $event = $this->onlyEvent($deal, 'stage.reassigned');
         $this->assertSame($head->id, $event->actor_user_id);
-        $this->assertSame(['from_user_id' => $ana->id, 'to_user_id' => $ben->id], $event->payload);
+        $this->assertPayload(['from_user_id' => $ana->id, 'to_user_id' => $ben->id], $event);
 
         $before = StageEvent::query()->count();
         $this->setHandler($head, $deal, 'delivery', $carl->id)
@@ -199,9 +199,9 @@ class DealHandlerTest extends TestCase
         $this->setHandler($head, $deal, 'delivery', $head->id)
             ->assertOk()
             ->assertJsonPath('data.handler.id', $head->id);
-        $this->assertSame(
+        $this->assertPayload(
             ['from_user_id' => $ana->id, 'to_user_id' => $head->id],
-            $this->onlyEvent($deal, 'stage.reassigned')->payload,
+            $this->onlyEvent($deal, 'stage.reassigned'),
         );
 
         $this->setHandler($head, $deal, 'delivery', null)->assertOk();
@@ -319,7 +319,7 @@ class DealHandlerTest extends TestCase
         $this->assertSame($ana->id, $this->stageRow($done, 'delivery')->handler_user_id);
         $event = $this->onlyEvent($open, 'stage.released');
         $this->assertSame($head->id, $event->actor_user_id);
-        $this->assertSame(['from_user_id' => $ana->id, 'to_user_id' => null, 'reason' => 'unassigned'], $event->payload);
+        $this->assertPayload(['from_user_id' => $ana->id, 'to_user_id' => null, 'reason' => 'unassigned'], $event);
     }
 
     public function test_ac354_a_department_change_releases_open_deals(): void
@@ -533,6 +533,15 @@ class DealHandlerTest extends TestCase
         $this->assertCount(1, $events, "Expected one {$type} event.");
 
         return $events->first();
+    }
+
+    /** MySQL JSON columns reorder object keys, so the payload is compared by key, not by order. */
+    private function assertPayload(array $expected, StageEvent $event): void
+    {
+        $actual = $event->payload;
+        ksort($expected);
+        ksort($actual);
+        $this->assertSame($expected, $actual);
     }
 
     private function department(string $stage): Department
