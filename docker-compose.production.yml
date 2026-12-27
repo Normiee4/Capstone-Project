@@ -1,0 +1,76 @@
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: docker/gateway/Dockerfile
+    ports:
+      - "80:80"
+    depends_on:
+      - frontend
+    restart: unless-stopped
+    networks:
+      - app-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.production
+    environment:
+      NODE_ENV: production
+      LARAVEL_API_URL: http://backend-nginx/api/v1
+    depends_on:
+      - backend-nginx
+    restart: unless-stopped
+    networks:
+      - app-network
+
+  backend-nginx:
+    build:
+      context: .
+      dockerfile: docker/nginx/Dockerfile
+    depends_on:
+      - backend
+    restart: unless-stopped
+    networks:
+      - app-network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.production
+    env_file:
+      - ./backend/.env.production
+    volumes:
+      - laravel-storage:/var/www/html/storage
+    restart: unless-stopped
+    networks:
+      - app-network
+
+  queue-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.production
+    env_file:
+      - ./backend/.env.production
+    command:
+      - php
+      - artisan
+      - queue:work
+      - database
+      - --sleep=3
+      - --tries=4
+      - --timeout=60
+    volumes:
+      - laravel-storage:/var/www/html/storage
+    restart: unless-stopped
+    depends_on:
+      - backend
+    networks:
+      - app-network
+
+volumes:
+  laravel-storage:
+
+networks:
+  app-network:
+    driver: bridge
