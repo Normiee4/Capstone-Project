@@ -95,21 +95,21 @@ function OrderTrackingList() {
       <div className="flex flex-wrap justify-end gap-2">
         <Link
           href="/order-tracking/deliveries"
-          className="inline-flex h-9 items-center gap-2 rounded-lg border border-border-soft bg-surface-warm px-3.5 text-xs font-medium text-foreground-2 transition-colors duration-150 hover:border-border"
+          className="inline-flex h-10 items-center gap-2 rounded-full border border-transparent bg-muted px-4 text-xs font-medium text-foreground transition-[background-color,transform] duration-200 ease-fluid hover:bg-accent active:scale-[0.97]"
         >
           <Truck aria-hidden="true" className="size-3.5" />
           Delivery board
         </Link>
         <Link
           href="/order-tracking/unpaid"
-          className="inline-flex h-9 items-center gap-2 rounded-lg border border-border-soft bg-surface-warm px-3.5 text-xs font-medium text-foreground-2 transition-colors duration-150 hover:border-border"
+          className="inline-flex h-10 items-center gap-2 rounded-full border border-transparent bg-muted px-4 text-xs font-medium text-foreground transition-[background-color,transform] duration-200 ease-fluid hover:bg-accent active:scale-[0.97]"
         >
           <Wallet aria-hidden="true" className="size-3.5" />
           Unpaid report
         </Link>
         <Link
           href="/order-tracking/mentions"
-          className="inline-flex h-9 items-center gap-2 rounded-lg border border-border-soft bg-surface-warm px-3.5 text-xs font-medium text-foreground-2 transition-colors duration-150 hover:border-border"
+          className="inline-flex h-10 items-center gap-2 rounded-full border border-transparent bg-muted px-4 text-xs font-medium text-foreground transition-[background-color,transform] duration-200 ease-fluid hover:bg-accent active:scale-[0.97]"
         >
           <AtSign aria-hidden="true" className="size-3.5" />
           My mentions
@@ -117,7 +117,7 @@ function OrderTrackingList() {
         {hasAction("tracking.assign") ? (
           <Link
             href="/order-tracking/team"
-            className="inline-flex h-9 items-center gap-2 rounded-lg border border-border-soft bg-surface-warm px-3.5 text-xs font-medium text-foreground-2 transition-colors duration-150 hover:border-border"
+            className="inline-flex h-10 items-center gap-2 rounded-full border border-transparent bg-muted px-4 text-xs font-medium text-foreground transition-[background-color,transform] duration-200 ease-fluid hover:bg-accent active:scale-[0.97]"
           >
             <Users aria-hidden="true" className="size-3.5" />
             Stage team

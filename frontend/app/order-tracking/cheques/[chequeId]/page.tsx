@@ -66,7 +66,7 @@ export default function ChequePrintPage() {
         <div
           aria-busy="true"
           aria-label="Loading the cheque"
-          className="mx-auto h-64 max-w-3xl animate-pulse rounded-xl bg-muted"
+          className="mx-auto h-64 max-w-3xl animate-pulse rounded-2xl bg-muted"
         />
       ) : (
         <ChequeSheet cheque={cheque} />

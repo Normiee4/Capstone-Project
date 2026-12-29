@@ -28,10 +28,10 @@ function DetailSkeleton() {
       aria-busy="true"
       aria-label="Loading deal details"
     >
-      <div className="h-64 animate-pulse rounded-xl border border-border-soft bg-muted" />
+      <div className="h-64 animate-pulse rounded-2xl border border-border-soft bg-muted" />
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.2fr_1fr]">
-        <div className="h-72 animate-pulse rounded-xl border border-border-soft bg-muted" />
-        <div className="h-72 animate-pulse rounded-xl border border-border-soft bg-muted" />
+        <div className="h-72 animate-pulse rounded-2xl border border-border-soft bg-muted" />
+        <div className="h-72 animate-pulse rounded-2xl border border-border-soft bg-muted" />
       </div>
     </div>
   )

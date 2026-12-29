@@ -81,7 +81,7 @@ export default function UnpaidReportPage() {
                 onChange={(event) => {
                   if (event.target.value) setAsOf(event.target.value)
                 }}
-                className="h-9 rounded-lg border border-border bg-background px-3 text-sm text-foreground"
+                className="h-10 rounded-full border border-transparent bg-muted pr-3 pl-4 text-sm text-foreground transition-[background-color,border-color,box-shadow] duration-200 outline-none hover:border-border focus-visible:border-ring/40 focus-visible:bg-card focus-visible:ring-3 focus-visible:ring-ring/15"
               />
               <PillButton
                 variant="secondary"
@@ -121,7 +121,7 @@ export default function UnpaidReportPage() {
           <div
             aria-busy="true"
             aria-label="Loading the report"
-            className="m-6 h-40 animate-pulse rounded-lg bg-muted"
+            className="m-6 h-40 animate-pulse rounded-2xl bg-muted"
           />
         ) : rows.length === 0 ? (
           <EmptyState

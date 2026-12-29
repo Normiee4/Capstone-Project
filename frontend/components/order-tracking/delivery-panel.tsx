@@ -79,7 +79,7 @@ export function DeliveryPanel() {
             <Link
               href={`/order-tracking/${dealId}/stickers`}
               target="_blank"
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-border-soft bg-surface-warm px-3.5 text-xs font-medium text-foreground-2 transition-colors duration-150 hover:border-border"
+              className="inline-flex h-10 items-center gap-2 rounded-full border border-transparent bg-muted px-4 text-xs font-medium text-foreground transition-[background-color,transform] duration-200 ease-fluid hover:bg-accent active:scale-[0.97]"
             >
               <Printer aria-hidden="true" className="size-3.5" />
               Print box stickers
@@ -176,7 +176,7 @@ function ProofPhoto() {
           href={proofPhotoUrl}
           target="_blank"
           rel="noreferrer"
-          className="mt-2 block w-fit overflow-hidden rounded-lg border border-border-soft"
+          className="mt-2 block w-fit overflow-hidden rounded-xl border border-border-soft"
         >
           {/* An object URL, so next/image cannot optimise it. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -197,7 +197,7 @@ function ProofPhoto() {
         <div
           aria-busy="true"
           aria-label="Loading the photo"
-          className="mt-2 h-40 w-56 animate-pulse rounded-lg bg-muted"
+          className="mt-2 h-40 w-56 animate-pulse rounded-2xl bg-muted"
         />
       )}
     </div>

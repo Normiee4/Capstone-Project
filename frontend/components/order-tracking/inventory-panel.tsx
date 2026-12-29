@@ -30,7 +30,7 @@ import { useWorkspace } from "@/lib/workspace/store"
 import { ReceivingReports } from "./receiving-reports"
 
 const FIELD_CLASS =
-  "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+  "w-full rounded-full border border-transparent bg-muted px-4 py-2 text-sm text-foreground transition-[background-color,border-color,box-shadow] duration-200 outline-none hover:border-border focus-visible:border-ring/40 focus-visible:bg-card focus-visible:ring-3 focus-visible:ring-ring/15 disabled:cursor-not-allowed disabled:opacity-60 [&:is(textarea)]:rounded-2xl"
 
 interface Props {
   dealId: string
@@ -320,7 +320,7 @@ export function InventoryPanel({
               {result.items.map((item) => (
                 <li
                   key={item.rr_item_id}
-                  className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border border-border-soft bg-background px-4 py-2.5 text-xs"
+                  className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl border border-border-soft bg-background px-4 py-2.5 text-xs"
                 >
                   <span className="font-medium text-foreground">
                     {item.product_name}

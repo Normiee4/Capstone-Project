@@ -38,7 +38,7 @@ export function ChequesModal({ onClose }: { onClose: () => void }) {
           <div
             aria-busy="true"
             aria-label="Loading cheques"
-            className="h-16 animate-pulse rounded-lg bg-muted"
+            className="h-16 animate-pulse rounded-2xl bg-muted"
           />
         ) : error ? (
           <Banner
@@ -51,7 +51,7 @@ export function ChequesModal({ onClose }: { onClose: () => void }) {
             No cheques for this PO yet.
           </p>
         ) : (
-          <ul className="divide-y divide-border-soft rounded-lg border border-border-soft">
+          <ul className="divide-y divide-border-soft rounded-xl border border-border-soft">
             {cheques.map((cheque) => (
               <ChequeRow key={cheque.cheque_id} cheque={cheque} />
             ))}
@@ -91,7 +91,7 @@ function ChequeRow({ cheque }: { cheque: SupplierCheque }) {
           href={`/order-tracking/cheques/${cheque.cheque_id}`}
           target="_blank"
           aria-label={`Print cheque ${cheque.cheque_number}`}
-          className="inline-flex h-9 items-center gap-2 rounded-lg border border-border-soft bg-surface-warm px-3.5 text-xs font-medium text-foreground-2 transition-colors duration-150 hover:border-border"
+          className="inline-flex h-10 items-center gap-2 rounded-full border border-transparent bg-muted px-4 text-xs font-medium text-foreground transition-[background-color,transform] duration-200 ease-fluid hover:bg-accent active:scale-[0.97]"
         >
           <Printer aria-hidden="true" className="size-3.5" />
           Print

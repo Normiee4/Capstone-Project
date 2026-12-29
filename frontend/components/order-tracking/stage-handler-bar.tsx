@@ -78,7 +78,7 @@ export function StageHandlerBar({
           description={setHandler.error.message}
         />
       ) : null}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-soft bg-card px-5 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/60 bg-card px-5 py-3.5 shadow-soft dark:border-border">
         <p className="flex min-w-0 items-center gap-2 text-sm text-foreground-2">
           <UserRound
             aria-hidden="true"
@@ -145,7 +145,7 @@ export function StageHandlerBar({
                   if (person)
                     change(person.id, `${person.name} is handling this deal`)
                 }}
-                className="h-8 cursor-pointer rounded-lg border border-border bg-background px-2.5 text-xs text-foreground"
+                className="h-9 cursor-pointer rounded-full border border-transparent bg-muted pr-3 pl-4 text-xs text-foreground transition-[background-color,border-color,box-shadow] duration-200 outline-none hover:border-border focus-visible:border-ring/40 focus-visible:bg-card focus-visible:ring-3 focus-visible:ring-ring/15"
               >
                 <option value="" disabled>
                   Give to…
