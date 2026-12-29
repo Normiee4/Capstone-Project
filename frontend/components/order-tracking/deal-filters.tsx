@@ -42,7 +42,7 @@ export function DealFilters({
         aria-label="Show deals by status"
         value={status}
         onChange={(event) => onStatus(event.target.value as DealStatus | "all")}
-        className="h-10 cursor-pointer rounded-lg border border-border bg-background px-3 text-sm text-foreground"
+        className="h-10 cursor-pointer rounded-full border border-transparent bg-muted pr-3 pl-4 text-sm text-foreground transition-[background-color,border-color,box-shadow] duration-200 outline-none hover:border-border focus-visible:border-ring/40 focus-visible:bg-card focus-visible:ring-3 focus-visible:ring-ring/15"
       >
         {STATUS_OPTIONS.map((option) => (
           <option key={option.value} value={option.value}>

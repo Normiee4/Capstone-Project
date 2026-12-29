@@ -85,7 +85,7 @@ export function MoveStageBar({
   return (
     <div className="space-y-3">
       {failure ? <Banner tone="danger" {...failure} /> : null}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-soft bg-card px-5 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/60 bg-card px-5 py-3.5 shadow-soft dark:border-border">
         <p className="min-w-0 text-sm text-foreground-2">
           {ready ? (
             <>

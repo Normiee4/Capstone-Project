@@ -79,7 +79,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold tracking-wide whitespace-nowrap",
+        "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap",
         styles[variant],
         className
       )}
@@ -115,7 +115,7 @@ export function MetricCard({
   }
 
   return (
-    <article className="flex flex-col justify-between gap-3 rounded-xl border border-border-soft bg-card p-5 shadow-soft transition-shadow duration-200 hover:shadow-float sm:p-6">
+    <article className="flex min-w-0 flex-col justify-between gap-3 rounded-2xl border border-border/60 bg-card p-5 shadow-soft transition-shadow duration-200 hover:shadow-float sm:p-6 dark:border-border">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-medium text-muted-foreground">{label}</p>
         {icon ? (
@@ -159,8 +159,8 @@ export function Panel({
   return (
     <section
       className={cn(
-        "overflow-hidden rounded-xl border bg-card shadow-soft",
-        danger ? "border-danger/40" : "border-border-soft",
+        "min-w-0 overflow-hidden rounded-2xl border bg-card shadow-soft",
+        danger ? "border-danger/40" : "border-border/60 dark:border-border",
         className
       )}
     >
@@ -220,7 +220,7 @@ export function EmptyState({
         compact ? "px-4 py-8" : "px-6 py-12"
       )}
     >
-      <div className="mb-3 flex size-11 items-center justify-center rounded-full border border-border-soft bg-background text-muted-foreground">
+      <div className="mb-3 flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
         {icon}
       </div>
       <h3 className="text-sm font-semibold text-foreground">{title}</h3>
@@ -261,7 +261,7 @@ export function Banner({
   return (
     <div
       className={cn(
-        "flex flex-col gap-3 rounded-xl border border-l-[3px] px-5 py-4 sm:flex-row sm:items-center sm:justify-between",
+        "flex flex-col gap-3 rounded-2xl border border-l-[3px] px-5 py-4 sm:flex-row sm:items-center sm:justify-between",
         styles[tone]
       )}
     >
@@ -291,14 +291,15 @@ export function PillButton({
 }) {
   const variants = {
     primary:
-      "bg-primary text-primary-foreground hover:bg-primary/80 border-transparent",
+      "bg-primary text-primary-foreground shadow-soft hover:bg-primary/90 hover:shadow-float border-transparent",
     outline:
-      "bg-transparent text-signal border-signal/70 hover:bg-signal-soft hover:border-signal border",
+      "bg-card text-foreground border-border shadow-soft hover:bg-muted border",
     secondary:
-      "bg-surface-warm text-foreground-2 border-border-soft hover:border-border border",
+      "bg-muted text-foreground border-transparent hover:bg-accent border",
     ghost:
-      "bg-transparent text-foreground-2 hover:bg-surface-warm border-transparent border",
-    danger: "bg-danger text-white hover:bg-danger/85 border-transparent",
+      "bg-transparent text-foreground-2 hover:bg-muted hover:text-foreground border-transparent border",
+    danger:
+      "bg-destructive text-destructive-foreground shadow-soft hover:bg-destructive/90 border-transparent",
   }
   const sizes = {
     sm: "h-9 px-3.5 text-xs",
@@ -308,7 +309,7 @@ export function PillButton({
   return (
     <button
       className={cn(
-        "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45",
+        "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow,transform] duration-200 ease-fluid active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:active:scale-100",
         variants[variant],
         sizes[size],
         className
@@ -350,7 +351,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex animate-in items-center justify-center bg-black/40 p-4 backdrop-blur-[2px] duration-300 fade-in-0"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
@@ -360,7 +361,7 @@ export function Modal({
     >
       <div
         className={cn(
-          "flex max-h-[90vh] w-full flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl",
+          "flex max-h-[calc(100dvh-2rem)] w-full animate-in flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-float duration-300 ease-fluid fade-in-0 zoom-in-95 slide-in-from-bottom-2 motion-reduce:animate-none",
           maxWidth
         )}
       >
@@ -368,7 +369,7 @@ export function Modal({
           <div>
             <h2
               id="modal-title"
-              className="text-base font-semibold text-foreground"
+              className="text-lg leading-tight font-semibold tracking-tight text-foreground"
             >
               {title}
             </h2>
@@ -380,14 +381,14 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-surface-warm hover:text-foreground"
+            className="-mt-1 -mr-1 grid size-10 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             <X className="size-4" />
           </button>
         </div>
         <div className="overflow-y-auto px-6 py-5">{children}</div>
         {footer ? (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border-soft bg-background/40 px-6 py-4">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border-soft px-6 py-4">
             {footer}
           </div>
         ) : null}

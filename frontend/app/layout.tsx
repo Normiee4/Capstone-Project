@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { Inter, IBM_Plex_Mono } from "next/font/google"
+import { Geist, IBM_Plex_Mono } from "next/font/google"
 import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"
 import { QueryProvider } from "@/components/query-provider"
@@ -8,15 +8,15 @@ import { WorkspaceProvider } from "@/lib/workspace/store"
 import { AppShell } from "@/components/shell/AppShell"
 import { cn } from "@/lib/utils"
 
-const inter = Inter({
+const geist = Geist({
   subsets: ["latin"],
-  variable: "--font-sans",
+  variable: "--font-geist",
 })
 
 const ibmPlexMono = IBM_Plex_Mono({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
-  variable: "--font-mono",
+  variable: "--font-plex-mono",
 })
 
 export const metadata: Metadata = {
@@ -36,7 +36,7 @@ export default function RootLayout({
       suppressHydrationWarning
       className={cn(
         "antialiased",
-        inter.variable,
+        geist.variable,
         ibmPlexMono.variable,
         "font-sans"
       )}

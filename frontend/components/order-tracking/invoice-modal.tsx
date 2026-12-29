@@ -156,7 +156,7 @@ export function InvoiceModal({
             {DOCUMENT_TYPES.map((option) => (
               <label
                 key={option.value}
-                className="flex cursor-pointer gap-3 rounded-xl border border-border-soft p-3 hover:border-border has-[:checked]:border-signal has-[:checked]:bg-signal-soft/60"
+                className="flex cursor-pointer gap-3 rounded-2xl border border-border/60 p-3 hover:border-border has-[:checked]:border-signal has-[:checked]:bg-signal-soft/60"
               >
                 <input
                   type="radio"
@@ -241,7 +241,7 @@ export function InvoiceModal({
           <div
             aria-busy="true"
             aria-label="Computing the amounts"
-            className="h-48 animate-pulse rounded-xl bg-muted"
+            className="h-48 animate-pulse rounded-2xl bg-muted"
           />
         ) : preview.data ? (
           <InvoiceAmounts amounts={preview.data} />

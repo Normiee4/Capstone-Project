@@ -193,7 +193,7 @@ export function RegisterModuleDialog({
         {error ? (
           <div
             role="alert"
-            className="flex items-start gap-2.5 rounded-md border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive"
+            className="flex items-start gap-2.5 rounded-2xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive"
           >
             <AlertCircle className="mt-0.5 size-4 shrink-0" />
             <span>{error}</span>
@@ -305,7 +305,7 @@ export function RegisterModuleDialog({
         </label>
 
         {type === "external" ? (
-          <div className="space-y-3 rounded-md border border-border bg-muted/30 p-4">
+          <div className="space-y-3 rounded-xl border border-border bg-muted/30 p-4">
             <div className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
               External connection
             </div>
@@ -377,7 +377,7 @@ export function RegisterModuleDialog({
             {fields.map((field, index) => (
               <div
                 key={index}
-                className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-[1fr_120px_auto_auto]"
+                className="grid gap-2 rounded-xl border border-border p-3 sm:grid-cols-[1fr_120px_auto_auto]"
               >
                 <Input
                   placeholder="field_name"

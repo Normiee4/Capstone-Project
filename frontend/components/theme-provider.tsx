@@ -13,7 +13,9 @@ function ThemeHotkey() {
       }
 
       const target = e.target as HTMLElement | null
-      if (target?.closest("input, textarea, select, [contenteditable='true']")) {
+      if (
+        target?.closest("input, textarea, select, [contenteditable='true']")
+      ) {
         return
       }
 
@@ -34,8 +36,8 @@ export function ThemeProvider({
   return (
     <NextThemesProvider
       attribute="class"
-      defaultTheme="dark"
-      enableSystem={false}
+      defaultTheme="system"
+      enableSystem
       disableTransitionOnChange
       {...props}
     >

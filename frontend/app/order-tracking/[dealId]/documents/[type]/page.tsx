@@ -134,7 +134,7 @@ export default function DocumentPage() {
         <div
           aria-busy="true"
           aria-label="Loading the document"
-          className="mx-auto h-[60vh] max-w-3xl animate-pulse rounded-xl bg-muted"
+          className="mx-auto h-[60vh] max-w-3xl animate-pulse rounded-2xl bg-muted"
         />
       ) : (
         <DocumentSheet document={printable} withHeader={withHeader} />

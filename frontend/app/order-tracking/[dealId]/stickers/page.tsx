@@ -86,7 +86,7 @@ export default function StickersPage() {
         <div
           aria-busy="true"
           aria-label="Loading the stickers"
-          className="h-64 animate-pulse rounded-xl bg-muted"
+          className="h-64 animate-pulse rounded-2xl bg-muted"
         />
       ) : (
         <div

@@ -42,20 +42,20 @@ export function Dialog({
       aria-labelledby="dialog-title"
     >
       <div
-        className="fixed inset-0 bg-background/80 backdrop-blur-xs"
+        className="fixed inset-0 animate-in bg-black/40 backdrop-blur-[2px] duration-300 fade-in-0"
         onClick={() => onOpenChange(false)}
       />
       <div
         className={cn(
-          "relative z-10 flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-lg",
+          "relative z-10 flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl animate-in flex-col overflow-hidden rounded-3xl border border-border bg-card text-card-foreground shadow-float duration-300 ease-fluid fade-in-0 zoom-in-95 slide-in-from-bottom-2 motion-reduce:animate-none",
           className
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-4">
+        <div className="flex items-start justify-between gap-4 px-6 pt-6 pb-2">
           <div className="min-w-0">
             <h2
               id="dialog-title"
-              className="text-base font-semibold tracking-tight"
+              className="text-lg leading-tight font-semibold tracking-tight"
             >
               {title}
             </h2>
@@ -68,13 +68,13 @@ export function Dialog({
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className="-mt-1 -mr-1 grid size-10 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             aria-label="Close dialog"
           >
             <X className="size-4" />
           </button>
         </div>
-        <div className="overflow-y-auto px-6 py-5">{children}</div>
+        <div className="overflow-y-auto px-6 pt-2 pb-6">{children}</div>
       </div>
     </div>
   )

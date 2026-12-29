@@ -131,13 +131,13 @@ export default function WorkspaceOverviewPage() {
       </div>
 
       {error ? (
-        <div className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div className="rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {error}
         </div>
       ) : null}
 
       {dashboard.error ? (
-        <div className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div className="rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {dashboard.error.message || "Unable to load your stage numbers."}
         </div>
       ) : null}
@@ -149,7 +149,7 @@ export default function WorkspaceOverviewPage() {
           {[0, 1, 2, 3].map((i) => (
             <div
               key={i}
-              className="h-32 animate-pulse rounded-xl bg-muted/50"
+              className="h-32 animate-pulse rounded-2xl bg-muted/50"
             />
           ))}
         </section>
@@ -259,7 +259,7 @@ export default function WorkspaceOverviewPage() {
           <Card className="transition-colors hover:border-foreground/25">
             <CardHeader>
               <div className="flex items-center justify-between">
-                <span className="flex size-9 items-center justify-center rounded-md border border-border bg-muted/50">
+                <span className="flex size-9 items-center justify-center rounded-full bg-muted">
                   <Boxes className="size-4" />
                 </span>
                 <Badge variant="secondary">Tool</Badge>
@@ -284,7 +284,7 @@ export default function WorkspaceOverviewPage() {
           <Card className="transition-colors hover:border-foreground/25">
             <CardHeader>
               <div className="flex items-center justify-between">
-                <span className="flex size-9 items-center justify-center rounded-md border border-border bg-muted/50">
+                <span className="flex size-9 items-center justify-center rounded-full bg-muted">
                   <Network className="size-4" />
                 </span>
                 <Badge variant="secondary">Tracking</Badge>
@@ -334,7 +334,7 @@ export default function WorkspaceOverviewPage() {
               No modules registered yet.
             </p>
           ) : (
-            <div className="divide-y divide-border rounded-md border border-border">
+            <div className="divide-y divide-border rounded-xl border border-border">
               {modules.slice(0, 6).map((mod) => (
                 <Link
                   key={mod.module_id}

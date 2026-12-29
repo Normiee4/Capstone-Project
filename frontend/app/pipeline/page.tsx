@@ -53,7 +53,7 @@ function CleanedRows({
   return (
     <div className="space-y-1">
       <div
-        className="max-h-72 overflow-auto rounded-md border"
+        className="max-h-72 overflow-auto rounded-xl border"
         role="region"
         aria-label="Cleaned rows"
         tabIndex={0}
@@ -450,14 +450,14 @@ export default function PipelinePage() {
       </div>
 
       {error && (
-        <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div className="flex items-start gap-2 rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
       {notice && (
-        <div className="flex items-start gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
+        <div className="flex items-start gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-300">
           <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
           <span>{notice}</span>
         </div>
@@ -541,7 +541,7 @@ export default function PipelinePage() {
             </div>
 
             {validationResult && (
-              <div className="space-y-2 rounded-md border p-3 text-sm">
+              <div className="space-y-2 rounded-xl border p-3 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="success">
                     Valid: {validationResult.valid_count ?? 0}
@@ -619,7 +619,7 @@ export default function PipelinePage() {
                 No pipeline rules configured for this module yet.
               </p>
             ) : (
-              <ul className="divide-y rounded-md border">
+              <ul className="divide-y rounded-xl border">
                 {rules.map((rule, idx) => (
                   <li
                     key={`${rule.field_name}-${rule.rule_type}-${idx}`}
@@ -668,7 +668,7 @@ export default function PipelinePage() {
             {canManage && fields.length > 0 && (
               <form
                 onSubmit={handleAddRule}
-                className="space-y-3 rounded-md border bg-muted/30 p-3"
+                className="space-y-3 rounded-xl border bg-muted/30 p-3"
               >
                 <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
                   Add rule
