@@ -407,7 +407,7 @@ export default function ModuleDetailPage() {
     return (
       <div className="space-y-4">
         <div className="h-8 w-56 animate-pulse rounded bg-muted" />
-        <div className="h-64 animate-pulse rounded-lg border border-border bg-muted/40" />
+        <div className="h-64 animate-pulse rounded-2xl border border-border bg-muted/40" />
       </div>
     )
   }
@@ -422,7 +422,7 @@ export default function ModuleDetailPage() {
           <ArrowLeft className="size-4" />
           Back to module registry
         </Link>
-        <div className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div className="rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {error ?? "Module not found."}
         </div>
       </div>
@@ -477,7 +477,7 @@ export default function ModuleDetailPage() {
       {error ? (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-lg border border-danger/25 bg-danger-soft px-4 py-3 text-sm text-danger-text"
+          className="flex items-start gap-2.5 rounded-2xl border border-danger/25 bg-danger-soft px-4 py-3 text-sm text-danger-text"
         >
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
           <span>{error}</span>
@@ -487,7 +487,7 @@ export default function ModuleDetailPage() {
       {notice ? (
         <div
           role="status"
-          className="flex items-start gap-2.5 rounded-md border border-success/25 bg-success-soft px-4 py-3 text-sm text-success-text"
+          className="flex items-start gap-2.5 rounded-2xl border border-success/25 bg-success-soft px-4 py-3 text-sm text-success-text"
         >
           <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
           <span>{notice}</span>
@@ -617,7 +617,7 @@ export default function ModuleDetailPage() {
               </label>
 
               {type === "external" ? (
-                <div className="grid gap-4 rounded-md border border-border bg-muted/30 p-4 sm:grid-cols-3">
+                <div className="grid gap-4 rounded-xl border border-border bg-muted/30 p-4 sm:grid-cols-3">
                   <div className="space-y-1.5 sm:col-span-2">
                     <Label htmlFor="edit-endpoint">Endpoint URL</Label>
                     <Input
@@ -697,7 +697,7 @@ export default function ModuleDetailPage() {
                 fields.map((field, index) => (
                   <div
                     key={index}
-                    className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-[1fr_130px_auto_auto]"
+                    className="grid gap-2 rounded-xl border border-border p-3 sm:grid-cols-[1fr_130px_auto_auto]"
                   >
                     <Input
                       value={field.field_name}
@@ -863,7 +863,7 @@ export default function ModuleDetailPage() {
                 rules.map((rule, index) => (
                   <div
                     key={index}
-                    className="grid gap-2 rounded-md border border-border p-3 sm:grid-cols-[1fr_110px_1fr_1fr_auto]"
+                    className="grid gap-2 rounded-xl border border-border p-3 sm:grid-cols-[1fr_110px_1fr_1fr_auto]"
                   >
                     <Input
                       placeholder="field_name"
@@ -1013,7 +1013,7 @@ export default function ModuleDetailPage() {
                 </Button>
 
                 {validationResult ? (
-                  <pre className="overflow-x-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-xs">
+                  <pre className="overflow-x-auto rounded-xl border border-border bg-muted/40 p-3 font-mono text-xs">
                     {JSON.stringify(validationResult, null, 2)}
                   </pre>
                 ) : null}
@@ -1113,7 +1113,7 @@ export default function ModuleDetailPage() {
                   No records found.
                 </p>
               ) : (
-                <div className="overflow-x-auto rounded-md border border-border">
+                <div className="overflow-x-auto rounded-xl border border-border">
                   <table className="w-full border-collapse text-left text-sm">
                     <thead>
                       <tr className="border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">

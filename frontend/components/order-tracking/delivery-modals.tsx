@@ -133,7 +133,7 @@ export function ScheduleDeliveryModal({ onClose }: { onClose: () => void }) {
               {(["AM", "PM"] as const).map((value) => (
                 <label
                   key={value}
-                  className="flex h-10 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border border-border bg-background text-sm text-foreground has-[:checked]:border-signal has-[:checked]:bg-signal-soft has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60"
+                  className="flex h-10 flex-1 cursor-pointer items-center justify-center gap-2 rounded-full border border-border bg-card text-sm text-foreground has-[:checked]:border-signal has-[:checked]:bg-signal-soft has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60"
                 >
                   <input
                     type="radio"
@@ -333,7 +333,7 @@ export function ConfirmDeliveryModal({ onClose }: { onClose: () => void }) {
             accept={PHOTO_TYPES.join(",")}
             disabled={confirming}
             onChange={(event) => pickPhoto(event.target.files?.[0])}
-            className="block w-full text-sm text-foreground-2 file:mr-3 file:h-9 file:cursor-pointer file:rounded-lg file:border file:border-border-soft file:bg-surface-warm file:px-3.5 file:text-xs file:font-medium file:text-foreground-2 hover:file:border-border"
+            className="block w-full text-sm text-foreground-2 file:mr-3 file:h-9 file:cursor-pointer file:rounded-full file:border-0 file:bg-muted file:px-3.5 file:text-xs file:font-medium file:text-foreground-2 hover:file:border-border"
           />
         </Field>
         {photoError ? (
@@ -342,7 +342,7 @@ export function ConfirmDeliveryModal({ onClose }: { onClose: () => void }) {
           </p>
         ) : null}
         {preview ? (
-          <div className="w-fit overflow-hidden rounded-lg border border-border-soft">
+          <div className="w-fit overflow-hidden rounded-xl border border-border-soft">
             {/* A local object URL, so next/image cannot optimise it. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img

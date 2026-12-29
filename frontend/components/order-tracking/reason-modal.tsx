@@ -101,7 +101,7 @@ function ReasonForm({
             disabled={form.isPending}
             onChange={(event) => form.setReason(event.target.value)}
             placeholder={text.placeholder}
-            className="w-full resize-y rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground disabled:opacity-60"
+            className="w-full resize-y rounded-2xl border border-transparent bg-muted px-4 py-2.5 text-sm text-foreground transition-[background-color,border-color,box-shadow] duration-200 outline-none hover:border-border focus-visible:border-ring/40 focus-visible:bg-card focus-visible:ring-3 focus-visible:ring-ring/15 disabled:opacity-60"
           />
         </label>
 

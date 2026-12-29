@@ -161,7 +161,7 @@ export function RecordDetails({
           </p>
         )}
         {empty.length > 0 ? (
-          <div className="mt-5 rounded-md bg-muted/50 px-4 py-3 text-sm">
+          <div className="mt-5 rounded-xl bg-muted/50 px-4 py-3 text-sm">
             <p className="font-medium">Not filled in ({empty.length})</p>
             <p className="mt-1 leading-relaxed text-muted-foreground">
               {empty.map(([name]) => fieldLabel(name)).join(", ")}

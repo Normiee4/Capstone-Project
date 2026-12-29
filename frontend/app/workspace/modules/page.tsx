@@ -218,12 +218,12 @@ export default function ModuleRegistryPage() {
       </div>
 
       {error ? (
-        <div className="rounded-lg border border-danger/25 bg-danger-soft px-4 py-3 text-sm text-danger-text">
+        <div className="rounded-2xl border border-danger/25 bg-danger-soft px-4 py-3 text-sm text-danger-text">
           {error}
         </div>
       ) : null}
 
-      <div className="overflow-hidden rounded-xl border border-border-soft bg-card">
+      <div className="overflow-hidden rounded-2xl border border-border/60 bg-card shadow-soft dark:border-border">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm">
             <thead>

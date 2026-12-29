@@ -197,7 +197,7 @@ function KpiCard({
     <Link
       href={href}
       className={cn(
-        "flex flex-col justify-between gap-3 rounded-xl border bg-card p-5 shadow-soft transition-shadow duration-200 hover:shadow-float focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:p-6",
+        "flex flex-col justify-between gap-3 rounded-2xl border bg-card p-5 shadow-soft transition-shadow duration-200 hover:shadow-float focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:p-6",
         kpi.alert ? "border-danger/50" : "border-border-soft"
       )}
     >

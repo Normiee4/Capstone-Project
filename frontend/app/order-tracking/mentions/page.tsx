@@ -58,7 +58,7 @@ export default function MentionsPage() {
           <div
             aria-busy="true"
             aria-label="Loading your mentions"
-            className="m-6 h-40 animate-pulse rounded-lg bg-muted"
+            className="m-6 h-40 animate-pulse rounded-2xl bg-muted"
           />
         ) : rows.length === 0 ? (
           <EmptyState

@@ -5,7 +5,7 @@ import { Search, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 export const FIELD_CLASS =
-  "w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+  "w-full rounded-full border border-transparent bg-muted px-4 py-2 text-sm text-foreground transition-[background-color,border-color,box-shadow] duration-200 outline-none hover:border-border focus-visible:border-ring/40 focus-visible:bg-card focus-visible:ring-3 focus-visible:ring-ring/15 disabled:cursor-not-allowed disabled:opacity-60 [&:is(textarea)]:rounded-2xl"
 
 export interface PickerOption {
   id: number
@@ -55,7 +55,7 @@ export function SearchPicker({
 
   if (selected) {
     return (
-      <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background py-0.5 pr-1 pl-3">
+      <div className="flex items-center justify-between gap-2 rounded-full border border-transparent bg-muted py-0.5 pr-1 pl-4">
         <p className="min-w-0 py-1 text-sm text-foreground">
           <span className="font-mono text-xs text-muted-foreground">
             {selected.code}
@@ -67,7 +67,7 @@ export function SearchPicker({
           disabled={disabled}
           onClick={onClear}
           aria-label={`Change ${label}: ${selected.name}`}
-          className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-surface-warm hover:text-foreground disabled:opacity-40"
+          className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
         >
           <X aria-hidden="true" className="size-4" />
         </button>

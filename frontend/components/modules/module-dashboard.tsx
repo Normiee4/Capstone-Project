@@ -148,7 +148,7 @@ export function ModuleDashboard({
           ) : error ? (
             <div
               role="alert"
-              className="flex flex-wrap items-center gap-3 rounded-md border border-danger/25 bg-danger-soft px-4 py-3 text-sm text-danger-text"
+              className="flex flex-wrap items-center gap-3 rounded-2xl border border-danger/25 bg-danger-soft px-4 py-3 text-sm text-danger-text"
             >
               <AlertCircle className="size-4 shrink-0" />
               <span>{error}</span>
@@ -172,7 +172,7 @@ export function ModuleDashboard({
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead className="text-left text-xs uppercase tracking-wide text-muted-foreground">
+                <thead className="text-left text-xs tracking-wide text-muted-foreground uppercase">
                   <tr className="border-b border-border-soft">
                     <th className="py-2 pr-4 font-medium">Record</th>
                     <th className="py-2 pr-4 font-medium">Aggregate key</th>
