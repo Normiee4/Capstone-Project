@@ -1,5 +1,6 @@
 FROM php:8.4-fpm-bookworm
 COPY docker/php/production.ini /usr/local/etc/php/conf.d/production.ini
+COPY certs/rds-global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libcurl4-openssl-dev \
