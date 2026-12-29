@@ -22,12 +22,12 @@ export default function WorkspaceLayout({
   if (isLoading || !user) {
     return (
       <div className="space-y-4">
-        <div className="h-9 w-64 animate-pulse rounded-lg bg-muted" />
+        <div className="h-9 w-64 animate-pulse rounded-2xl bg-muted" />
         <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="h-24 animate-pulse rounded-xl border border-border-soft bg-card" />
-          <div className="h-24 animate-pulse rounded-xl border border-border-soft bg-card" />
-          <div className="h-24 animate-pulse rounded-xl border border-border-soft bg-card" />
-          <div className="h-24 animate-pulse rounded-xl border border-border-soft bg-card" />
+          <div className="h-24 animate-pulse rounded-2xl border border-border-soft bg-card" />
+          <div className="h-24 animate-pulse rounded-2xl border border-border-soft bg-card" />
+          <div className="h-24 animate-pulse rounded-2xl border border-border-soft bg-card" />
+          <div className="h-24 animate-pulse rounded-2xl border border-border-soft bg-card" />
         </div>
       </div>
     )

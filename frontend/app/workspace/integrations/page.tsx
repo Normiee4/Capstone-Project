@@ -246,7 +246,7 @@ export default function IntegrationHubPage() {
       {error ? (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-lg border border-danger/25 bg-danger-soft px-4 py-3 text-sm text-danger-text"
+          className="flex items-start gap-2.5 rounded-2xl border border-danger/25 bg-danger-soft px-4 py-3 text-sm text-danger-text"
         >
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
           <span>{error}</span>
@@ -255,8 +255,8 @@ export default function IntegrationHubPage() {
 
       {loading ? (
         <div className="grid gap-4 md:grid-cols-2">
-          <div className="h-44 animate-pulse rounded-lg border border-border bg-muted/40" />
-          <div className="h-44 animate-pulse rounded-lg border border-border bg-muted/40" />
+          <div className="h-44 animate-pulse rounded-2xl border border-border bg-muted/40" />
+          <div className="h-44 animate-pulse rounded-2xl border border-border bg-muted/40" />
         </div>
       ) : filteredSystems.length === 0 ? (
         <Card>
@@ -297,7 +297,7 @@ export default function IntegrationHubPage() {
             return (
               <Card
                 key={sys.module_id}
-                className="flex flex-col justify-between rounded-xl border-border-soft shadow-none"
+                className="flex flex-col justify-between rounded-2xl"
               >
                 <CardHeader className="space-y-2 pb-3">
                   <div className="flex items-start justify-between gap-3">
@@ -423,7 +423,7 @@ function SummaryCard({
   icon: React.ReactNode
 }) {
   return (
-    <Card className="rounded-xl border-border-soft shadow-none">
+    <Card className="rounded-2xl">
       <CardHeader className="flex-row items-center justify-between space-y-0 pb-1.5">
         <CardDescription className="text-xs font-medium text-muted-foreground">
           {label}
