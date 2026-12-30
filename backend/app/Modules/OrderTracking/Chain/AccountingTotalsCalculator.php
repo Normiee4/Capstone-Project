@@ -117,7 +117,7 @@ final class AccountingTotalsCalculator
                 return null;
             }
 
-            $unitPriceCents = self::moneyToCents($item['unit_price'] ?? null, false);
+            $unitPriceCents = self::moneyToCents($item['unit_price'] ?? null, true);
 
             if ($unitPriceCents === null) {
                 return null;
@@ -132,7 +132,7 @@ final class AccountingTotalsCalculator
             $grossCents += $unitPriceCents * $item['quantity'];
         }
 
-        return $grossCents;
+        return $grossCents > 0 ? $grossCents : null;
     }
 
     private static function roundRatioHalfUp(int $amountCents, int $numerator, int $denominator): int
