@@ -246,3 +246,29 @@ resource "aws_iam_instance_profile" "nonproduction" {
   name = "${var.project_name}-nonproduction-instance-profile"
   role = aws_iam_role.nonproduction_ec2.name
 }
+
+# Allow the ARM64 production server to send only from the verified Zentra sender
+resource "aws_iam_role_policy" "production_arm64_ses" {
+  name = "${var.project_name}-production-arm64-ses-send"
+  role = aws_iam_role.production_arm64_ec2.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+
+    Statement = [{
+      Sid    = "SendZentraTransactionalEmail"
+      Effect = "Allow"
+      Action = "ses:SendRawEmail"
+      Resource = [
+        "arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/ifixzenterprise.com",
+        "arn:aws:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/zentra.aether@gmail.com"
+      ]
+
+      Condition = {
+        StringEquals = {
+          "ses:FromAddress" = "notifications@ifixzenterprise.com"
+        }
+      }
+    }]
+  })
+}
