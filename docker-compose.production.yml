@@ -1,7 +1,7 @@
 
 services:
   gateway:
-    image: 349152668329.dkr.ecr.ap-southeast-1.amazonaws.com/zentra-gateway:adbd7f235b47
+    image: 349152668329.dkr.ecr.ap-southeast-1.amazonaws.com/zentra-gateway:5ef1d269525c
     ports:
       - "80:80"
       - "443:443"
