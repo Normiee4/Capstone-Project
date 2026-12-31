@@ -1,10 +1,12 @@
+
 services:
   gateway:
-    build:
-      context: .
-      dockerfile: docker/gateway/Dockerfile
+    image: 349152668329.dkr.ecr.ap-southeast-1.amazonaws.com/zentra-gateway:5ef1d269525c
     ports:
       - "80:80"
+      - "443:443"
+    volumes:
+      - /opt/zentra/certs:/etc/nginx/certs:ro
     depends_on:
       - frontend
     restart: unless-stopped
@@ -12,9 +14,7 @@ services:
       - app-network
 
   frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile.production
+    image: 349152668329.dkr.ecr.ap-southeast-1.amazonaws.com/zentra-frontend:adbd7f235b47
     environment:
       NODE_ENV: production
       LARAVEL_API_URL: http://backend-nginx/api/v1
@@ -25,9 +25,7 @@ services:
       - app-network
 
   backend-nginx:
-    build:
-      context: .
-      dockerfile: docker/nginx/Dockerfile
+    image: 349152668329.dkr.ecr.ap-southeast-1.amazonaws.com/zentra-backend-nginx:adbd7f235b47
     depends_on:
       - backend
     restart: unless-stopped
@@ -35,9 +33,7 @@ services:
       - app-network
 
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile.production
+    image: 349152668329.dkr.ecr.ap-southeast-1.amazonaws.com/zentra-backend:adbd7f235b47
     env_file:
       - ./backend/.env.production
     volumes:
@@ -47,9 +43,7 @@ services:
       - app-network
 
   queue-worker:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile.production
+    image: 349152668329.dkr.ecr.ap-southeast-1.amazonaws.com/zentra-backend:adbd7f235b47
     env_file:
       - ./backend/.env.production
     command:
