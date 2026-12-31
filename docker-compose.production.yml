@@ -14,7 +14,7 @@ services:
       - app-network
 
   frontend:
-    image: 349152668329.dkr.ecr.ap-southeast-1.amazonaws.com/zentra-frontend:adbd7f235b47
+    image: 349152668329.dkr.ecr.ap-southeast-1.amazonaws.com/zentra-frontend:82e53bb
     environment:
       NODE_ENV: production
       LARAVEL_API_URL: http://backend-nginx/api/v1
