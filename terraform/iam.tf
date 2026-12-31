@@ -104,32 +104,6 @@ resource "aws_iam_role_policy" "production_arm64_s3" {
   })
 }
 
-# Allow the ARM64 application to retrieve production parameters
-resource "aws_iam_role_policy" "production_arm64_secrets" {
-  name = "${var.project_name}-production-arm64-secrets-read"
-  role = aws_iam_role.production_arm64_ec2.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-
-    Statement = [{
-      Sid    = "ReadProductionParameters"
-      Effect = "Allow"
-
-      Action = [
-        "ssm:GetParameter",
-        "ssm:GetParameters",
-        "ssm:GetParametersByPath"
-      ]
-
-      Resource = [
-        "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/${var.project_name}/production",
-        "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/${var.project_name}/production/*"
-      ]
-    }]
-  })
-}
-
 # Instance profile for the new ARM64 EC2
 resource "aws_iam_instance_profile" "production_arm64" {
   name = "${var.project_name}-production-arm64-instance-profile"
