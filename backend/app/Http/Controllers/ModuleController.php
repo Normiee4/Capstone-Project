@@ -126,10 +126,12 @@ class ModuleController extends Controller
         $actor = $request->user();
 
         abort_unless(
-            $actor->hasAction(Action::MODULES_MANAGE) || $actor->hasAction(Action::RECORDS_CREATE, $module),
+            $actor->hasAction(Action::MODULES_MANAGE) || $actor->hasAction(Action::RECORDS_CREATE),
             403,
             'You are not authorized to import records into this module.',
         );
+        // A module has no owner, so "own" scope can't be checked against it; its department can.
+        $this->authorizeModuleAccess($actor, $module);
         $this->authorizeDealRecords($actor, $module);
 
         $rows = $request->hasFile('import_file')
