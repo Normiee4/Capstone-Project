@@ -156,7 +156,7 @@ class ModulePipelineAndRecordsTest extends TestCase
 
         $this->actingAs($this->actor('employee', $this->purchasing), 'sanctum')
             ->postJson("/api/v1/modules/{$module->module_id}/import", $rows)
-            ->assertOk()
+            ->assertCreated()
             ->assertJsonPath('data.imported_count', 1);
 
         $this->actingAs($this->actor('employee', $this->sales), 'sanctum')
