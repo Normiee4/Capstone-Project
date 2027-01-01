@@ -144,6 +144,26 @@ class ModuleRegistryTest extends TestCase
             ->assertJsonValidationErrors(['address_key', 'fields.0.enum_options']);
     }
 
+    public function test_duplicate_field_names_are_rejected_with_422(): void
+    {
+        $this->actingAs($this->actor('super_admin'), 'sanctum')
+            ->postJson('/api/v1/modules', [
+                'name' => 'Purchase Orders',
+                'address_key' => 'purchasing-po',
+                'department_id' => $this->purchasing->department_id,
+                'aggregate_record' => 'PO Number',
+                'type' => 'native',
+                'fields' => [
+                    ['field_name' => 'po_number', 'field_type' => 'text', 'is_required' => true],
+                    ['field_name' => 'PO_Number', 'field_type' => 'text', 'is_required' => false],
+                ],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['fields.0.field_name', 'fields.1.field_name']);
+
+        $this->assertDatabaseCount('modules', 0);
+    }
+
     public function test_super_admin_can_list_active_and_inactive_modules_and_filter_by_status(): void
     {
         $admin = $this->actor('super_admin');
