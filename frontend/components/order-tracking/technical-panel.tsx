@@ -119,7 +119,7 @@ function subtitleFor(
       technical.duration_seconds != null
         ? `, took ${durationLabel(technical.duration_seconds)}`
         : ""
-    return `Finished ${dateTime(technical.completed_at)}${took}`
+    return `Started ${dateTime(technical.started_at)}, finished ${dateTime(technical.completed_at)}${took}`
   }
   if (status === "ready") return "Approved, ready to move to Invoicing"
   return `Started ${dateTime(technical.started_at)}`
