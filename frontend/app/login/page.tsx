@@ -30,7 +30,7 @@ function LoginContent() {
     !nextParam.startsWith("//") &&
     !nextParam.startsWith("/\\")
       ? nextParam
-      : "/workspace/modules"
+      : "/workspace"
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
