@@ -25,6 +25,8 @@ class DealDetails implements Handler
             );
         }
 
+        $hasPricedItem = false;
+
         foreach ($items as $item) {
             if (!is_array($item)
                 || count($item) !== count(self::ITEM_KEYS)
@@ -38,24 +40,30 @@ class DealDetails implements Handler
 
             if (!is_string($item['product_name']) || trim($item['product_name']) === ''
                 || !is_int($item['quantity']) || $item['quantity'] <= 0
-                || !$this->isPositiveDecimal($item['unit_price'])) {
+                || !$this->isMoney($item['unit_price'])) {
                 return new CheckFailure(
                     'DealDetails',
-                    'Each item must have a product name, positive integer quantity, and positive unit price.',
+                    'Each item must have a product name, positive integer quantity, and a unit price of zero or more.',
                 );
             }
+
+            $hasPricedItem = $hasPricedItem || (float) $item['unit_price'] > 0;
+        }
+
+        // Free items are fine, as on import, as long as the deal is worth something.
+        if (!$hasPricedItem) {
+            return new CheckFailure(
+                'DealDetails',
+                'At least one item must have a unit price above zero.',
+            );
         }
 
         return null;
     }
 
-    private function isPositiveDecimal(mixed $value): bool
+    private function isMoney(mixed $value): bool
     {
-        if (!is_string($value)
-            || preg_match('/^\d{1,13}(?:\.\d{1,2})?$/D', $value) !== 1) {
-            return false;
-        }
-
-        return (float) $value > 0;
+        return is_string($value)
+            && preg_match('/^\d{1,13}(?:\.\d{1,2})?$/D', $value) === 1;
     }
 }

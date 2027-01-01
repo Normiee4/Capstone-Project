@@ -117,6 +117,17 @@ class DealDetailsHandlerTest extends TestCase
         }
     }
 
+    public function test_it_accepts_a_free_item_when_another_item_is_priced(): void
+    {
+        $this->assertNull((new DealDetails())->handle([
+            'bitrix_client_ref' => 'CLIENT-100',
+            'items' => [
+                ['product_name' => 'Router', 'quantity' => 1, 'unit_price' => '10.00'],
+                ['product_name' => 'Cable', 'quantity' => 2, 'unit_price' => '0.00'],
+            ],
+        ]));
+    }
+
     private function assertFailure(?CheckFailure $failure): void
     {
         $this->assertInstanceOf(CheckFailure::class, $failure);
