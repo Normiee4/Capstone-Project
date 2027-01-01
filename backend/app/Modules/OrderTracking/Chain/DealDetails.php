@@ -11,14 +11,14 @@ class DealDetails implements Handler
         $clientReference = $payload['bitrix_client_ref'] ?? null;
         $items = $payload['items'] ?? null;
 
-        if (!is_string($clientReference) || trim($clientReference) === '') {
+        if (! is_string($clientReference) || trim($clientReference) === '') {
             return new CheckFailure(
                 'DealDetails',
                 'A client reference is required.',
             );
         }
 
-        if (!is_array($items) || $items === [] || !array_is_list($items)) {
+        if (! is_array($items) || $items === [] || ! array_is_list($items)) {
             return new CheckFailure(
                 'DealDetails',
                 'At least one complete deal item is required.',
@@ -28,7 +28,7 @@ class DealDetails implements Handler
         $hasPricedItem = false;
 
         foreach ($items as $item) {
-            if (!is_array($item)
+            if (! is_array($item)
                 || count($item) !== count(self::ITEM_KEYS)
                 || array_diff(array_keys($item), self::ITEM_KEYS) !== []
                 || array_diff(self::ITEM_KEYS, array_keys($item)) !== []) {
@@ -38,9 +38,9 @@ class DealDetails implements Handler
                 );
             }
 
-            if (!is_string($item['product_name']) || trim($item['product_name']) === ''
-                || !is_int($item['quantity']) || $item['quantity'] <= 0
-                || !$this->isMoney($item['unit_price'])) {
+            if (! is_string($item['product_name']) || trim($item['product_name']) === ''
+                || ! is_int($item['quantity']) || $item['quantity'] <= 0
+                || ! $this->isMoney($item['unit_price'])) {
                 return new CheckFailure(
                     'DealDetails',
                     'Each item must have a product name, positive integer quantity, and a unit price of zero or more.',
@@ -51,7 +51,7 @@ class DealDetails implements Handler
         }
 
         // Free items are fine, as on import, as long as the deal is worth something.
-        if (!$hasPricedItem) {
+        if (! $hasPricedItem) {
             return new CheckFailure(
                 'DealDetails',
                 'At least one item must have a unit price above zero.',

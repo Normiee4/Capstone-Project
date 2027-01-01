@@ -10,7 +10,7 @@ class DealDetailsHandlerTest extends TestCase
 {
     public function test_it_passes_when_client_and_item_details_are_complete(): void
     {
-        $handler = new DealDetails();
+        $handler = new DealDetails;
 
         $this->assertNull($handler->handle([
             'bitrix_client_ref' => 'CLIENT-100',
@@ -26,7 +26,7 @@ class DealDetailsHandlerTest extends TestCase
 
     public function test_it_fails_when_the_client_reference_is_missing_or_invalid(): void
     {
-        $handler = new DealDetails();
+        $handler = new DealDetails;
         $validPayload = [
             'bitrix_client_ref' => 'CLIENT-100',
             'items' => [[
@@ -59,7 +59,7 @@ class DealDetailsHandlerTest extends TestCase
 
     public function test_it_fails_when_items_are_missing_invalid_or_empty(): void
     {
-        $handler = new DealDetails();
+        $handler = new DealDetails;
         $validPayload = ['bitrix_client_ref' => 'CLIENT-100'];
 
         $invalidPayloads = [];
@@ -79,7 +79,7 @@ class DealDetailsHandlerTest extends TestCase
 
     public function test_it_fails_when_an_item_has_missing_or_invalid_fields(): void
     {
-        $handler = new DealDetails();
+        $handler = new DealDetails;
         $validItem = [
             'product_name' => 'Router',
             'quantity' => 1,
@@ -119,7 +119,7 @@ class DealDetailsHandlerTest extends TestCase
 
     public function test_it_accepts_a_free_item_when_another_item_is_priced(): void
     {
-        $this->assertNull((new DealDetails())->handle([
+        $this->assertNull((new DealDetails)->handle([
             'bitrix_client_ref' => 'CLIENT-100',
             'items' => [
                 ['product_name' => 'Router', 'quantity' => 1, 'unit_price' => '10.00'],
