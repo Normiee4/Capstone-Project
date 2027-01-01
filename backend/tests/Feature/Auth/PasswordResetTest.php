@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Notifications\PasswordResetRequested;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
@@ -74,6 +75,26 @@ class PasswordResetTest extends TestCase
         $this->assertDatabaseHas('password_reset_tokens', [
             'email' => 'target@example.com',
         ]);
+    }
+
+    public function test_reset_link_points_at_the_frontend_page(): void
+    {
+        Notification::fake();
+
+        $admin = $this->userWithRole('super_admin');
+        $target = User::factory()->create(['email' => 'target@example.com']);
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/v1/users/{$target->id}/password-reset")
+            ->assertOk();
+
+        // Render the mail: a missing password.reset route only fails here.
+        Notification::assertSentTo($target, ResetPassword::class, function (ResetPassword $notification) use ($target) {
+            $url = $notification->toMail($target)->actionUrl;
+
+            return str_starts_with($url, config('app.frontend_url').'/reset-password?token='.$notification->token)
+                && str_contains($url, 'email=target%40example.com');
+        });
     }
 
     public function test_department_head_cannot_send_a_reset_link(): void
