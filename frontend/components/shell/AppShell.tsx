@@ -207,7 +207,12 @@ function getPageMeta(pathname: string, moduleName?: string) {
   }
 }
 
-const AUTH_ROUTES = new Set(["/login", "/forgot-password", "/reset-password"])
+const AUTH_ROUTES = new Set([
+  "/login",
+  "/forgot-password",
+  "/reset-password",
+  "/accept-invite",
+])
 
 const emptySubscribe = () => () => {}
 

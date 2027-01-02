@@ -24,6 +24,12 @@ Read [README.md](README.md) first: it lists the test accounts, how to create tes
 | FE-AUTH-10 | P1 | Reset password | A reset link from a Super Admin (backend USR-10) | Open the link, enter the new password twice, press "Update password"; sign in with it | "Password updated"; the new password works; the old one fails | |
 | FE-AUTH-11 | P2 | Reset password errors | Reset page | Type two different passwords; use a wrong token | "Passwords do not match."; "Couldn't reset password" with the reason | |
 | FE-AUTH-12 | P1 | Suspended user | A Super Admin suspends the signed-in user (backend USR-07) | The user clicks any page | They are signed out or shown an error; they cannot keep working | |
+| FE-AUTH-13 | P1 | Open an invitation link | Signed out; an invitation link (backend USR-11) | Open the link | "Accept your invitation" with the invited email. Only the form shows, like the login page: no sidebar, header or account icon | |
+| FE-AUTH-14 | P1 | Accept an invitation | FE-AUTH-13 | Enter the same new password twice, press "Activate account"; sign in with it | "Account activated"; `/login` opens; the new password works, with the invited role | |
+| FE-AUTH-15 | P2 | Invitation password checks | FE-AUTH-13 | Type two different passwords; type a password shorter than 8 characters | "Passwords do not match."; the form does not submit the short one and says why | |
+| FE-AUTH-16 | P1 | Used or expired invitation | FE-AUTH-14 done; a link replaced by a newer one (backend USR-13) | Open each link again and submit a valid password | "This invitation link is invalid or has expired. Ask your administrator for a new one."; nothing changes | |
+| FE-AUTH-17 | P2 | Incomplete invitation link | Signed out | Open `/accept-invite` without `token` and `email` | "This invitation link is incomplete or invalid. Please ask your administrator to send a new invitation."; "Activate account" is disabled | |
+| FE-AUTH-18 | P2 | Invitation email | Real email is set up (not `MAIL_MAILER=log`) | Invite an inbox you can open (backend USR-11) | The email "You have been invited to the iFixz workspace" arrives with the right email and role; "Accept invitation" opens the page | |
 
 ## 2. Navigation and access per role (FE-NAV)
 
