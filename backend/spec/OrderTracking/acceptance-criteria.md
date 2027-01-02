@@ -340,6 +340,7 @@
 | AC-309 | Bitrix24 at `C1:LOSE` or an unknown stage, with a title without "cancel"; or a deal `completed` in Zentra | The job runs | Logged; no change |
 | AC-310 | `crm.deal.get` fails | The job runs | Retried 3 times, then logged as failed; no change |
 | AC-311 | A Bitrix24 stage ID or title with zero-width characters | The job runs | Values are sanitized before the map and the "cancel" check |
+| AC-361 | (v7.6) A Bitrix24 title with "cancel" inside another word, such as `Cancelo Trading` or `Precancel order` | The job runs | The deal is not cancelled; the stage is mirrored as usual. `Deal # 615 - Cancelled` and `CANCELLED-615` still cancel |
 | AC-312 | A mirrored deal | `GET /deals/{deal}/timeline` | Returns `stage.mirrored` with `bitrix_stage_id`, and `deal.cancelled`; other events keep the standard fields only |
 | AC-313 | Any mirrored move or cancel | The job runs, with HTTP faked | No request other than `crm.deal.get` is sent to Bitrix24; tests use made-up URLs and tokens |
 

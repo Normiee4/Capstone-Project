@@ -56,7 +56,7 @@ class Bitrix24MirrorService
             return;
         }
 
-        if (str_contains(mb_strtolower(TextSanitizer::sanitize((string) ($fields['TITLE'] ?? ''))), 'cancel')) {
+        if (self::titleCancels(TextSanitizer::sanitize((string) ($fields['TITLE'] ?? '')))) {
             $this->cancel($deal, $stageId);
 
             return;
@@ -193,5 +193,11 @@ class Bitrix24MirrorService
                 }
             });
         });
+    }
+
+    /** OT-BM-05: "cancel" as a whole word, so "Cancelo Trading" is not a cancellation (AC-361). */
+    private static function titleCancels(string $title): bool
+    {
+        return preg_match('/(?<!\p{L})cancel(?:s|ed|led|lation)?(?!\p{L})/iu', $title) === 1;
     }
 }
