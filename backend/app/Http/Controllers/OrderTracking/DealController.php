@@ -206,6 +206,8 @@ class DealController extends Controller
                 'po.drafted',
                 'po.terms_updated',
                 'po.generated',
+                'technical.approved',
+                'invoice.issued',
                 'rr.started',
                 'rr.generated',
                 'rr.cost_mismatch',

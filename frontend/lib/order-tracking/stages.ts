@@ -105,6 +105,7 @@ export const EVENT_LABELS: Record<TimelineEventType, string> = {
   "comment.added": "Comment added",
   "cheque.created": "Cheque created",
   "technical.approved": "Technical work approved",
+  "invoice.issued": "Invoice issued",
   "stage.moved": "Moved to the next stage",
   "stage.mirrored": "Moved in Bitrix24",
   "stage.claimed": "Claimed this deal",

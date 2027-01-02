@@ -140,6 +140,36 @@ class DealReadEndpointsTest extends TestCase
             ->assertNotFound();
     }
 
+    public function test_get_timeline_lists_technical_approval_and_invoice_issue(): void
+    {
+        $admin = $this->actor('super_admin');
+        $deal = $this->deal(null, 'Deal #601');
+
+        StageEvent::create([
+            'deal_id' => $deal->deal_id,
+            'stage' => 'technical',
+            'event_type' => 'technical.approved',
+            'actor_user_id' => $admin->id,
+            'payload' => ['approved_by' => $admin->id],
+            'created_at' => now()->subMinute(),
+        ]);
+        StageEvent::create([
+            'deal_id' => $deal->deal_id,
+            'stage' => 'invoice',
+            'event_type' => 'invoice.issued',
+            'actor_user_id' => $admin->id,
+            'payload' => [],
+            'created_at' => now(),
+        ]);
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson("/api/v1/order-tracking/deals/{$deal->deal_id}/timeline")
+            ->assertOk()
+            ->assertJsonCount(2, 'data.timeline')
+            ->assertJsonPath('data.timeline.0.type', 'technical.approved')
+            ->assertJsonPath('data.timeline.1.type', 'invoice.issued');
+    }
+
     public function test_get_timeline_returns_only_deal_bound_events_in_order_with_stage_rows(): void
     {
         $admin = $this->actor('super_admin');
