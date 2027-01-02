@@ -41,7 +41,8 @@ class DealController extends Controller
             'stage_name' => ['required', 'string'],
             'client_exists' => ['present', 'boolean'],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.product_name' => ['required', 'string', 'max:255'],
+            // A missing or blank name is an ItemLines failure (AC-48), not a request error.
+            'items.*.product_name' => ['nullable', 'string', 'max:255'],
             'items.*.quantity' => ['required', 'numeric', 'max:4294967295'],
             'items.*.unit_price' => ['required', 'numeric', 'max:9999999999999.99', 'decimal:0,2'],
             'stage' => ['prohibited'],
