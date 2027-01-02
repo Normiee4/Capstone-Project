@@ -162,6 +162,24 @@ class ModuleRegistryTest extends TestCase
             ->assertJsonPath('data.0.status', 'inactive');
     }
 
+    public function test_employee_sees_only_active_modules(): void
+    {
+        $active = Module::factory()->create(['department_id' => $this->purchasing->department_id, 'status' => 'active']);
+        Module::factory()->create(['department_id' => $this->purchasing->department_id, 'status' => 'inactive']);
+        $employee = $this->actor('employee', $this->purchasing);
+
+        $this->actingAs($employee, 'sanctum')
+            ->getJson('/api/v1/modules')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.module_id', $active->module_id);
+
+        $this->actingAs($employee, 'sanctum')
+            ->getJson('/api/v1/modules?status=inactive')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+    }
+
     public function test_super_admin_can_update_toggle_status_and_delete_module(): void
     {
         $admin = $this->actor('super_admin');

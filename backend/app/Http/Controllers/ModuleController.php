@@ -38,6 +38,10 @@ class ModuleController extends Controller
             $query->where('department_id', $actor->department_id);
         }
 
+        if ($actor->role?->role_name === 'employee') {
+            $query->where('status', 'active');
+        }
+
         if ($request->filled('status')) {
             $query->where('status', $request->string('status')->toString());
         }
