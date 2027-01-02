@@ -1,7 +1,7 @@
 # Order Tracking Specification
 
 - **Status:** `Draft`
-- **Version:** `v7.5` (modified: deal handlers, claiming a deal at a stage; see Revision History)
+- **Version:** `v7.6` (modified: the Bitrix24 cancel check matches a whole word; see Revision History)
 - **Module / Domain:** `OrderTracking` (working name; formerly "BAM" / "Business Stage Activity Monitoring". The official name is not final.)
 - **Methodology:** Spec-Driven Development (SDD) + Test-Driven Development (TDD)
 
@@ -28,6 +28,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v7.6 | **Modified (2027-01-02).** The Bitrix24 mirror cancels a deal only when its title has "cancel" (`cancel`, `cancels`, `canceled`, `cancelled`, `cancellation`) as a whole word, so a client name such as "Cancelo Trading" no longer cancels it (issue #156). AC-361. | `bitrix-mirror.md` |
 | v7.5 | **Modified (2026-12-26). Breaking.** Slice K, **deal handlers** (`deal-handlers.md`). Each claimable stage of a deal gets a handler (`deal_stages.handler_user_id`). The first eligible employee to claim a deal at their stage handles that stage, and the head may release or reassign it (`PUT /deals/{deal}/stages/{stage}/handler`). Claims, releases and reassignments are written as `stage.claimed`, `stage.released` and `stage.reassigned`. Unassigning an employee releases their open deals. **Breaking change:** an `employee` works on a deal's stage only while handling it (`tracking.act` with `own` scope also requires `handler_user_id`); heads are unchanged. Additive: `handler` on every stage row of the deal reads, the `handled_by` filter on `GET /deals`, and the dashboard's `mine`, `unclaimed` and `workload` (the employee `queue` KPI is replaced). `Auth/SPEC.md` v1.4 is updated in the same version. AC-336 is restated; AC-341 to AC-360 are added. | 3, 3A, 4, 5, 8 |
 | v7.4 | **Modified (2026-12-26).** Slice J, **stage dashboards** (`dashboards.md`). The workspace Overview shows department heads and employees at most 4 KPIs and a list of up to 5 deals for their department's stage, from `GET /order-tracking/dashboard`, instead of counts of imported registry records. Additive: no field is removed or renamed. Two dashboard targets are added to `config/order_tracking.php`. Open Item 89 and AC-331 to AC-340 are added. | 3A, 5, 8, 9 |
 | v7.3 | **Modified (2026-12-22).** Names next to user ids, so the deal page shows people instead of "User #8". (1) Each timeline event adds `user_name` after `user_id` (`null` for system events). (2) The review shape adds `validated_by_name`, `approved_by_name` and `held_by_name` after their ids. Additive: no field is removed or renamed. | 5 |

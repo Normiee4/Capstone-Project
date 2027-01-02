@@ -11,7 +11,7 @@ Section 3A, after the cross-cutting features. While iFixz still moves deals in B
 - OT-BM-02: Zentra reads the deal from Bitrix24 and moves its own deal forward to the matching stage.
 - OT-BM-03: One way only. Zentra never writes to Bitrix24.
 - OT-BM-04: Only deals Zentra already imported, and only the Operation Process pipeline (category `1`). A won Sale Process deal lands in Operation Process **Accounting** (confirmed by iFixz), which is where Zentra imports start.
-- OT-BM-05: A Bitrix24 title containing "cancel" cancels the Zentra deal.
+- OT-BM-05: A Bitrix24 title containing the word "cancel" cancels the Zentra deal (v7.6: as a whole word, so a name such as "Cancelo Trading" does not).
 
 *Endpoint* - `POST /api/v1/order-tracking/bitrix24/events`
 - Not behind `auth:sanctum`: Bitrix24 cannot log in. Instead the request must carry `auth[application_token]` equal to `BITRIX24_APP_TOKEN` from `.env`, compared in constant time. A missing or wrong token, or an empty `BITRIX24_APP_TOKEN`, returns `401` and nothing is queued or logged beyond the refusal.
@@ -24,7 +24,7 @@ Section 3A, after the cross-cutting features. While iFixz still moves deals in B
 1. Find the Zentra deal by `bitrix_deal_id`. None: log `info` with the Bitrix24 deal ID and stop. A deal that is `completed` or `cancelled` is also left alone.
 2. Read the deal with `crm.deal.get`, using the Bitrix24 connection of the registry module that holds the deal's record (the same `Bitrix24Client` the registry sync uses). If the read fails, the job is retried 3 times with back-off and then logged as failed; the deal does not change.
 3. Sanitize `CATEGORY_ID`, `STAGE_ID` and `TITLE` (Section 7, "Sanitize before comparing"). If `CATEGORY_ID` is not `1`, log and stop.
-4. If the title contains `cancel` in any case (`Cancel`, `CANCELLED`, `canceled`, `cancellation`), cancel the deal (below) and stop. This works from any Zentra stage and any Bitrix24 stage.
+4. If the title contains the word `cancel`, `cancels`, `canceled`, `cancelled` or `cancellation` in any case, cancel the deal (below) and stop. Since v7.6 it must be a whole word: no letter may come right before or after it, so `Deal # 52837 - CANCELLED` and `CANCELLED-52837` cancel, but `Cancelo Trading` and `Precancel` do not. Digits, spaces and punctuation count as word edges. This works from any Zentra stage and any Bitrix24 stage.
 5. Map `STAGE_ID` to a Zentra target with the table below. An ignored or unknown stage: log and stop.
 6. Apply the move (below).
 

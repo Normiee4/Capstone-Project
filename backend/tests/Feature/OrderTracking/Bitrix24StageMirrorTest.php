@@ -292,6 +292,31 @@ class Bitrix24StageMirrorTest extends TestCase
         $this->assertSame('deal.cancelled', StageEvent::query()->sole()->event_type);
     }
 
+    public function test_ac361_cancel_inside_another_word_does_not_cancel_the_deal(): void
+    {
+        foreach (['Cancelo Trading', 'Precancel order'] as $i => $title) {
+            $id = (string) (615 + $i);
+            $deal = $this->deal($id, ['accounting' => 'in_progress']);
+            $this->fakeDeal($id, 'C1:UC_40MQEY', title: $title);
+
+            $this->mirror($id);
+
+            $this->assertSame('active', $deal->fresh()->status, $title);
+            $this->assertSame('in_progress', $this->statusOf($deal, 'inventory'), $title);
+        }
+        $this->assertSame(0, StageEvent::query()->where('event_type', 'deal.cancelled')->count());
+
+        foreach (['Deal # 617 - Cancelled', 'CANCELLED-618', 'Cancellation: 619'] as $i => $title) {
+            $id = (string) (617 + $i);
+            $deal = $this->deal($id, ['accounting' => 'in_progress']);
+            $this->fakeDeal($id, 'C1:NEW', title: $title);
+
+            $this->mirror($id);
+
+            $this->assertSame('cancelled', $deal->fresh()->status, $title);
+        }
+    }
+
     public function test_ac312_the_timeline_shows_mirrored_and_cancelled_events(): void
     {
         $deal = $this->deal('614', ['accounting' => 'in_progress']);
