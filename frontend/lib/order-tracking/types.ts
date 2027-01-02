@@ -528,6 +528,7 @@ export type TimelineEventType =
   | "comment.added"
   | "cheque.created"
   | "technical.approved"
+  | "invoice.issued"
   | "stage.moved"
   | "stage.mirrored"
   | "stage.claimed"
