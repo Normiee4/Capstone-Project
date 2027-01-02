@@ -103,27 +103,30 @@ export function MoveStageBar({
             MOVE_NEEDS[stage]
           )}
         </p>
-        <PillButton
-          size="sm"
-          disabled={disabledReason !== undefined || move.isPending}
-          title={disabledReason}
-          onClick={() => {
-            move.reset()
-            if (stage === "inventory") setAskTechnical(true)
-            else submit({})
-          }}
-        >
-          {closes
-            ? move.isPending
-              ? "Closing…"
-              : "Close deal"
-            : move.isPending
-              ? "Moving…"
-              : "Move to next stage"}
-          {closes ? null : (
-            <ArrowRight aria-hidden="true" className="size-3.5" />
-          )}
-        </PillButton>
+        {/* Only the stage head moves a deal; others get the message, not a dead button. */}
+        {stagePending || canMove ? (
+          <PillButton
+            size="sm"
+            disabled={disabledReason !== undefined || move.isPending}
+            title={disabledReason}
+            onClick={() => {
+              move.reset()
+              if (stage === "inventory") setAskTechnical(true)
+              else submit({})
+            }}
+          >
+            {closes
+              ? move.isPending
+                ? "Closing…"
+                : "Close deal"
+              : move.isPending
+                ? "Moving…"
+                : "Move to next stage"}
+            {closes ? null : (
+              <ArrowRight aria-hidden="true" className="size-3.5" />
+            )}
+          </PillButton>
+        ) : null}
       </div>
 
       {askTechnical ? (
