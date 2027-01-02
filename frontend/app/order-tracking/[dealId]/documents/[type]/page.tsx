@@ -308,7 +308,7 @@ function warrantyRows(totals: WarrantyReceiptTotals): [string, string][] {
   return [
     ["Grand total", totals.grand_total],
     ["Less VAT", totals.less_vat],
-    ["Payable", totals.payable],
+    ["Total amount due", totals.payable],
   ]
 }
 
