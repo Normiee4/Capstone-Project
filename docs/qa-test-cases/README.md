@@ -17,7 +17,7 @@ Run the backend cases first. A frontend case often fails because of a backend bu
 ## Test environment
 
 - **Fresh data.** Before a full run, reset and seed the database: `php artisan migrate:fresh --seed`. This creates the accounts below and the Order Tracking lookups (payment modes, terms, VAT types).
-- **Servers.** Backend: `php artisan serve`. Frontend: `npm run dev` or a production build. Scheduled jobs, for backups and the Bitrix24 sync: `php artisan schedule:work`. Queued jobs, for the Bitrix24 stage mirror: `php artisan queue:work`.
+- **Servers.** Backend: `php artisan serve`. Frontend: `npm run dev` or a production build. Scheduled jobs, for backups and the Bitrix24 sync: `php artisan schedule:work`. Queued jobs, for the Bitrix24 stage mirror: `php artisan queue:work`. Brands and categories, needed to add a product in Purchasing: `php artisan catalog:import-lookups brands brands.csv` and `php artisan catalog:import-lookups categories categories.csv`, each CSV with a `code,name` header.
 - **Email.** With `MAIL_MAILER=log`, invitation and reset emails are written to `storage/logs/laravel.log` instead of sent.
 - **Dates.** Some cases need a date in the past or future. Use the dates given in the case, or today's date where it says "today".
 - **Never use real client data or a real Bitrix24 webhook URL** in a test environment.
