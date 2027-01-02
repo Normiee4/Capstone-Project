@@ -576,18 +576,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const isAuthRoute = AUTH_ROUTES.has(pathname)
 
-  const displayName = user ? user.name : role.person.name
+  // Signed out, the shell shows no one: never the demo persona.
+  const displayName = user ? user.name : "Not signed in"
   const displayRoleLabel =
     user?.role && user.role in ROLES
       ? ROLES[user.role as RoleId].label
-      : role.label
+      : user
+        ? role.label
+        : "Sign in to continue"
   const initials = user
     ? user.name
         .split(" ")
         .map((part) => part[0])
         .join("")
         .slice(0, 2)
-    : role.person.initials
+    : "?"
 
   // Phones get a slide-out drawer; tablets and up get the icon rail.
   const [navOpen, setNavOpen] = React.useState(false)
@@ -862,7 +865,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             detail={
               user
                 ? `${user.email}${user.department ? ` · ${user.department}` : ""}`
-                : role.blurb
+                : ""
             }
             initials={initials}
             onLogout={handleLogout}
