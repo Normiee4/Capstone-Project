@@ -91,4 +91,13 @@ class RefreshTokenTest extends TestCase
             ->assertStatus(422)
             ->assertJsonValidationErrors('refresh_token');
     }
+
+    public function test_refresh_token_cannot_call_the_api(): void
+    {
+        $tokens = $this->login();
+
+        $this->withToken($tokens['refresh_token'])
+            ->getJson('/api/v1/auth/me')
+            ->assertStatus(401);
+    }
 }
