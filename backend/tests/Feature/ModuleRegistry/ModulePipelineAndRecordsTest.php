@@ -149,6 +149,21 @@ class ModulePipelineAndRecordsTest extends TestCase
         $this->assertSame($csvContent, Storage::get($files[0]));
     }
 
+    public function test_employee_can_import_only_into_own_department_module(): void
+    {
+        $module = $this->createPurchasingModule();
+        $rows = ['records' => [['po_number' => 'PO-400', 'amount' => 50, 'status' => 'draft']]];
+
+        $this->actingAs($this->actor('employee', $this->purchasing), 'sanctum')
+            ->postJson("/api/v1/modules/{$module->module_id}/import", $rows)
+            ->assertCreated()
+            ->assertJsonPath('data.imported_count', 1);
+
+        $this->actingAs($this->actor('employee', $this->sales), 'sanctum')
+            ->postJson("/api/v1/modules/{$module->module_id}/import", $rows)
+            ->assertForbidden();
+    }
+
     public function test_import_rejects_invalid_rows_with_structured_errors(): void
     {
         $admin = $this->actor('super_admin');
