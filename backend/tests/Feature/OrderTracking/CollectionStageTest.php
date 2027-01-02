@@ -291,6 +291,27 @@ class CollectionStageTest extends TestCase
         $this->assertSame('collection', $this->event($deal, 'check.failed')->stage);
     }
 
+    public function test_ac278_ac279_checks_answer_before_the_stage_guard(): void
+    {
+        $cashier = $this->cashier();
+
+        $ready = $this->deal('ready');
+        $invoice = $this->invoice($ready, '1000.00', '10.00');
+        DB::table('sales_invoices')->where('invoice_id', $invoice->invoice_id)->update(['cert_2307_received_on' => '2026-12-10']);
+
+        $this->record2307($cashier, $ready)
+            ->assertUnprocessable()
+            ->assertJsonPath('check_name', 'Certificate2307');
+
+        $notStarted = $this->deal('not_started');
+
+        $this->pay($cashier, $notStarted, $this->paymentData())
+            ->assertUnprocessable()
+            ->assertJsonPath('check_name', 'InvoiceExists');
+
+        $this->assertSame(0, DB::table('payments')->count());
+    }
+
     public function test_ac280_due_date_and_aging_follow_the_si_date_and_term(): void
     {
         $viewer = $this->actor('employee');
