@@ -127,7 +127,11 @@ export default function ModuleDetailPage() {
       .catch((err) => {
         if (!active) return
         setError(
-          err instanceof ApiError ? err.message : "Unable to load module."
+          err instanceof ApiError && err.status === 404
+            ? "Module not found."
+            : err instanceof ApiError
+              ? err.message
+              : "Unable to load module."
         )
       })
       .finally(() => {
