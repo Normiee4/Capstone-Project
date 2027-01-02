@@ -116,6 +116,13 @@ export default function UsersPage() {
     })
   }
 
+  function sendReset(user: AdminUser) {
+    action.mutate(async () => {
+      await adminApi.sendPasswordReset(user.id)
+      return `Password reset link sent to ${user.email}`
+    })
+  }
+
   function cancelInvite(user: AdminUser) {
     if (!window.confirm(`Cancel the invitation for ${user.email}?`)) return
     action.mutate(async () => {
@@ -138,6 +145,11 @@ export default function UsersPage() {
               Cancel invite
             </RowAction>
           </>
+        ) : null}
+        {user.status === "active" ? (
+          <RowAction disabled={busy} onClick={() => sendReset(user)}>
+            Send reset link
+          </RowAction>
         ) : null}
         {user.status === "active" && !isSelf && user.role_id ? (
           <RowAction

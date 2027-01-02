@@ -77,6 +77,19 @@ class PasswordResetTest extends TestCase
         ]);
     }
 
+    public function test_a_throttled_reset_link_is_not_reported_as_sent(): void
+    {
+        Notification::fake();
+
+        $admin = $this->userWithRole('super_admin');
+        $target = User::factory()->create();
+
+        $this->actingAs($admin, 'sanctum')->postJson("/api/v1/users/{$target->id}/password-reset")->assertOk();
+        $this->actingAs($admin, 'sanctum')->postJson("/api/v1/users/{$target->id}/password-reset")->assertUnprocessable();
+
+        Notification::assertSentToTimes($target, ResetPassword::class, 1);
+    }
+
     public function test_reset_link_points_at_the_frontend_page(): void
     {
         Notification::fake();
