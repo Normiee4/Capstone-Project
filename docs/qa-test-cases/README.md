@@ -73,4 +73,4 @@ Use a new `bitrix_deal_id` and `deal_number` for each deal. The deal starts at A
 - **Priority.** `P1`: blocks the main flow or is a security problem. `P2`: a feature does not work as specified. `P3`: wording, layout or a rare edge case.
 - **Spec reference.** `AC-123` points to `backend/spec/OrderTracking/acceptance-criteria.md`, and `AU-07` to `backend/spec/Auth/SPEC.md`. When a case and the spec disagree, the spec wins. Report the difference.
 - **"Nothing is written"** means no new row in the affected table, no new entry in the deal's **Order activity** (`stage_events`), and no change to stage statuses. Check it with `GET /deals/{deal}/timeline` and `GET /deals/{deal}`.
-- **Not built yet.** Module ETL items ME-04 to ME-17 (Excel import, import modes, file preview) and the Super Admin pages (users, audit, activity, departments) are not in this build. Their APIs that exist are in the backend document; skip any screen that is not there.
+- **Not built yet.** Module ETL items ME-04 to ME-17 (Excel import, import modes, file preview) are not in this build. Their APIs that exist are in the backend document; skip any screen that is not there.
