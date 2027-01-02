@@ -119,6 +119,22 @@ class DealCreationTest extends TestCase
         $this->assertSame(1, StageEvent::query()->where('event_type', 'check.failed')->count());
     }
 
+    public function test_post_deals_records_a_blank_product_name_as_an_item_lines_failure(): void
+    {
+        $payload = $this->payload();
+        $payload['items'][0]['product_name'] = '';
+        $admin = $this->actor('dept_head');
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/order-tracking/deals', $payload)
+            ->assertUnprocessable()
+            ->assertJsonPath('failure.failed_check', 'ItemLines')
+            ->assertJsonPath('failure.reason', 'Each item must have a valid product name, quantity, and unit price.');
+
+        $this->assertSame(1, ImportFailure::count());
+        $this->assertSame(0, Deal::count());
+    }
+
     public function test_post_deals_rejects_structural_errors_and_alias_keys(): void
     {
         $admin = $this->actor('dept_head');
