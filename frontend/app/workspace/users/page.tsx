@@ -3,10 +3,10 @@
 import * as React from "react"
 import {
   keepPreviousData,
-  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
+import { useMutation } from "@/hooks/use-mutation"
 import { UserPlus } from "lucide-react"
 import { DataTable } from "@/components/admin/data-table"
 import {
