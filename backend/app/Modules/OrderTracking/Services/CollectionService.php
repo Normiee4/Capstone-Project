@@ -258,7 +258,6 @@ class CollectionService
     private function lockStage(Deal $deal): DealStage
     {
         $stage = $deal->stages()->where('stage', 'collection')->lockForUpdate()->firstOrFail();
-        abort_if($stage->status !== 'in_progress', 403);
 
         return $stage;
     }
