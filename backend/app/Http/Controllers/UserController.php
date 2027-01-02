@@ -24,7 +24,6 @@ class UserController extends Controller
         private InvitationService $invitations,
     ) {}
 
-
     // display records with Eager Loading and Pagination
     public function index(Request $request)
     {
@@ -50,7 +49,7 @@ class UserController extends Controller
         return UserResource::collection($query->paginate(15));
     }
 
-    // CREATE USER 
+    // CREATE USER
     public function store(StoreUserRequest $request): JsonResponse
     {
         $data = $request->validated();
@@ -157,6 +156,17 @@ class UserController extends Controller
      */
     private function guardUpdate(User $actor, User $target, array $data): void
     {
+        $leavesRole = array_key_exists('role_id', $data)
+            && $data['role_id'] !== null
+            && (int) $data['role_id'] !== (int) $target->role_id;
+        $leavesActive = array_key_exists('status', $data)
+            && $data['status'] !== null
+            && $data['status'] !== 'active';
+
+        if ($leavesRole || $leavesActive) {
+            $this->guardLastSuperAdmin($target);
+        }
+
         if ($actor->hasAction(Action::ROLES_ASSIGN)) {
             return;
         }
@@ -186,14 +196,26 @@ class UserController extends Controller
     {
         abort_if($actor->id === $target->id, 403, 'You may not delete your own account.');
 
+        $this->guardLastSuperAdmin($target);
+    }
+
+    /**
+     * The system keeps at least one active Super Admin: the last one may not
+     * be deleted, demoted or suspended. Suspended Super Admins do not count.
+     */
+    private function guardLastSuperAdmin(User $target): void
+    {
         $superAdminRoleId = Role::where('role_name', 'super_admin')->value('role_id');
 
-        if ((int) $target->role_id === (int) $superAdminRoleId) {
-            $otherSuperAdmins = User::where('role_id', $superAdminRoleId)
-                ->whereKeyNot($target->getKey())
-                ->count();
-
-            abort_if($otherSuperAdmins === 0, 403, 'You may not delete the last super admin.');
+        if ((int) $target->role_id !== (int) $superAdminRoleId || $target->status !== 'active') {
+            return;
         }
+
+        $otherActiveSuperAdmins = User::where('role_id', $superAdminRoleId)
+            ->where('status', 'active')
+            ->whereKeyNot($target->getKey())
+            ->count();
+
+        abort_if($otherActiveSuperAdmins === 0, 403, 'You may not remove the last super admin.');
     }
 }

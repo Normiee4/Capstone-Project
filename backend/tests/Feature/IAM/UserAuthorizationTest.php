@@ -162,6 +162,51 @@ class UserAuthorizationTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_last_active_super_admin_cannot_be_demoted_or_suspended(): void
+    {
+        $admin = $this->actor('super_admin');
+        $other = $this->actor('super_admin');
+        $other->update(['status' => 'suspended']);
+
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/users/{$admin->id}", [
+                'name' => $admin->name,
+                'email' => $admin->email,
+                'role_id' => Role::where('role_name', 'employee')->value('role_id'),
+                'department_id' => $this->deptA->department_id,
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/users/{$admin->id}", [
+                'name' => $admin->name,
+                'email' => $admin->email,
+                'status' => 'suspended',
+            ])
+            ->assertForbidden();
+
+        $this->assertSame('active', $admin->fresh()->status);
+        $this->assertSame('super_admin', $admin->fresh()->role->role_name);
+    }
+
+    public function test_a_super_admin_can_be_suspended_while_another_stays_active(): void
+    {
+        $admin = $this->actor('super_admin');
+        $other = $this->actor('super_admin');
+
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/users/{$other->id}", [
+                'name' => $other->name,
+                'email' => $other->email,
+                'status' => 'suspended',
+            ])
+            ->assertOk();
+
+        $this->actingAs($admin, 'sanctum')
+            ->deleteJson("/api/v1/users/{$other->id}")
+            ->assertOk();
+    }
+
     public function test_super_admin_can_create_a_user_with_a_hashed_password(): void
     {
         $admin = $this->actor('super_admin');
