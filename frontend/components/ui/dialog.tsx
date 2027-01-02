@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { X } from "lucide-react"
+import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { cn } from "@/lib/utils"
 
 interface DialogProps {
@@ -21,16 +22,7 @@ export function Dialog({
   children,
   className,
 }: DialogProps) {
-  React.useEffect(() => {
-    if (!open) return
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        onOpenChange(false)
-      }
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [open, onOpenChange])
+  const panelRef = useFocusTrap<HTMLDivElement>(open, () => onOpenChange(false))
 
   if (!open) return null
 
@@ -46,8 +38,10 @@ export function Dialog({
         onClick={() => onOpenChange(false)}
       />
       <div
+        ref={panelRef}
+        tabIndex={-1}
         className={cn(
-          "relative z-10 flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl animate-in flex-col overflow-hidden rounded-3xl border border-border bg-card text-card-foreground shadow-float duration-300 ease-fluid fade-in-0 zoom-in-95 slide-in-from-bottom-2 motion-reduce:animate-none",
+          "relative z-10 flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl animate-in flex-col overflow-hidden rounded-3xl border border-border bg-card text-card-foreground shadow-float duration-300 ease-fluid fade-in-0 outline-none zoom-in-95 slide-in-from-bottom-2 motion-reduce:animate-none",
           className
         )}
       >

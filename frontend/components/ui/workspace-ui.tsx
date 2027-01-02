@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { X, AlertTriangle, CheckCircle2, Info, AlertCircle } from "lucide-react"
+import { useFocusTrap } from "@/hooks/use-focus-trap"
 import { cn } from "@/lib/utils"
 
 export type Tone = "neutral" | "ok" | "warn" | "danger" | "signal"
@@ -338,14 +339,7 @@ export function Modal({
   footer?: React.ReactNode
   maxWidth?: string
 }) {
-  React.useEffect(() => {
-    if (!open) return
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose()
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [open, onClose])
+  const panelRef = useFocusTrap<HTMLDivElement>(open, onClose)
 
   if (!open) return null
 
@@ -360,8 +354,10 @@ export function Modal({
       }}
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         className={cn(
-          "flex max-h-[calc(100dvh-2rem)] w-full animate-in flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-float duration-300 ease-fluid fade-in-0 zoom-in-95 slide-in-from-bottom-2 motion-reduce:animate-none",
+          "flex max-h-[calc(100dvh-2rem)] w-full animate-in flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-float duration-300 ease-fluid fade-in-0 outline-none zoom-in-95 slide-in-from-bottom-2 motion-reduce:animate-none",
           maxWidth
         )}
       >
