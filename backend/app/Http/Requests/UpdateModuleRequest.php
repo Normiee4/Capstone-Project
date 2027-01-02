@@ -33,7 +33,7 @@ class UpdateModuleRequest extends FormRequest
             'connection_config' => ['nullable', 'array'],
             'creates_deals' => ['sometimes', 'boolean'],
             'fields' => ['sometimes', 'array'],
-            'fields.*.field_name' => ['required', 'string', 'max:100'],
+            'fields.*.field_name' => ['required', 'string', 'max:100', 'distinct:ignore_case'],
             'fields.*.field_type' => ['required', Rule::in(['int', 'amount', 'text', 'date', 'status', 'items'])],
             'fields.*.is_required' => ['sometimes', 'boolean'],
             'fields.*.enum_options' => ['required_if:fields.*.field_type,status', 'nullable', 'array', 'min:1'],
