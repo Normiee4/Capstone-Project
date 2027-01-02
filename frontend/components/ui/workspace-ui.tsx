@@ -345,7 +345,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex animate-in items-center justify-center bg-black/40 p-4 backdrop-blur-[2px] duration-300 fade-in-0"
+      className="fixed inset-0 z-50 flex animate-in items-center justify-center bg-black/40 p-4 backdrop-blur-[2px] duration-300 fade-in-0 print:items-start print:bg-transparent print:p-0 print:backdrop-blur-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
@@ -356,8 +356,9 @@ export function Modal({
       <div
         ref={panelRef}
         tabIndex={-1}
+        data-print-panel
         className={cn(
-          "flex max-h-[calc(100dvh-2rem)] w-full animate-in flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-float duration-300 ease-fluid fade-in-0 outline-none zoom-in-95 slide-in-from-bottom-2 motion-reduce:animate-none",
+          "flex max-h-[calc(100dvh-2rem)] w-full animate-in flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-float duration-300 ease-fluid fade-in-0 outline-none zoom-in-95 slide-in-from-bottom-2 motion-reduce:animate-none print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:border-0 print:shadow-none",
           maxWidth
         )}
       >
@@ -377,14 +378,16 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="-mt-1 -mr-1 grid size-10 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="-mt-1 -mr-1 grid size-10 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground print:hidden"
           >
             <X className="size-4" />
           </button>
         </div>
-        <div className="overflow-y-auto px-6 py-5">{children}</div>
+        <div className="overflow-y-auto px-6 py-5 print:overflow-visible">
+          {children}
+        </div>
         {footer ? (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border-soft px-6 py-4">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border-soft px-6 py-4 print:hidden">
             {footer}
           </div>
         ) : null}
