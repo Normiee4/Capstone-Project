@@ -11,6 +11,7 @@
 
 | Version | Change | Sections |
 | --- | --- | --- |
+| v1.5 | **Modified (2027-01-02).** The seeded role-permission matrix now matches `PermissionSeeder`, which the app and the QA cases already follow. `super_admin` also holds `modules.manage`, `pipeline.run`, `backups.manage`, `monitoring.view` and every `records.*` action at `all`. `dept_head` has no `modules.manage`, and holds `pipeline.run`, `backups.manage`, `monitoring.view` and every `records.*` action at `department`. `employee` holds `records.view` at `department` (Module ETL ME-01). No code changes. | 4 |
 | v1.4 | **Modified (2026-12-26). Breaking.** Deal handlers for Order Tracking (`OrderTracking/deal-handlers.md`, v7.5). The `own` rule of `tracking.act` on a saved `DealStage` also requires the stage's `handler_user_id` to be the user, so an employee works on a deal only while handling it. Checks on an unsaved `DealStage` (no deal) are unchanged. `department` is unchanged. AU-17 and AU-18 are added. | 4A, 8 |
 | v1.3 | **Modified (2026-12-21). Breaking.** Department access for Order Tracking (`OrderTracking/department-access.md`, v7.2). `departments` gains `stage`. New action `tracking.stage.move`. `dept_head` acts, approves and moves only on their department's stage (scope `department`); `employee` keeps `tracking.act` (`own`, through an assignment) and loses `tracking.stage.approve`; `super_admin` keeps `tracking.view`, `tracking.import.retry` and `tracking.assign` only. Section 4A gains the `department` rule for `DealStage`. AU-07 is restated; AU-13 to AU-16 are added. | 3, 4, 4A, 8 |
 | v1.2 | **Modified.** Added the Order Tracking extension: six `tracking.*` actions, seeded permission rows, scope resolution for deals and stages (Section 4A), stage assignment management (`tracking.assign`), user story 8 and acceptance tests AU-01 to AU-12. | 2, 3, 4, 4A, 5, 6, 7, 8 |
@@ -105,10 +106,13 @@
 | Role | Granted Actions | Scope |
 | --- | --- | --- |
 | `super_admin` | `users.view`, `users.invite`, `users.create`, `users.update`, `users.reset_password`, `users.disable`, `users.archive`, `users.delete`, `roles.assign`, `permissions.manage`, `audit.view` | `all` |
+| `super_admin` | `modules.manage`, `pipeline.run`, `backups.manage`, `monitoring.view` | `all` (v1.5) |
+| `super_admin` | `records.view`, `records.create`, `records.update`, `records.archive`, `records.approve` | `all` (v1.5) |
 | `dept_head` | `users.view`, `users.invite`, `users.update`, `users.disable` | `department` |
-| `dept_head` | `modules.manage`, `pipeline.run`, `backups.manage`, `monitoring.view` | `all` |
-| `employee` | `monitoring.view` | `department` |
-| `employee` | `records.view`, `records.create`, `records.update`, `records.archive`, `records.approve` | `own` |
+| `dept_head` | `pipeline.run`, `backups.manage`, `monitoring.view` | `department` (v1.5: no `modules.manage`) |
+| `dept_head` | `records.view`, `records.create`, `records.update`, `records.archive`, `records.approve` | `department` (v1.5) |
+| `employee` | `monitoring.view`, `records.view` | `department` (v1.5: `records.view` was `own`) |
+| `employee` | `records.create`, `records.update`, `records.archive`, `records.approve` | `own` |
 | `super_admin` | `tracking.view`, `tracking.import.retry`, `tracking.assign` | `all` (v1.3: no stage work in Order Tracking) |
 | `dept_head` | `tracking.view`, `tracking.approve_process`, `tracking.import.retry` | `all` |
 | `dept_head` | `tracking.act`, `tracking.stage.approve`, `tracking.stage.move`, `tracking.assign` | `department` (v1.3) |
