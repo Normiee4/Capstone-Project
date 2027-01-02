@@ -14,6 +14,7 @@ use App\Modules\IAM\Services\UserService;
 use App\Support\Action;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Password;
 
 class UserController extends Controller
 {
@@ -90,7 +91,10 @@ class UserController extends Controller
 
     public function sendPasswordReset(User $user): JsonResponse
     {
-        $this->passwordReset->sendLink($user);
+        $status = $this->passwordReset->sendLink($user);
+
+        // A second request inside the throttle window sends nothing; say so instead of "sent".
+        abort_unless($status === Password::RESET_LINK_SENT, 422, __($status));
 
         return response()->json(['message' => 'Password reset link sent.']);
     }

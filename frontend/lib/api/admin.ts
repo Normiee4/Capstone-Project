@@ -76,6 +76,10 @@ export const adminApi = {
     apiRequest<InviteResult>("/users/invitations", { method: "POST", body }),
   resendInvite: (id: number) =>
     apiRequest<InviteResult>(`/users/${id}/invitation`, { method: "POST" }),
+  sendPasswordReset: (id: number) =>
+    apiRequest<{ message: string }>(`/users/${id}/password-reset`, {
+      method: "POST",
+    }),
   updateUser: (id: number, body: UserPayload) =>
     apiRequest<{ data: AdminUser }>(`/users/${id}`, { method: "PUT", body }),
   deleteUser: (id: number) =>
