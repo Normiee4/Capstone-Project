@@ -284,6 +284,17 @@
   }
 }
 
+/* With a modal open, only its panel prints, not the app behind it. */
+@media print {
+  body:has([data-print-panel]) * {
+    visibility: hidden;
+  }
+  [data-print-panel],
+  [data-print-panel] * {
+    visibility: visible;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

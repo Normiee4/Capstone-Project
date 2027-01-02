@@ -250,6 +250,7 @@ function PreviewBody({
                 type="button"
                 variant="secondary"
                 size="sm"
+                className="print:hidden"
                 disabled={generate.isPending || preview.isPending}
                 onClick={() => setEditing(true)}
               >
