@@ -35,8 +35,9 @@ class OrderTrackingLookupSeederTest extends TestCase
         $this->seed(OrderTrackingLookupSeeder::class);
         $this->seed(OrderTrackingLookupSeeder::class);
 
-        // The seeder adds 3 modes; the deliveries migration adds COD and the payments migration Credit line.
-        $this->assertDatabaseCount('payment_modes', 5);
+        // The seeder adds 3 modes; migrations add COD, Credit line and Card.
+        $this->assertDatabaseCount('payment_modes', 6);
+        $this->assertDatabaseHas('payment_modes', ['name' => 'Card', 'is_active' => true]);
         $this->assertDatabaseCount('vat_types', 3);
         $this->assertDatabaseCount('withholding_rates', 1);
         $this->assertDatabaseCount('payment_terms', 14);
