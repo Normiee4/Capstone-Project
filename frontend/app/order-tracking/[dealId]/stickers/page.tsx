@@ -12,14 +12,15 @@ import {
 import { useDeliveryStickers } from "@/lib/order-tracking/queries"
 import type { DeliverySticker } from "@/lib/order-tracking/types"
 
-// Only the stickers show on paper, one per page.
+// Only the stickers show on paper, one per page. The screen grid is turned off,
+// since a wide (landscape) page would match md:grid-cols-2 and pair them up.
 const PRINT_CSS = `
 @media print {
   body * { visibility: hidden; }
   html, body { background: white !important; }
   #printable-stickers, #printable-stickers * { visibility: visible; }
-  #printable-stickers { position: absolute; inset: 0 auto auto 0; width: 100%; gap: 0; }
-  #printable-stickers > article { break-after: page; border-radius: 0; box-shadow: none; }
+  #printable-stickers { display: block; position: absolute; inset: 0 auto auto 0; width: 100%; }
+  #printable-stickers > article { break-after: page; break-inside: avoid; border-radius: 0; box-shadow: none; }
 }
 `
 
