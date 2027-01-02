@@ -26,7 +26,7 @@ class CollectionController extends Controller
         $validated = $request->validate([
             'amount' => ['required', 'numeric', 'gt:0', 'decimal:0,2'],
             'payment_mode_id' => ['required', 'integer', Rule::exists('payment_modes', 'id')->where('is_active', true)],
-            'paid_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'paid_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.self::businessToday()],
             'collection_receipt_number' => ['nullable', 'string', 'max:100'],
             'reference_no' => ['nullable', 'string', 'max:100'],
             'bank' => ['nullable', 'string', 'max:100'],
@@ -50,7 +50,7 @@ class CollectionController extends Controller
         $actor = $this->authorizeStage($request, $deal);
 
         $validated = $request->validate([
-            'received_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'received_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.self::businessToday()],
         ]);
 
         $result = $this->collectionService->record2307($deal, $actor, $validated['received_on']);
@@ -101,5 +101,11 @@ class CollectionController extends Controller
         // checks, so a missing invoice or a second 2307 answers with the check's 422.
 
         return $actor;
+    }
+
+    // The app clock is UTC; staff work in Manila, where the date turns over 8 hours earlier.
+    private static function businessToday(): string
+    {
+        return now('Asia/Manila')->toDateString();
     }
 }

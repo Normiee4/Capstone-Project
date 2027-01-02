@@ -139,6 +139,19 @@ class CollectionStageTest extends TestCase
         $this->assertSame(0, StageEvent::query()->where('deal_id', $deal->deal_id)->count());
     }
 
+    public function test_bug009_todays_manila_date_is_accepted_before_utc_reaches_it(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-21 17:00:00')); // 01:00 on Dec 22 in Manila
+        $cashier = $this->cashier();
+        $deal = $this->deal();
+        $this->invoice($deal, '10000.00', '100.00');
+
+        $this->pay($cashier, $deal, $this->paymentData(['paid_at' => '2026-12-23']))->assertUnprocessable();
+        $this->pay($cashier, $deal, $this->paymentData(['paid_at' => '2026-12-22', 'amount' => '10000.00']))->assertCreated();
+        $this->record2307($cashier, $deal, '2026-12-23')->assertUnprocessable();
+        $this->record2307($cashier, $deal, '2026-12-22')->assertOk();
+    }
+
     public function test_ac273_access_and_stage_guard_block_payments_and_the_2307(): void
     {
         $deal = $this->deal();
