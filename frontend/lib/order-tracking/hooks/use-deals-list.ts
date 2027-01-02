@@ -11,7 +11,8 @@ import type { MovableStage } from "@/lib/order-tracking/types"
 import { useOrderTrackingFilters } from "@/lib/stores/order-tracking-filters"
 import { useDebouncedValue } from "./use-debounced-value"
 
-const PER_PAGE = 20
+// OT-READ-01: more than 15 deals paginate, matching the API default.
+const PER_PAGE = 15
 
 export function useDealsList() {
   const { isLoading: authLoading, isAuthenticated } = useAuth()
