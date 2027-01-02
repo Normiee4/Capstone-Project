@@ -76,6 +76,9 @@ class InvoiceDocumentService
                     'grand_total' => $this->money($invoice->net),
                     'less_vat' => $this->money($invoice->vat_amount),
                     'payable' => $this->money($invoice->gross),
+                    // FE-INVC-03: the print ends at the amount due Invoicing shows.
+                    'withholding_amount' => $this->money($invoice->withholding_amount),
+                    'amount_due' => $this->money($invoice->total),
                 ],
                 default => null,
             },

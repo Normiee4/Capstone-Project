@@ -281,7 +281,7 @@
 | AC-250 | Earlier DRs and WRs exist, including a gap in the numbers | Two more documents of each type are issued | Each new number is the highest used plus one, zero-padded; no number is reused |
 | AC-251 | `document_type` is not `si` or `wr` | Issue is called | Laravel `422`; nothing is written |
 | AC-252 | A deal with an SI, received serials and a PO line with an item code | `documents/sales-invoice` and `documents/delivery-receipt` are called | `200` with the Stage 6 document shapes; items numbered from 1 with item code and serials; the SI has prices and totals; the DR has no prices and `totals` `null`; both carry the same `sale_remark` |
-| AC-253 | A deal with a WR | `documents/warranty-receipt` is called | `200`; `grand_total` is net of VAT, `less_vat` is the VAT and `payable` is gross |
+| AC-253 | A deal with a WR | `documents/warranty-receipt` is called | `200`; `grand_total` is net of VAT, `less_vat` is the VAT, `payable` is gross, `withholding_amount` is the 2307 withholding and `amount_due` is the invoice `total` |
 | AC-254 | A VAT-inclusive SI and a zero-rated SI | `documents/sales-invoice` is called | VAT-inclusive: `vatable_sales` = net, `zero_rated_sales` `0.00`, remark `... VAT INC - <TERMS>`. Zero-rated: `vatable_sales` `0.00`, `zero_rated_sales` = gross, remark `... ZERO RATED - <TERMS>` |
 | AC-255 | No invoice; a WR deal asked for an SI or DR; an SI deal asked for a WR; an unknown type | The documents endpoint is called | `404` |
 | AC-256 | An unauthenticated caller; a user who cannot view the deal | The documents endpoint is called | `401` or `403`; a Sales employee can read the documents of their own deal |

@@ -207,6 +207,8 @@ class InvoiceDocumentsTest extends TestCase
             'grand_total' => '178.57',
             'less_vat' => '21.43',
             'payable' => '200.00',
+            'withholding_amount' => '1.79',
+            'amount_due' => '198.21',
         ], $response->json('totals'));
     }
 
