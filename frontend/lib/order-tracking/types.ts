@@ -449,6 +449,8 @@ export interface WarrantyReceiptTotals {
   grand_total: string
   less_vat: string
   payable: string
+  withholding_amount: string
+  amount_due: string
 }
 
 export interface PrintableDocument {
