@@ -36,6 +36,8 @@ class CollectionService
                 return $this->recordFailure($deal, $actor, $failure->toArray());
             }
 
+            abort_if($stage->status !== 'in_progress', 403);
+
             $payment = Payment::create([
                 ...$data,
                 'invoice_id' => $invoice->invoice_id,
@@ -75,6 +77,8 @@ class CollectionService
             if ($failure !== null) {
                 return $this->recordFailure($deal, $actor, $failure->toArray());
             }
+
+            abort_if($stage->status !== 'in_progress', 403);
 
             $invoice->update(['cert_2307_received_on' => $receivedOn]);
 

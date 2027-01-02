@@ -97,7 +97,8 @@ class CollectionController extends Controller
         $actor = $request->user();
         abort_unless($actor instanceof User, 401);
         abort_unless($actor->hasAction(Action::TRACKING_ACT, $stage), 403);
-        abort_if($stage->status !== 'in_progress', 403);
+        // The stage must be in_progress too; CollectionService checks that after its
+        // checks, so a missing invoice or a second 2307 answers with the check's 422.
 
         return $actor;
     }
